@@ -616,8 +616,7 @@ int BundleSolver::compute( bool changedvars )
    const auto & cf = f_lf->get_v_var();
    for( Index i = 0 ; i < cf.size() && i < NumVar ; ++i )
     b[ i ] = f_convex ? cf[ i ].second : - cf[ i ].second;
-   // no quadratic term: the master may be recycled from a Block that had
-   // one [see CreateMPB()], and clear() does not forget it
+   // no quadratic term
    MasterPB->set_zeroth_quadratic( {} );
    }
   else {
@@ -1184,6 +1183,7 @@ void BundleSolver::set_Block( Block * block )
  if( f_Block ) {  // changing from a previous oracle - - - - - - - - - - - - -
                  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   guts_of_destructor();   // deallocate memory
+  DeleteMPB();            // and the master problem goes with its Block
   }
 
  Solver::set_Block( block );  // attach to the new Block
@@ -2133,6 +2133,12 @@ void BundleSolver::set_par( idx_type par , int value )
                      "BundleSolver::set_par: XtrOnNS must be 0 or 1" ) );
    XtrOnNS = value;
    break;
+  case( intMPFixQuad ):
+   if( ( value < 0 ) || ( value > 1 ) )
+    throw( std::invalid_argument(
+                     "BundleSolver::set_par: MPFixQuad must be 0 or 1" ) );
+   MPFixQuad = value;
+   break;
   default: CDASolver::set_par( par , value );
   }
  }  // end( BundleSolver::set_par( int ) )
@@ -2702,6 +2708,7 @@ int BundleSolver::get_int_par( idx_type par ) const
   case( intIntVars ):   return( IntVars );
   case( intXtrLife ):   return( XtrLife );
   case( intXtrOnNS ):   return( XtrOnNS );
+  case( intMPFixQuad ): return( MPFixQuad );
   default:              return( CDASolver::get_int_par( par ) );
   }
  }  // end( BundleSolver::get_int_par )
@@ -7492,11 +7499,9 @@ double BundleSolver::Heuristic5( void )
 
 void BundleSolver::CreateMPB( void )
 {
- // allocate (or re-cycle) the MasterProblemBlock
- if( MasterPB )
-  MasterPB->clear();
- else
-  MasterPB = new MasterProblemBlock();
+ /* Each Block has a MasterProblemBlock of its own, and with it a Solver of
+  * its own [see DeleteMPB()]. */
+ MasterPB = new MasterProblemBlock();
 
  f_easy_first_MP = true;  // no master solved yet [see easy_says_it()]
  f_cutoff_LB = -INFshift;   // nor any global lower bound set in it
@@ -7506,12 +7511,32 @@ void BundleSolver::CreateMPB( void )
 
 /*--------------------------------------------------------------------------*/
 
+void BundleSolver::DeleteMPB( void )
+{
+ /* The master problem is not kept for the next Block: a master that was
+  * cleared and built again would keep the Solver registered on it, whose
+  * state is that of the previous Block, and a BundleSolver attached again
+  * to the same Block would then not start as it did the first time. The
+  * Solver go first, the destructor of the master giving the easy
+  * components back to their Function Block. */
+ if( ! MasterPB )
+  return;
+
+ MasterPB->unregister_Solvers();
+ delete MasterPB;
+ MasterPB = nullptr;
+
+ }  // end( BundleSolver::DeleteMPB )
+
+/*--------------------------------------------------------------------------*/
+
 void BundleSolver::InitMPB( void )
 {
  // configure() constructs the primal variables and Objective, so select the
  // storage frame before calling it. In primal raw mode the optimization
  // variable is the absolute point x rather than the displacement d.
  MasterPB->set_v2_form( MPV2Form );
+ MasterPB->set_fixed_curvature( MPFixQuad );
 
  // pick primal vs dual: easy components force the dual form
  const bool want_primal = IsMPPrimal && ! ( DoEasy && ( NrEasy > 0 ) );
@@ -7596,13 +7621,11 @@ void BundleSolver::InitMPB( void )
      env && env[ 0 ] )
   MasterPB->set_xref_tol( std::atof( env ) );
 
- /* configure() has just built the structure of the master anew, and with it
-  * the abstract representation that went with the previous one is gone. A
-  * :MILPSolver that is registered on the master reads it through that
-  * representation, and asks for it when it is registered: a master that is
-  * being recycled keeps the Solver it already has, so nobody would ask
-  * again, and the master would be solved with no Variable in it. The three
-  * calls are idempotent, each returning at once when its part is there. */
+ /* configure() has just built the structure of the master, and a
+  * :MILPSolver registered on it reads it through its abstract
+  * representation, which is generated here, before the Solver is. The
+  * three calls are idempotent, each returning at once when its part is
+  * there. */
  MasterPB->generate_abstract_variables();
  MasterPB->generate_abstract_constraints();
  MasterPB->generate_objective();

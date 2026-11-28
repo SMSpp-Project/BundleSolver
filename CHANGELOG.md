@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `intMPFixQuad` of `BundleSolver`, which with 1 forms the dual master
+  problem of the proximal stabilization with its quadratic term fixed and t
+  in the coefficients of its rows [see
+  `MasterProblemBlock::set_fixed_curvature()`], so that GUROBI keeps its
+  basis when t changes; 0, the default, leaves the master as it was, and
+  `linear_constraints_test` has it as a 6th BundleSolver
+
 - `dblMLTPenalty` of `BundleSolverML`, the weight lambda of a penalty
   lambda t^2 / 2 on the predicted t in the loss of `intMLLoss` 0, which
   then has its minimum in t = |f| / lambda instead of pushing t up without
@@ -68,6 +75,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cmake/FindCPLEX.cmake` and `cmake/FindGUROBI.cmake`, which nothing used
 
 ### Fixed
+
+- a `BundleSolver` that leaves its `Block` deletes its `MasterProblemBlock`
+  and the `Solver` registered on it, and builds new ones for the next
+  `Block`: the master was cleared and built again, and kept the `Solver` of
+  the previous `Block` with its state, so that a `BundleSolver` detached and
+  attached again to the same `Block` did not start as the first time (a
+  branch-and-bound searched another tree), and the master of a
+  `BundleSolver` was never deleted
 
 - a `GroupModification` that changes the `Variable` of all the components
   at once is recognised only if all its `Modification` are of the same
