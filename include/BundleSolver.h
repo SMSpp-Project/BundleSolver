@@ -476,6 +476,7 @@ public:
   dbltSPar4 ,     ///< numerical parameter of the cosine t-heuristic
 
   dbltEmpty ,     ///< t of the master problem while the bundle is empty
+  dblIntFeasTol , ///< integrality tolerance of the integer master
 
   dblLastBndSlvPar ///< first allowed new double parameter for derived classes
                    /**< Convenience value for easily allow derived classes
@@ -653,6 +654,7 @@ public:
   IntRad = get_dflt_dbl_par( dblIntRad );
   tSPar4 = get_dflt_dbl_par( dbltSPar4 );
   tEmpty = get_dflt_dbl_par( dbltEmpty );
+  IntFeasTol = get_dflt_dbl_par( dblIntFeasTol );
 
   v_events.resize( max_event_number() );
   }
@@ -1245,17 +1247,16 @@ public:
   *   Optim. Appl. 65, 2016) [see integer_direction()]. The Master Problem must
   *   then be primal (intMPPrimal == 1), in raw form (intMPV2Form == 1), and
   *   either proximal (intMPStbl == 0) or level (intMPStbl == 1), which
-  *   make it a mixed-integer quadratic problem [see
-  *   integer_level_direction()], or with the trust region (intMPStbl == 4)
-  *   or no stabilization (intMPStbl == 3), which make it a mixed-integer
-  *   linear one that any :MILPSolver can solve, the latter being the
-  *   cutting-plane master from the start; its Solver must keep the integer
-  *   Variable integer (e.g., a :MILPSolver with intRelaxIntVars == 0) with
-  *   an integrality tolerance of 0, or as small as it allows, since the
-  *   point of the master is rounded before it is evaluated and the
-  *   linearization there may not cut away the point of the master
-  *   otherwise, and its relative gap has to be tighter
-  *   than dblRelAcc. Otherwise compute() throws std::logic_error; the
+  *   make it a mixed-integer quadratic problem, linear if all the integer
+  *   Variable are binary [see integer_level_direction()], or with the trust
+  *   region (intMPStbl == 4) or no stabilization (intMPStbl == 3), which
+  *   make it a mixed-integer linear one that any :MILPSolver can solve, the
+  *   latter being the cutting-plane master from the start; its Solver must
+  *   keep the integer Variable integer (e.g., a :MILPSolver with
+  *   intRelaxIntVars == 0), with the integrality tolerance dblIntFeasTol,
+  *   and its relative gap has to be tighter than dblRelAcc, since the value
+  *   of the cutting-plane master is the lower bound. Otherwise compute()
+  *   throws std::logic_error; the
   *   bundle is never cleaned of the linearizations that are not in the
   *   optimal base, since without the multipliers of a continuous master
   *   there is no base, hence intBPar2 has to be large enough for all of
@@ -1740,7 +1741,16 @@ public:
   *   is, so that the first step is a step of the current t.
   *   The latter can be better when the starting point is known to be poor,
   *   but evaluating it first is what one wants when it is a good one, as
-  *   in a reoptimization that has lost most of the bundle. */
+  *   in a reoptimization that has lost most of the bundle.
+  *
+  * - dblIntFeasTol [0]: with integer Variable [see intIntVars], the
+  *                      integrality tolerance given to the Solver of the
+  *   Master Problem at each call of compute() [see
+  *   MasterProblemBlock::set_int_feas_tol()], which overrides the one in its
+  *   configuration; the point of the master is rounded before it is
+  *   evaluated, and with a larger tolerance the linearization there may not
+  *   cut away the point of the master, hence the default 0, which a Solver
+  *   takes as the smallest value it allows. It must be >= 0. */
 
  void set_par( idx_type par , double value ) override;
 
@@ -2455,7 +2465,7 @@ public:
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
 
  [[nodiscard]] double get_dflt_dbl_par( idx_type par ) const override {
-  static const std::array< double , 25 > dflt_dbl_par = {
+  static const std::array< double , 26 > dflt_dbl_par = {
    0 ,      // dblNZEps
    1e+2 ,   // dbltStar
    0 ,      // dblMinNrEvls
@@ -2480,7 +2490,8 @@ public:
    0 ,      // dblIncrCost
    0.1 ,    // dblIntRad
    0.3 ,    // dbltSPar4
-   0        // dbltEmpty (default value is dbltMinor)
+   0 ,      // dbltEmpty (default value is dbltMinor)
+   0        // dblIntFeasTol
    };
 
   if( ( par >= dblLastParCDAS ) && ( par < dblLastBndSlvPar ) )
@@ -2620,7 +2631,8 @@ public:
    { "dblIncrCost" , BundleSolver::dblIncrCost } ,
    { "dblIntRad" , BundleSolver::dblIntRad } ,
    { "dbltSPar4" , BundleSolver::dbltSPar4 } ,
-   { "dbltEmpty" , BundleSolver::dbltEmpty }
+   { "dbltEmpty" , BundleSolver::dbltEmpty } ,
+   { "dblIntFeasTol" , BundleSolver::dblIntFeasTol }
    };
 
   const auto it = dbl_pars_map.find( name );
@@ -2698,13 +2710,13 @@ public:
 
  [[nodiscard]] const std::string & dbl_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 25 > dbl_pars_str = {
+  static const std::array< std::string , 26 > dbl_pars_str = {
    "dblNZEps" , "dbltStar" , "dblMinNrEvls" , "dblBPar5" , "dblm1" ,
    "dblm2" , "dblm3" , "dblmxIncr" , "dblmnIncr" , "dblmxDecr" ,
    "dblmnDecr" , "dbltMaior" , "dbltMinor" , "dbltInit" , "dbltSPar2" ,
    "dbltSPar3" , "dblLStabM" , "dblLStabDlt" , "dblLStabIncr" ,
    "dblLStabSmall" , "dblCmpAggr" , "dblIncrCost" , "dblIntRad" ,
-   "dbltSPar4" , "dbltEmpty" };
+   "dbltSPar4" , "dbltEmpty" , "dblIntFeasTol" };
 
  if( ( idx >= dblLastParCDAS ) && ( idx < dblLastBndSlvPar ) )
    return( dbl_pars_str[ idx - dblLastParCDAS ] );
@@ -3022,7 +3034,16 @@ public:
   *   \f$ x^p \in \arg\min \{ \check{F}( x ) : x \in X \, , \,
   *   \| x - \bar{x} \|_\infty \leq t \, , \, x_J \in \mathbb{Z} \} \f$,
   *   a mixed-integer linear one, whose predicted decrease is
-  *   \f$ v^* = \check{F}( x^p ) - F( \bar{x} ) \f$;
+  *   \f$ v^* = \check{F}( x^p ) - F( \bar{x} ) \f$. On a binary
+  *   Variable \f$ x_j^2 = x_j \f$, and with only binary Variable the
+  *   proximal master is a mixed-integer linear program as well [see
+  *   MasterProblemBlock::set_integer()]. The stabilized master need not be
+  *   solved to optimality: its Solver is asked to stop at the first point
+  *   whose value is below the one of \f$ \bar{x} \f$ by more than
+  *   \f$ \varepsilon \f$, which then has \f$ v^* < - \varepsilon \f$
+  *   and is the trial point [see
+  *   MasterProblemBlock::set_improvement_cutoff()], so that it is solved to
+  *   optimality only when the centre is optimal in its region;
   *
   * - if \f$ v^* \geq - \varepsilon \f$, i.e., the stabilized master sees
   *   nothing better than \f$ \bar{x} \f$ in its neighbourhood, relaxes the
@@ -3046,20 +3067,27 @@ public:
   *
   * - otherwise \f$ x^p \f$ is the next trial point;
   *
-  * - evaluates every hard component at the trial point, adding the
-  *   linearizations to the bundle [see integer_trial_point()], and moves
-  *   \f$ \bar{x} \f$ there if F is
-  *   lower than at \f$ \bar{x} \f$, i.e., with the \f$ \beta = 0 \f$ of the
-  *   experiments of the paper; after a cutting-plane trial point that is not
-  *   lower the method keeps solving the cutting-plane master, the
-  *   stabilization being restored only after the centre has moved, as the
-  *   radius of the trust region of the paper is only reduced then [see
-  *   integer_step()].
+  * - evaluates the hard components at the trial point, adding the
+  *   linearizations to the bundle, until the linearization of one of them
+  *   is above the value \f$ v_k \f$ the master gives it there, which cuts
+  *   the point of the master away and makes the step a null one whatever
+  *   the components not evaluated yet [see integer_trial_point()];
+  *   dblMinNrEvls and dblIncrCost tell whether to evaluate more of them
+  *   all the same, as in the continuous method, and with dblMinNrEvls ==
+  *   -1 all of them are evaluated. If every component is evaluated, it
+  *   moves \f$ \bar{x} \f$ there if F is lower than at \f$ \bar{x} \f$,
+  *   i.e., with the \f$ \beta = 0 \f$ of the experiments of the paper;
+  *   after a cutting-plane trial point that is not lower the method keeps
+  *   solving the cutting-plane master, the stabilization being restored
+  *   only after the centre has moved, as the radius of the trust region of
+  *   the paper is only reduced then [see integer_step()].
   *
   * The tolerance \f$ \varepsilon \f$ is max_error(), as for the continuous
   * method. With only integer Variable and a bounded X the method terminates
-  * finitely: a proximal trial point with \f$ v^* < - \varepsilon \f$ cannot
-  * be one already evaluated, since there the model is exact and the centre
+  * finitely: a null step on part of the components makes the model exact
+  * at the trial point for one more of them, a proximal trial point with
+  * \f$ v^* < - \varepsilon \f$ cannot be one where every component has
+  * been evaluated already, since there the model is exact and the centre
   * is the best point, and a cutting-plane trial point cannot be either
   * while \f$ F( \bar{x} ) - \ell > \varepsilon \f$ (Theorem 1 of the
   * paper), and the integer points of X are finitely many. The bundle is
@@ -3068,9 +3096,8 @@ public:
   * increased tenfold and the method goes on with the stabilized master,
   * which is then never removed. t is never decreased, as in the paper the
   * radius is not reset after the centre has moved, and the parts of the
-  * main loop that need the
-  * multipliers of a continuous master (the noise reduction, the rules for
-  * t, the cleaning of the bundle) are skipped.
+  * main loop that need the multipliers of a continuous master (the noise
+  * reduction, the rules for t, the cleaning of the bundle) are skipped.
   *
   * This method solves the master(s) of an iteration; it returns
   * eIntGoOn if the trial point is the one of the last master,
@@ -3169,20 +3196,28 @@ public:
  /// evaluate the point of the last master with integer Variable
  /** Takes as Lambda1 the point of the last master solved by
   * integer_direction(), makes it integer [see PrepareLambda1()] and
-  * evaluates every hard component there [see integer_evaluate()]. */
+  * evaluates the hard components there [see integer_evaluate()]. With a
+  * stability centre the evaluation stops as soon as a NS is sure, i.e., as
+  * soon as the linearization of a component is above the value the master
+  * gives that component at its point, which is then cut away: the upper
+  * target is F at the centre, below which a SS needs every component
+  * evaluated [see MP_changes()]. Without a centre every component is
+  * evaluated, since any finite F makes the point the centre. */
 
  bool integer_trial_point( double & tot_time , long & tot_NrEvls );
 
 /*--------------------------------------------------------------------------*/
  /// evaluate every hard component at Lambda1 with integer Variable
  /** Evaluates every hard component at Lambda1, which PrepareLambda1() has
-  * set up, inserting the linearizations in the bundle, by InnerLoop() with
-  * all = true, hence in parallel in a derived class that evaluates them so.
-  * tot_time and tot_NrEvls are increased by the time and the number of the
+  * set up, inserting the linearizations in the bundle, by InnerLoop(),
+  * hence in parallel in a derived class that evaluates them so: with all =
+  * true every component is evaluated, otherwise InnerLoop() stops as soon
+  * as the master is sure to change [see integer_trial_point()]. tot_time
+  * and tot_NrEvls are increased by the time and the number of the
   * evaluations. Returns false if the evaluation stops the method, with
   * Result telling why (kError, kUnbounded or kStopTime). */
 
- bool integer_evaluate( double & tot_time , long & tot_NrEvls );
+ bool integer_evaluate( double & tot_time , long & tot_NrEvls , bool all );
 
 /*--------------------------------------------------------------------------*/
  /// the serious step / null step of the method with integer Variable
@@ -3524,9 +3559,10 @@ public:
   * be evaluated, as with extrastep, but with its linearizations collected as
   * in the normal main loop: no condition for a SS or a NS stops the loop,
   * which ends when FindNext() finds nothing more to evaluate. This is what
-  * the method with integer Variable needs at each of its trial points [see
-  * integer_evaluate()], and since it is the same hook a derived class
-  * evaluating the components in parallel serves both methods.
+  * the method with integer Variable needs at the points where any finite F
+  * is a SS [see integer_evaluate()], and since it is the same hook a
+  * derived class evaluating the components in parallel serves both
+  * methods.
   *
   * The method returns the number of different components evaluated. It may
   * also internally set Result == kError if an irrecoverable error happens
@@ -3534,6 +3570,17 @@ public:
   * running time runs up. */
 
  virtual Index InnerLoop( bool extrastep = false , bool all = false );
+
+/*--------------------------------------------------------------------------*/
+ /* Tells whether what InnerLoop() has gathered after evaluating component
+  * wFi guarantees that the Master Problem changes, i.e., whether the SS or
+  * the NS condition holds, so that InnerLoop() may stop: insrtd tells
+  * whether any component has inserted something in the bundle so far, and
+  * got whether wFi has. With integer Variable the NS condition is also that
+  * the linearization of wFi is above the value the master gives wFi at its
+  * point, which cuts the point away [see integer_trial_point()]. */
+
+ bool MP_changes( Index wFi , bool insrtd , bool got ) const;
 
 /*--------------------------------------------------------------------------*/
  /* Computes Fi[ wFi ]( Lambda1 ). In the "default mode", where getgi == true,
@@ -4168,6 +4215,9 @@ public:
  bool f_int_centre = false;  ///< with integer Variable, there is a centre
  bool f_int_cp = false;      ///< ... the last master was not stabilized
  VarValue f_int_model = 0;   ///< ... the model value at the trial point
+ bool f_int_partial = false; ///< ... a NS needs not every component
+ std::vector< VarValue > f_int_mdl;  ///< ... the master value of each
+ VarValue f_int_cuteps = 0;  ///< ... how much a cut is violated at least
  VarValue f_int_c0 = 0;      ///< ... the constant of the 0-th component
  double f_int_tfull = 0;     ///< ... the t from which on nothing is cut
  Index f_int_nnb = 0;        ///< ... the number of the non-binary ones
@@ -4195,6 +4245,7 @@ public:
  double IncrCost;      ///< deferral of null steps [see dblIncrCost]
 
  double IntRad;      ///< radius of the local branching [see dblIntRad]
+ double IntFeasTol;  ///< integrality tolerance [see dblIntFeasTol]
 
  double f_ev_ema = -1;  ///< average seconds of an evaluation of a component
 

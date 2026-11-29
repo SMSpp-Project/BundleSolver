@@ -188,6 +188,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a weight is not easy, since the master would have to multiply by it both the
   Objective of the inner Block and its coupling with the multipliers
 
+- `dblIntFeasTol`, the integrality tolerance that the `BundleSolver` gives to
+  the Solver of the master with integer `Variable` [see `intIntVars`], 0 by
+  default, i.e., the smallest that the Solver allows; `BSPar-int-prox.txt`
+  and `BSCfg-int-prox.txt` solve the instances of `integer_test` with only
+  binary `Variable` with the proximal stabilization, whose master is then a
+  mixed-integer linear program that HiGHS solves
+
 - the makefiles build the C++20 module `smspp.bundlesolver` when `SMSppMOD`
   is not empty (e.g., `make SMSppMOD=1`), with clang++ 16 or later [see
   `lib/makefile-mod` of SMS++]
@@ -277,6 +284,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   installation guide of the wiki (Installing-SMS++), keeping the names
   of the packages of the module
 
+- with integer `Variable` the stabilized master, proximal or with the trust
+  region, is solved only until its Solver finds a point that the model says
+  is better than the centre by more than `max_error()`, which is then the
+  trial point [see `MasterProblemBlock::set_improvement_cutoff()`]: it is
+  solved to optimality only when the centre is optimal in its region, and
+  the cutting-plane master, whose value is the lower bound, always
+
 - the pipeline builds the module also with its makefiles, after CMake, and
   runs on a change of the makefiles too [see `ci/makefile` of the umbrella]
 
@@ -286,6 +300,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `clang-scan-deps`) or MSVC 19.34, or a module it imports that is not
   there: the option is turned off with a warning that says why, and the
   build goes on with the headers [see `cmake/CheckModule.cmake` of SMS++]
+
+- with integer Variable and a stability centre, the hard components are no
+  longer all evaluated at each trial point: the evaluation stops at the first
+  linearization above the value the master gives its component at the point,
+  which cuts the point away and makes the step a null one, as in the
+  continuous method `dblMinNrEvls` and `dblIncrCost` telling whether to go on
+  all the same (with `dblMinNrEvls` -1 every component is evaluated, as
+  before); the serious step still needs F lower than at the centre, hence
+  every component. The conditions for the master to change are in
+  `MP_changes()`, which the `ParallelBundleSolver` uses too, and whose row of
+  `BSPar-int.txt` takes the evaluations in the sequential order
+  (`intParFrm` 3) to follow the path of the `BundleSolver`
 
 - the cutoff that is the global lower bound of the master is no longer called
   a conditional bound (`f_cutoff_LB`, formerly `f_cond_LB`), the conditional

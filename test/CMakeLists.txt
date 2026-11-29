@@ -96,8 +96,9 @@ if (TARGET SMS++::MILPSolver)
     target_link_libraries(integer_test PRIVATE
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
-    # the test reads BSPar-int.txt, BSPar-relax.txt, BSCfg-int.txt and
-    # MPBCfg-int.txt from the working directory
+    # the test reads BSPar-int.txt, BSPar-int-prox.txt, BSPar-relax.txt,
+    # BSCfg-int.txt, BSCfg-int-prox.txt and MPBCfg-int.txt from the working
+    # directory
     add_test(NAME integer_test
              COMMAND integer_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})

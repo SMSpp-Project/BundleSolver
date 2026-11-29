@@ -41,10 +41,9 @@ intMaxThread    1     # single-threaded for reproducibility
 # now all the double parameters
 dblRelAcc       1e-9  # relative gap, tighter than dblRelAcc of the bundle
 dblAAccSol      1e-9  # absolute accuracy required to solution
-mip_feasibility_tolerance 1e-10
-                      # integrality as tight as HiGHS allows: the point of
-                      # the master is rounded before it is evaluated [see
-                      # intIntVars of BundleSolver]
+dblIntFeasTol   0     # integrality as tight as HiGHS allows, which the
+                      # bundle asks of its master anyway [see dblIntFeasTol
+                      # of BundleSolver], and the monolithic program needs
 
 0  # number of string parameters
 

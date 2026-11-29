@@ -686,8 +686,11 @@ int BundleSolver::compute( bool changedvars )
    f_int_var = std::move( iv );
    }
   }
- if( MasterPB )
+ if( MasterPB ) {
   MasterPB->set_integer( f_int_var );
+  if( ! f_int_var.empty() )
+   MasterPB->set_int_feas_tol( IntFeasTol );
+  }
 
  // with integer Variable the method needs a stability centre, if any
  if( ( ! f_int_var.empty() ) && ( ! integer_start( tot_time , tot_NrEvls ) ) )
@@ -2308,6 +2311,12 @@ void BundleSolver::set_par( idx_type par , double value )
                "BundleSolver::set_par: IntRad must be in ( 0 , 1 ]" ) );
    IntRad = value;
    break;
+  case( dblIntFeasTol ):
+   if( std::isnan( value ) || ( value < 0 ) )
+    throw( std::invalid_argument(
+               "BundleSolver::set_par: IntFeasTol must be >= 0" ) );
+   IntFeasTol = value;
+   break;
   case( dbltSPar4 ):
    if( value < 0 )
     throw( std::invalid_argument(
@@ -2747,6 +2756,7 @@ double BundleSolver::get_dbl_par( idx_type par ) const
   case( dblUpCutOff ):   return( f_up_cutoff );
   case( dblLwCutOff ):   return( f_lw_cutoff );
   case( dblIntRad ):     return( IntRad );
+  case( dblIntFeasTol ): return( IntFeasTol );
   case( dbltSPar4 ):     return( tSPar4 );
   case( dbltEmpty ):     return( tEmpty );
   default:               return( CDASolver::get_dbl_par( par ) );
@@ -4955,7 +4965,17 @@ int BundleSolver::integer_master( double tm )
   }
  MasterPB->set_box( Lbox , Ubox );
 
- const auto rc = MasterPB->solve_master();
+ // the stabilized master is only asked for a point that the model says is
+ // better than the centre, and may stop at the first one it finds, while
+ // the cutting-plane one gives a bound, and has to be solved to optimality
+ // [see MasterProblemBlock::set_improvement_cutoff()]
+ MasterPB->set_improvement_cutoff( ( tm < Inf< double >() ) && f_int_centre
+                                   ? double( max_error() )
+                                   : Inf< double >() );
+
+ auto rc = MasterPB->solve_master();
+ if( rc == Solver::kCutOff )  // a point better than the centre: a step
+  rc = Solver::kOK;
 
  if( ( rc == Solver::kOK ) || ( rc == Solver::kLowPrecision ) ) {
   vStar.back() = MasterPB->get_FiBLambda();
@@ -4990,13 +5010,14 @@ double BundleSolver::integer_kappa( void ) const
 
 /*--------------------------------------------------------------------------*/
 
-bool BundleSolver::integer_evaluate( double & tot_time , long & tot_NrEvls )
+bool BundleSolver::integer_evaluate( double & tot_time , long & tot_NrEvls ,
+                                    bool all )
 {
  CurrNrEvls.assign( NrFi , Index( 0 ) );
  MPchgs = 0;
 
  const auto start = std::chrono::system_clock::now();
- InnerLoop( false , true );
+ InnerLoop( false , all );
  const std::chrono::duration< double > elapsed =
                                   std::chrono::system_clock::now() - start;
  tot_time += elapsed.count();
@@ -5063,7 +5084,7 @@ bool BundleSolver::integer_start( double & tot_time , long & tot_NrEvls )
   Lambda1 = Lambda;
   vStar.assign( NrFi + 1 , INFshift );
   PrepareLambda1( false );  // rounded, it may not satisfy the rows
-  if( ! integer_evaluate( tot_time , tot_NrEvls ) )
+  if( ! integer_evaluate( tot_time , tot_NrEvls , true ) )
    return( false );
 
   if( UpFiLmb1.back() < INFshift ) {
@@ -5308,7 +5329,21 @@ bool BundleSolver::integer_trial_point( double & tot_time , long & tot_NrEvls )
   Lambda1[ i ] = ( i < d.size() ? d[ i ] : 0.0 ) +
                  ( i < x_bar.size() ? x_bar[ i ] : 0.0 );
  PrepareLambda1();
- return( integer_evaluate( tot_time , tot_NrEvls ) );
+
+ // with a centre, the NS is sure as soon as a linearization is above the
+ // value the master gives its component at the point, LwFiLmb1 before the
+ // evaluation; the threshold is such that F is within max_error() of the
+ // model when no component exceeds it
+ f_int_partial = f_int_centre && ( vStar.back() < INFshift );
+ if( f_int_partial ) {
+  UpTrgt = LwTrgt = UpRifFi.back();
+  f_int_mdl.assign( LwFiLmb1.begin() , --(LwFiLmb1.end()) );
+  f_int_cuteps = max_error() / std::max( NrFi - NrEasy , Index( 1 ) );
+  }
+
+ const bool ok = integer_evaluate( tot_time , tot_NrEvls , ! f_int_partial );
+ f_int_partial = false;
+ return( ok );
 
  }  // end( BundleSolver::integer_trial_point )
 
@@ -5849,7 +5884,8 @@ BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
    }
 
   const auto ev0 = std::chrono::steady_clock::now();
-  if( FiAndGi( f_wFi , ! extrastep ) )
+  const bool got = FiAndGi( f_wFi , ! extrastep );
+  if( got )
    insrtd = true;
   const double evdt = std::chrono::duration< double >(
                             std::chrono::steady_clock::now() - ev0 ).count();
@@ -5880,27 +5916,7 @@ BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
    ++ceval;                    // one more evaluated
   ++CurrNrEvls[ f_wFi ];       // evaluated once more
 
-  // a SS can be performed: note the "<" in the SS condition below (which
-  // means it is ever so slightly stronger than it should), which is there
-  // to avoid the condition to work when UpFiLmb1.back() == INF == UpTrgt
-  if( ( ! MPchgs ) && ( UpFiLmb1.back() < UpTrgt ) )
-   MPchgs = 1;
-
-  if( ( ! MPchgs ) && insrtd && RifeqFi && ( LwFiLmb1.back() > LwTrgt ) )
-   // doing a NS without possibly evaluating all the components is inhibited
-   // if the linearization errors are not computed w.r.t. the "true" value
-   // of (every component of); this corresponds to the assumption in the
-   // theory that a finite upper bound is known for every component. this
-   // implies that eventually all components will be evaluated, which will
-   // typically yield a SS
-   //
-   // for a NS to be performed, LwFiLmb1 must be > than the lower target;
-   // again, note the ">" instead of the ">=" (which means this is ever so
-   // slightly stronger than it should), which is there to avoid the
-   // condition to work when LwFiLmb1.back() == -INF == LwTrgt
-   //
-   // however, for a NS to guarantee no cycling, at least something must
-   // have been inserted (on top of all the other conditions)
+  if( ( ! MPchgs ) && MP_changes( f_wFi , insrtd , got ) )
    MPchgs = 1;
 
   if( ( MaxTime < INFshift ) && ( get_elapsed_time() > MaxTime ) ) {
@@ -5929,6 +5945,42 @@ BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
  return( ceval );
 
  }  // end( BundleSolver::InnerLoop )
+
+/*--------------------------------------------------------------------------*/
+
+bool BundleSolver::MP_changes( Index wFi , bool insrtd , bool got ) const
+{
+ // a SS can be performed: note the "<" in the SS condition below (which
+ // means it is ever so slightly stronger than it should), which is there
+ // to avoid the condition to work when UpFiLmb1.back() == INF == UpTrgt
+ if( UpFiLmb1.back() < UpTrgt )
+  return( true );
+
+ if( insrtd && RifeqFi && ( LwFiLmb1.back() > LwTrgt ) )
+   // doing a NS without possibly evaluating all the components is inhibited
+   // if the linearization errors are not computed w.r.t. the "true" value
+   // of (every component of); this corresponds to the assumption in the
+   // theory that a finite upper bound is known for every component. this
+   // implies that eventually all components will be evaluated, which will
+   // typically yield a SS
+   //
+   // for a NS to be performed, LwFiLmb1 must be > than the lower target;
+   // again, note the ">" instead of the ">=" (which means this is ever so
+   // slightly stronger than it should), which is there to avoid the
+   // condition to work when LwFiLmb1.back() == -INF == LwTrgt
+   //
+   // however, for a NS to guarantee no cycling, at least something must
+   // have been inserted (on top of all the other conditions)
+  return( true );
+
+ // with integer Variable the linearization of wFi above the value the
+ // master gives wFi at its point cuts that point away, and the master
+ // changes whatever the components not evaluated yet [see
+ // integer_trial_point()]
+ return( f_int_partial && got &&
+         ( LwFiLmb1[ wFi ] > f_int_mdl[ wFi ] + f_int_cuteps ) );
+
+ }  // end( BundleSolver::MP_changes )
 
 /*--------------------------------------------------------------------------*/
 
