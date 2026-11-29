@@ -223,8 +223,8 @@ namespace SMSpp_di_unipi_it
  *   non-negative (lower bound == 0);
  *
  * - has no Constraint, except possibly NNConstraint (bounds >= 0) or
- *   BoxConstraint (upper and/or lower bounds) on some of the ColVariable,
- *   but for BoxConstraint the lower bound can only be either 0 or -INF, and
+ *   BoxConstraint (any bounds L <= U, which together with those of the
+ *   ColVariable make the box of the master [see effective_bounds()]), and
  *   FRowConstraint containing a LinearFunction of the ColVariable that the
  *   C05Function have, which the Master Problem has as rows (the primal
  *   one) or as multipliers in the aggregate (the dual one); what is
@@ -239,8 +239,9 @@ namespace SMSpp_di_unipi_it
  *   = either the Objective of the Block is a "generic" C05Function and the
  *     Block has no sub-Block;
  *
- *   = or the Objective of the Block is a LinearFunction (or is empty, which
- *     is taken to be the constantly 0 LinearFunction), each of its sub-Block
+ *   = or the Objective of the Block is a LinearFunction or a DQuadFunction
+ *     (or is empty, which is taken to be the constantly 0 LinearFunction),
+ *     the "0-th component" of the sum, and each of its sub-Block
  *     has no Constraint and Variable and its Objective is a "generic"
  *     C05Function;
  *
@@ -1030,14 +1031,15 @@ public:
   *    0 = INF-norm, 1 = 1-norm, 2 = 2-norm (Euclidean norm)
   *
   *   While the numerical value of the threshold is specified by the different
-  *   parameter dblZNEps, the following two bits control how this is used,
+  *   parameter dblNZEps, the following two bits control how this is used,
   *   with the following meaning:
   *
-  *    0 = the parameter is taken as an absolute value (norm <= dblZNEps)
+  *    0 = the parameter is taken as an absolute value (norm <= dblNZEps)
   *
   *    1 = the parameter is taken as a scaling factor of the corresponding
-  *        norm of the fixed gradient of the linear 0-th component of the
-  *        objective; if that is not present or all-0 the setting is
+  *        norm of the gradient of the 0-th component of the objective
+  *        (fixed if it is linear, at the point where the factor is computed
+  *        if it is quadratic); if that is not present the setting is
   *        equivalent to 0 (absolute value)
   *
   *    2 = the parameter is taken as a scaling factor of the corresponding
@@ -1046,14 +1048,14 @@ public:
   *        available for each component (which should happen quite early on)
   *        these are summed (if more then one is available for a component,
   *        the choice is arbitrary among them) and the norm of the obtained
-  *        vector is used as the scaling factor for dblZNEps.
+  *        vector is used as the scaling factor for dblNZEps.
   *
   *   Besides for the stopping condition, these choices are crucial for the
   *   capability of BundleSolver to produce global valid lower
   *   bounds (for a minimization problem, upper bounds for a maximization
   *   one). Indeed, these can only be produced when z* is "0"; this is
   *   taken to mean "almost 0" in the specific sense dictated by this
-  *   parameter together with dblZNEps.
+  *   parameter together with dblNZEps.
   *
   * - intFrcLstSS [0]: bit-wise encoding that controls two "symmetric"
   *                    issues about "trusting" input/output state.
@@ -1146,7 +1148,7 @@ public:
   *   Inf< double >(), which removes the box.
   *   With no stabilization (3) the master is the cutting-plane one of
   *   Kelley, i.e., the one of the trust region with an infinite t whatever
-  *   t is, on the primal MP only (intMPPrimal == 1): it is meant for
+  *   t is, with either the primal or the dual MP: it is meant for
   *   Variable bounded by their box (e.g., binary), since the master is
   *   unbounded below as long as the cuts do not bound the model, which then
   *   stops the method with kError. t, and all that moves it, has no effect,
@@ -1322,9 +1324,9 @@ public:
   *   minimizes [see cutoff_point()] below which the caller does not care
   *   where the minimum is: either min f >= L, and L is a valid bound, or a
   *   point with f <= L exists, and compute() stops with kCutOff as soon as
-  *   it finds one. Thus, with the dual Master Problem (intMPPrimal == 0), L
-  *   is the global lower bound of the master, or the largest between it and
-  *   the true one, if any [see global_LB_row()]; in a Branch-and-Bound whose
+  *   it finds one. Thus, with either Master Problem, L is the global lower
+  *   bound of the master, or the largest between it and the true one, if
+  *   any [see global_LB_row()]; in a Branch-and-Bound whose
   *   relaxation this solver computes, the cutoff is the value of the
   *   incumbent, which then stabilizes the dual of the node. Yet L is a
   *   cutoff, not a bound: what the master proves is a bound on max{ f , L },
@@ -1337,8 +1339,8 @@ public:
   *   compute() returns kCutOff rather than kOK. A master that fails with
   *   the bound is solved again without it, which then stays out until
   *   compute() returns. With infinite cutoffs, or with the primal master
-  *   (which has no global lower bound, hence neither with integer
-  *   Variable), nothing of this happens
+  *   and easy components (its value row has the hard components only),
+  *   nothing of this happens
   *
   * - dblEveryTTm [0]: periodicity of eEveryTTime events
   *
@@ -1348,7 +1350,7 @@ public:
   *   is used and how this constant is treated, as well as on the impact
   *   it has on the ability of BundleSolver to declare globally
   *   valid lower bounds (for a minimization problem, upper bounds for a
-  *   maximization one). Choosing a very small value for dblZNEps may
+  *   maximization one). Choosing a very small value for dblNZEps may
   *   result in BundleSolver not being able to declare any
   *   global valid lower bound (especially if the alternative stopping
   *   criterion is used, see dbltStar), but on the other hand using a
@@ -1425,9 +1427,9 @@ public:
   *        || z* || <= dblNZEps * < scaling factor >
   *
   *   is *always* used, where the choice of the norm and the scaling factor
-  *   are controlled by dblNZEps. If tStar < 0, this is actually the *only*
-  *   stopping criterion employed, with (the absolute value of) tStar then
-  *   only playing a role in the t-strategies (if any). This may be
+  *   are controlled by intWZNorm. If tStar <= 0, this is actually the
+  *   *only* stopping criterion employed, with (the absolute value of)
+  *   tStar then only playing a role in the t-strategies (if any). This may be
   *   appropriate e.g. if the value of tStar providing the best performances
   *   turns out not to give a reliable stopping test. If, instead, tStar > 0,
   *   then both stopping tests are employed in parallel; note that it is
@@ -1492,7 +1494,8 @@ public:
   *   for polyhedral functions provided that both function values and v*
   *   are computed without numerical errors (which is typically
   *   impossible).
-  *   Also, note that whenever m1 < m2 both a SS and a NS may be possible
+  *   Also, note that since | m1 | <= m2 the lower target is never above the
+  *   upper one, hence both a SS and a NS may be possible
   *   at the same time, in which case the BundleSolver will
   *   typically favor the SS.
   *
@@ -1504,8 +1507,11 @@ public:
   *   the real functon). To avoid this, if the aggregate linearization
   *   error \f$ \sigma^* \f$ is "too negative", i.e.,
   *
-  *   \f[ \sigma^* < - m_3 \, t \, \| z^* \|^2 \f]
+  *   \f[ \sigma^* \leq - m_3 \, D^*_t( z^* ) \f]
   *
+  *   with \f$ D^*_t( z^* ) = ( t / 2 ) \| z^* \|_2^2 \f$, or
+  *   \f$ t \| z^* \|_1 \f$ with the trust region (and \f$ \sigma^* \f$
+  *   also below minus the accuracy),
   *   then a NR step is performed by increasing t (if this is still possible,
   *   otherwise error is given). Traditionally m3 < 0.5 was required, but
   *   the latest developments have shown what m3 ~= 1 is possible, and it

@@ -24,7 +24,8 @@ the [MILPSolver](https://gitlab.com/smspp/milpsolver) module. This allows for
 four stabilizations: (i) the proximal one, whose master is a convex quadratic
 program, (ii) the level one, (iii) the doubly stabilized one of [5], which
 combines the two, and (iv) the trust region in the infinity norm, whose master
-is a linear program. The master can be written in primal or in dual form. Each
+is a linear program; with none, the master is the cutting-plane one of Kelley.
+The master can be written in primal or in dual form. Each
 component can be kept in it as a cutting-plane model (a "hard" component) or,
 when a compact convex description of it is known (say, a `LagBFunction` whose
 sub-`Block` is a linear program), it can be copied into the master as it is
