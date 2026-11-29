@@ -2312,6 +2312,12 @@ void BundleSolver::set_par( idx_type par , double value )
                "BundleSolver::set_par: IntFeasTol must be >= 0" ) );
    IntFeasTol = value;
    break;
+  case( dblMPXRefTol ):
+   if( std::isnan( value ) || ( value < 0 ) )
+    throw( std::invalid_argument(
+               "BundleSolver::set_par: MPXRefTol must be >= 0" ) );
+   MPXRefTol = value;
+   break;
   case( dbltSPar4 ):
    if( value < 0 )
     throw( std::invalid_argument(
@@ -2752,6 +2758,7 @@ double BundleSolver::get_dbl_par( idx_type par ) const
   case( dblLwCutOff ):   return( f_lw_cutoff );
   case( dblIntRad ):     return( IntRad );
   case( dblIntFeasTol ): return( IntFeasTol );
+  case( dblMPXRefTol ):  return( MPXRefTol );
   case( dbltSPar4 ):     return( tSPar4 );
   case( dbltEmpty ):     return( tEmpty );
   default:               return( CDASolver::get_dbl_par( par ) );
@@ -7659,14 +7666,9 @@ void BundleSolver::InitMPB( void )
  MasterPB->keep_easy_duals( DoEasy & 2 );
 
  // The storage frame has already been selected before configure(): 0 is the
- // translated/displacement form, 1 the raw/iterate form.
- // optional "lazy reference" for the displacement form: defer the per-cut
- // g . ( x_bar - x_ref ) shift to the lin-z and re-align x_ref only when the
- // centre drifts past the tolerance. 0 ( the default ) keeps the plain
- // displacement frame; > 0 is opt-in via the environment.
- if( const char * env = std::getenv( "BUNDLE_MPB_XREFTOL" ) ;
-     env && env[ 0 ] )
-  MasterPB->set_xref_tol( std::atof( env ) );
+ // translated/displacement form, 1 the raw/iterate form, and the former may
+ // have its reference lag behind the centre [see dblMPXRefTol]
+ MasterPB->set_xref_tol( MPXRefTol );
 
  /* configure() has just built the structure of the master, and a
   * :MILPSolver registered on it reads it through its abstract

@@ -477,6 +477,7 @@ public:
 
   dbltEmpty ,     ///< t of the master problem while the bundle is empty
   dblIntFeasTol , ///< integrality tolerance of the integer master
+  dblMPXRefTol ,  ///< tolerance of the lazy reference of the master
 
   dblLastBndSlvPar ///< first allowed new double parameter for derived classes
                    /**< Convenience value for easily allow derived classes
@@ -655,6 +656,7 @@ public:
   tSPar4 = get_dflt_dbl_par( dbltSPar4 );
   tEmpty = get_dflt_dbl_par( dbltEmpty );
   IntFeasTol = get_dflt_dbl_par( dblIntFeasTol );
+  MPXRefTol = get_dflt_dbl_par( dblMPXRefTol );
 
   v_events.resize( max_event_number() );
   }
@@ -1750,7 +1752,21 @@ public:
   *   configuration; the point of the master is rounded before it is
   *   evaluated, and with a larger tolerance the linearization there may not
   *   cut away the point of the master, hence the default 0, which a Solver
-  *   takes as the smallest value it allows. It must be >= 0. */
+  *   takes as the smallest value it allows. It must be >= 0.
+  *
+  * - dblMPXRefTol [0]: the tolerance of the "lazy reference" of the
+  *                     displacement form of the Master Problem [see
+  *   intMPV2Form and MasterProblemBlock::set_xref_tol()]: with 0 the cuts
+  *   are moved to the stability centre at each move of it, with a positive
+  *   value they are moved only when the centre is farther than that from
+  *   the point they were last moved to (in the infinity norm), the rest of
+  *   the shift being carried by the coefficients of z. Only the dual Master
+  *   Problem has it, the primal one ignoring the value, and the Master
+  *   Problem is the same for any value, which only trades the cost of a move
+  *   of the centre against the size of the constants of the cuts; under
+  *   the trust region, where z is fixed to 0, the dual one takes 0 whatever
+  *   is given. It is given to the Master Problem when this is built, i.e.,
+  *   in set_Block(), and it must be >= 0. */
 
  void set_par( idx_type par , double value ) override;
 
@@ -2465,7 +2481,7 @@ public:
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
 
  [[nodiscard]] double get_dflt_dbl_par( idx_type par ) const override {
-  static const std::array< double , 26 > dflt_dbl_par = {
+  static const std::array< double , 27 > dflt_dbl_par = {
    0 ,      // dblNZEps
    1e+2 ,   // dbltStar
    0 ,      // dblMinNrEvls
@@ -2491,7 +2507,8 @@ public:
    0.1 ,    // dblIntRad
    0.3 ,    // dbltSPar4
    0 ,      // dbltEmpty (default value is dbltMinor)
-   0        // dblIntFeasTol
+   0 ,      // dblIntFeasTol
+   0        // dblMPXRefTol
    };
 
   if( ( par >= dblLastParCDAS ) && ( par < dblLastBndSlvPar ) )
@@ -2632,7 +2649,8 @@ public:
    { "dblIntRad" , BundleSolver::dblIntRad } ,
    { "dbltSPar4" , BundleSolver::dbltSPar4 } ,
    { "dbltEmpty" , BundleSolver::dbltEmpty } ,
-   { "dblIntFeasTol" , BundleSolver::dblIntFeasTol }
+   { "dblIntFeasTol" , BundleSolver::dblIntFeasTol } ,
+   { "dblMPXRefTol" , BundleSolver::dblMPXRefTol }
    };
 
   const auto it = dbl_pars_map.find( name );
@@ -2710,13 +2728,13 @@ public:
 
  [[nodiscard]] const std::string & dbl_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 26 > dbl_pars_str = {
+  static const std::array< std::string , 27 > dbl_pars_str = {
    "dblNZEps" , "dbltStar" , "dblMinNrEvls" , "dblBPar5" , "dblm1" ,
    "dblm2" , "dblm3" , "dblmxIncr" , "dblmnIncr" , "dblmxDecr" ,
    "dblmnDecr" , "dbltMaior" , "dbltMinor" , "dbltInit" , "dbltSPar2" ,
    "dbltSPar3" , "dblLStabM" , "dblLStabDlt" , "dblLStabIncr" ,
    "dblLStabSmall" , "dblCmpAggr" , "dblIncrCost" , "dblIntRad" ,
-   "dbltSPar4" , "dbltEmpty" , "dblIntFeasTol" };
+   "dbltSPar4" , "dbltEmpty" , "dblIntFeasTol" , "dblMPXRefTol" };
 
  if( ( idx >= dblLastParCDAS ) && ( idx < dblLastBndSlvPar ) )
    return( dbl_pars_str[ idx - dblLastParCDAS ] );
@@ -4246,6 +4264,7 @@ public:
 
  double IntRad;      ///< radius of the local branching [see dblIntRad]
  double IntFeasTol;  ///< integrality tolerance [see dblIntFeasTol]
+ double MPXRefTol;   ///< lazy reference of the master [see dblMPXRefTol]
 
  double f_ev_ema = -1;  ///< average seconds of an evaluation of a component
 

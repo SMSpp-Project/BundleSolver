@@ -74,6 +74,13 @@ if (TARGET SMS++::MILPSolver)
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 endif ()
 
+# ----- the lazy reference of the master [see dblMPXRefTol] ----------------- #
+# The parameter alone, its default, its name and the values it refuses; the
+# master it gives is checked by the tester of PolyhedralFunction
+add_executable(xref_tol_test test_xref_tol.cpp)
+target_link_libraries(xref_tol_test PRIVATE SMS++::BundleSolver)
+add_test(NAME xref_tol_test COMMAND xref_tol_test)
+
 # ----- a BundleSolver moved from Block to Block ---------------------------- #
 # One BundleSolver carried across Block with different 0-th components, each
 # value against that of a BundleSolver attached to that Block only
