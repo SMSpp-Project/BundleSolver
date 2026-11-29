@@ -317,7 +317,8 @@ double BundleSolverML::Heuristic( Index whch )
   * is tau times the current one, so that the network says how t has to
   * change and not its scale, which no dimensionless feature can give. tau
   * is the output divided by log( 2 ), the output of the final Softplus at
-  * 0, so that a network with null weights leaves t as it is. An estimate
+  * 0, so that the network, whose last layer starts null [see reset_net()],
+  * leaves t as it is until it has learnt otherwise. An estimate
   * of the gap as the scale, e.g., t = tau ( Sigma* + D_t*( z* ) ) /
   * || z* ||^2, would not do: D_t*( z* ) = t* || z* ||^2 / 2 bounds t from
   * below by tau t* / 2 whatever the network says, and Sigma* grows with
@@ -345,7 +346,8 @@ double BundleSolverML::Heuristic( Index whch )
    }
   }
 
- BML_LOG( "Heuristic: predicted t = " << t_pred << std::endl );
+ BML_LOG( "Heuristic: predicted t = " << t_pred << ", cs = " << cs
+	  << std::endl );
 
  /* Nothing below is used unless the trajectory is replayed in Backward(),
   * i.e., unless the training is on and this iteration is in the window
@@ -637,7 +639,8 @@ void BundleSolverML::Backward( void )
 
    // clip the gradients so that their global L2 norm is <= GRAD_CLIP_NORM
    auto pre_clip_norm = torch::nn::utils::clip_grad_norm_(
-					     nn->parameters() , GRAD_CLIP_NORM );
+					     nn->parameters() ,
+					     GRAD_CLIP_NORM );
    BML_LOG( "Backward: gradient norm (pre-clip) = " << pre_clip_norm
 	    << std::endl );
 
@@ -672,7 +675,9 @@ void BundleSolverML::Backward( void )
  * coeff * fi * d t_f, i.e., the loss is linear in t with the sign of fi.
  * The mean (rather than the sum) is taken, and fi is not multiplied in, so
  * that the magnitude of the loss does not grow with the iterations and with
- * the scale of f. */
+ * the scale of f. With dblMLTPenalty = lambda > 0 each of these terms also
+ * gets lambda t_f^2 / 2, so that with fi < 0 the term of a SS, which alone
+ * pushes t up without end, has its minimum in t_f = |fi| / lambda. */
 
 torch::Tensor BundleSolverML::objective_loss( size_t wstart , size_t wend ,
 					      size_t & n_used )
@@ -728,6 +733,8 @@ torch::Tensor BundleSolverML::objective_loss( size_t wstart , size_t wend ,
 
    auto term = coeff_vecs[ f ] * nn_out *
                BundleSolverML_Fi::apply( w_cum , gs_scalar , FiS[ f ] );
+   if( f_ML_tpen > 0 )
+    term = term + float( 0.5 * f_ML_tpen ) * nn_out * nn_out;
    loss += term;
 
    BML_LOG( "Backward: iteration " << f << ( is_ss ? " [SS]" : " [last]" )

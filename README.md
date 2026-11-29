@@ -24,7 +24,8 @@ the [MILPSolver](https://gitlab.com/smspp/milpsolver) module. This allows for
 four stabilizations: (i) the proximal one, whose master is a convex quadratic
 program, (ii) the level one, (iii) the doubly stabilized one of [5], which
 combines the two, and (iv) the trust region in the infinity norm, whose master
-is a linear program. The master can be written in primal or in dual form. Each
+is a linear program; with none, the master is the cutting-plane one of Kelley.
+The master can be written in primal or in dual form. Each
 component can be kept in it as a cutting-plane model (a "hard" component) or,
 when a compact convex description of it is known (say, a `LagBFunction` whose
 sub-`Block` is a linear program), it can be copied into the master as it is
@@ -168,7 +169,7 @@ create the `../extlib/makefile-paths` out of the
 `extlib/makefile-default-paths-*` for your OS `*` and edit the relevant bits
 (commenting out all the rest).
 
-Check the [SMS++ installation wiki](https://gitlab.com/smspp/smspp-project/-/wikis/Customize-the-configuration#location-of-required-libraries)
+Check the [SMS++ installation wiki](https://gitlab.com/smspp/smspp-project/-/wikis/Customize-the-configuration#location-of-external-libraries)
 for further details.
 
 ## Getting help
@@ -187,11 +188,11 @@ conduct, and the process for submitting merge requests to us.
 
 ### Current Lead Authors
 
-- **Antonio Frangioni**  
+- **Enrico Calandrini**  
   Dipartimento di Informatica  
   Università di Pisa
 
-- **Enrico Calandrini**  
+- **Antonio Frangioni**  
   Dipartimento di Informatica  
   Università di Pisa
 

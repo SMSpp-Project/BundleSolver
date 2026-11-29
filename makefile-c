@@ -19,8 +19,7 @@
 #           $(BNDSLVH)   = the .h files to include for BundleSolver          #
 #           $(BNDSLVINC) = the -I$( BundleSolver directory )                 #
 #                                                                            #
-#                              Antonio Frangioni                             #
-#                               Enrico Gorgone                               #
+#                             Antonio Frangioni                              #
 #                         Dipartimento di Informatica                        #
 #                             Universita' di Pisa                            #
 #                                                                            #
@@ -68,5 +67,9 @@ BNDSLVH := $(BNDSLVH) $(MILPSH)
 
 # external libraries for BundleSolver
 BNDSLVLIB = $(MILPSLIB) $(libTorchLIB)
+
+# the objects as the shared libraries of the module and of those whose
+# objects it takes [see SMS++/lib/makefile-shared]
+$(eval $(call SMSppSOlib,BNDSLV))
 
 ############################ End of makefile #################################

@@ -18,20 +18,9 @@ if (Torch_FOUND)
 
     # The classes of the modules register themselves in the factories from
     # static objects, which nothing here names: a shared library is kept by
-    # what its module asks of the linker [see the CMakeLists.txt of the
-    # module], while an archive has to be taken whole.
-    if (NOT BUILD_SHARED_LIBS)
-        if (MSVC)
-            add_link_options("/WHOLEARCHIVE" "/FORCE:MULTIPLE")
-        else () # Unix
-            if (APPLE)
-                add_link_options("-Wl,-all_load")
-            else ()
-                add_link_options(
-                    "-Wl,--whole-archive,--allow-multiple-definition")
-            endif ()
-        endif ()
-    endif ()
+    # what its module asks of the linker, while an archive has to be taken
+    # whole [see SMSppModule.cmake of SMS++].
+    smspp_keep_modules()
 
     # ----- BundleSolverML_test --------------------------------------------- #
 
@@ -51,25 +40,7 @@ if (Torch_FOUND)
                           SMS++::BundleSolverML
                           ${TORCH_LIBRARIES})
 
-    if (WIN32 AND BUILD_SHARED_LIBS AND NOT DEFINED ENV{CONDA_BUILD})
-        # On Windows with shared libraries enabled copies all runtime DLL
-        # dependencies next to the executable in the build directory
-        # (POST_BUILD), using CMake's TARGET_RUNTIME_DLLS generator expression
-        add_custom_command(TARGET ${modName}ML_test POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                $<TARGET_RUNTIME_DLLS:${modName}ML_test>
-                $<TARGET_FILE_DIR:${modName}ML_test>
-                COMMAND_EXPAND_LISTS
-                COMMENT "Copying runtime DLLs next to ${modName}ML_test.exe")
-        # one link at a time, since two copies of the same DLL into a
-        # directory collide, and Ninja links in parallel
-        get_property(_pools GLOBAL PROPERTY JOB_POOLS)
-        if (NOT _pools MATCHES "smspp_runtime_dlls=")
-            set_property(GLOBAL APPEND PROPERTY JOB_POOLS smspp_runtime_dlls=1)
-        endif ()
-        set_property(TARGET ${modName}ML_test
-                     PROPERTY JOB_POOL_LINK smspp_runtime_dlls)
-    endif ()
+    smspp_copy_runtime(${modName}ML_test)
 
     # the test reads BSPar.txt, BSPar-ML.txt and BSCfg-ML.txt from the working
     # directory
@@ -125,8 +96,9 @@ if (TARGET SMS++::MILPSolver)
     target_link_libraries(integer_test PRIVATE
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
-    # the test reads BSPar-int.txt, BSPar-relax.txt, BSCfg-int.txt and
-    # MPBCfg-int.txt from the working directory
+    # the test reads BSPar-int.txt, BSPar-int-prox.txt, BSPar-relax.txt,
+    # BSCfg-int.txt, BSCfg-int-prox.txt and MPBCfg-int.txt from the working
+    # directory
     add_test(NAME integer_test
              COMMAND integer_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
@@ -148,7 +120,7 @@ if (TARGET SMS++::MILPSolver)
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 endif ()
 
-# ----- the Constraint of the Block --------------------------------------- #
+# ----- the Constraint of the Block ----------------------------------------- #
 # The FRowConstraint of the Block, which the primal master hosts and the dual
 # one has as multipliers, displacement and iterate form, proximal, level and
 # trust region, against the Linear Program, also after a side, a coefficient,
@@ -167,7 +139,7 @@ if (TARGET SMS++::MILPSolver)
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 endif ()
 
-# ----- the verdict of the easy components at the first master ------------ #
+# ----- the verdict of the easy components at the first master -------------- #
 # An easy LagBFunction next to a hard component, whose first master has an
 # empty bundle and t at dbltMinor: a master that is not unbounded at the
 # previous t is not taken for the easy components' answer, one that still is
@@ -183,7 +155,22 @@ if (TARGET SMS++::MILPSolver)
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 endif ()
 
-# ----- the time limit while the master fails [see dblMaxTime] ------------- #
+# ----- the part of the dual solution [see get_dual_solution()] ------------- #
+# Two hard components in sub-Blocks of two classes: the positional and the
+# "meta" Configuration of get_dual_solution() give the important
+# linearization to the components they ask for, and only to them
+if (TARGET SMS++::MILPSolver)
+    add_executable(partial_dual_test test_partial_dual.cpp)
+    target_link_libraries(partial_dual_test PRIVATE
+                          SMS++::BundleSolver
+                          SMS++::MILPSolver)
+    # it reads BSPar.txt and MPBCfg.txt from the working directory
+    add_test(NAME partial_dual_test
+             COMMAND partial_dual_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+endif ()
+
+# ----- the time limit while the master fails [see dblMaxTime] -------------- #
 # A master Solver that fails at each call after the first few, whose failures
 # the BundleSolver recovers from by emptying the bundle one item at a time:
 # with no time limit it ends in kLowPrecision at the stability centre, with
@@ -201,7 +188,7 @@ if (TARGET SMS++::MILPSolver)
     set_tests_properties(time_limit_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
-# ----- a failure of the master on the items of this iteration ------------ #
+# ----- a failure of the master on the items of this iteration -------------- #
 # A master Solver that fails at its first calls, when the bundle only has the
 # items of the first iteration, which are not removable at this iteration:
 # the recovery removes them as well, and the call ends in kOK with the value

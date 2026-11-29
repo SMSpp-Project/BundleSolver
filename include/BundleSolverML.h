@@ -22,12 +22,12 @@
  * part of that approach. The convex multipliers that form the direction are
  * still computed by the classical Master problem of the base BundleSolver,
  * rather than by the attention-based recurrent network of the paper. By
- * default the network learns t with an objective-based, time-discounted
- * loss differentiated through the search direction; as options [see
- * intMLLoss and intMLFeatures] it learns t from the outcome of each step,
- * i.e., from the sign of the directional derivative of the function at the
- * trial point along the direction, and it sees dimensionless features
- * [see Backward() and Heuristic()].
+ * default the network sees dimensionless features and learns t with an
+ * objective-based, time-discounted loss differentiated through the search
+ * direction; as options it learns t from the outcome of each step [see
+ * intMLLoss], i.e., from the sign of the directional derivative of the
+ * function at the trial point along the direction, and it sees features
+ * divided by fixed scales [see intMLFeatures, Backward() and Heuristic()].
  *
  * The network can be trained online: after each compute() the caller can
  * invoke Backward(), which computes a loss out of the recorded iterations,
@@ -103,16 +103,22 @@ namespace SMSpp_di_unipi_it
 /*--------------------------------------------------------------------------*/
 /*----------------------------- CLASS Net ----------------------------------*/
 /*--------------------------------------------------------------------------*/
-/// two-layer feedforward neural network predicting the step-size t
-/** Net is a simple two-layer feedforward neural network used by
- * BundleSolverML to predict the step-size t:
+/// neural network predicting the step-size t
+/** Net [see BundleSolverMLNet.h] is the neural network used by
+ * BundleSolverML to predict the step-size t, whose architecture is decided
+ * at construction time by NetOptions:
  *
- * - input layer: 20 features describing the current state of the bundle
+ * - input: 20 features describing the current state of the bundle
  *   algorithm;
  *
- * - hidden layer: 16 units with Softplus activation;
+ * - core: none (a feed-forward network) or a recurrent one, RNN, GRU or
+ *   LSTM, whose state is carried across the iterations [see intMLModel and
+ *   intMLHidden];
  *
- * - output layer: 1 unit with Softplus activation, producing t > 0.
+ * - head: a hidden layer of 16 units with Softplus activation, then 1
+ *   output unit with Softplus activation, clamped into [ t_min , t_max ],
+ *   producing t > 0 (or, with intMLFeatures == 1, the factor tau > 0 of
+ *   the new t = tau t [see Heuristic()]).
  *
  * The Softplus output ensures that the predicted step-size is always
  * strictly positive, as required for the convergence of the bundle method.
@@ -435,16 +441,18 @@ class BundleSolverML : public BundleSolver
   *   with \f$ c_{f+1} \f$ the cosine between the new subgradient and the
   *   step produced by t_f [see Backward()];
   *
-  * - intMLFeatures: the features of the network, 0 (the default) = divided
-  *   by fixed scales, the network giving t, 1 = dimensionless, the network
-  *   giving tau with the new t = tau t [see Heuristic()].
+  * - intMLFeatures: the features of the network, 0 = divided by fixed
+  *   scales, the network giving t, 1 (the default) = dimensionless, the
+  *   network giving tau with the new t = tau t [see Heuristic()].
   *
-  * Changing intMLModel or intMLHidden to a different value rebuilds the
-  * (privately-owned) network with new initial weights, and hence discards
-  * any weights loaded or learnt before; the new weights are drawn right
-  * after seeding Torch with intMLSeed, if that is >= 0, so that they depend
-  * on the values of the three parameters and not on the order in which they
-  * are set.
+  * Changing intMLModel, intMLHidden or intMLFeatures to a different value
+  * rebuilds the (privately-owned) network with new initial weights, and
+  * hence discards any weights loaded or learnt before; the new weights are
+  * drawn right after seeding Torch with intMLSeed, if that is >= 0, so that
+  * they depend on the values of the parameters and not on the order in
+  * which they are set. With intMLFeatures == 1 the last layer starts null,
+  * so that tau = 1 and t is left as it is until the network has learnt
+  * otherwise [see reset_net()].
   *
   * Unlike BundleSolver, BundleSolverML also listens to intMaxThread of
   * ThinComputeInterface: at the beginning of each compute() the number of
@@ -467,8 +475,27 @@ class BundleSolverML : public BundleSolver
   intMLModel ,       ///< 0 = MLP, 1 = RNN, 2 = GRU, 3 = LSTM [0]
   intMLHidden ,      ///< hidden size of the recurrent core [16]
   intMLLoss ,        ///< 0 = objective loss, 1 = step loss [0]
-  intMLFeatures ,    ///< 0 = scaled features, 1 = dimensionless [0]
+  intMLFeatures ,    ///< 0 = scaled features, 1 = dimensionless [1]
   intLastBndSlvMLPar ///< first allowed new int parameter for derived classes
+  };
+
+/*--------------------------------------------------------------------------*/
+ /// public enum of the double parameters added by BundleSolverML
+ /** Public enum of the additional double algorithmic parameters of
+  * BundleSolverML, on top of those of BundleSolver:
+  *
+  * - dblMLTPenalty: the weight \f$ \lambda \geq 0 \f$ of the penalty
+  *   \f$ \lambda t_f^2 / 2 \f$ that the loss of intMLLoss == 0 adds to
+  *   each of its terms \f$ t_f f_f \f$, with \f$ f_f \f$ the best value
+  *   of the function found so far; with \f$ f_f < 0 \f$ the term alone
+  *   pushes t up without end, and with the penalty it has its minimum in
+  *   \f$ t_f = |f_f| / \lambda \f$. The default 0 leaves the loss as it
+  *   is [see Backward()]. It is ignored by the loss of intMLLoss == 1. */
+
+ enum dbl_par_type_BndSlvML {
+  dblMLTPenalty = dblLastBndSlvPar ,  ///< weight of the penalty on t^2 [0]
+  dblLastBndSlvMLPar ///< first allowed new double parameter for derived
+                     ///< classes
   };
 
 /*--------------------------------------------------------------------------*/
@@ -476,6 +503,59 @@ class BundleSolverML : public BundleSolver
 
  [[nodiscard]] idx_type get_num_int_par( void ) const override {
   return( idx_type( intLastBndSlvMLPar ) );
+  }
+
+/*--------------------------------------------------------------------------*/
+ /// get the number of double parameters
+
+ [[nodiscard]] idx_type get_num_dbl_par( void ) const override {
+  return( idx_type( dblLastBndSlvMLPar ) );
+  }
+
+/*--------------------------------------------------------------------------*/
+ /// get the double parameter par
+
+ [[nodiscard]] double get_dbl_par( idx_type par ) const override {
+  if( par == dblMLTPenalty )
+   return( f_ML_tpen );
+  return( BundleSolver::get_dbl_par( par ) );
+  }
+
+/*--------------------------------------------------------------------------*/
+ /// set the double parameter par
+ /** Sets the BundleSolverML-specific double parameters and delegates all
+  * the others to BundleSolver. */
+
+ void set_par( idx_type par , double value ) override {
+  if( par == dblMLTPenalty ) {
+   if( value < 0 )
+    throw( std::invalid_argument(
+		 "BundleSolverML::set_par: dblMLTPenalty must be >= 0" ) );
+   f_ML_tpen = value;
+   }
+  else
+   BundleSolver::set_par( par , value );
+  }
+
+/*--------------------------------------------------------------------------*/
+ /// string-to-index map for the BundleSolverML double parameters
+
+ [[nodiscard]] idx_type dbl_par_str2idx( const std::string & name )
+  const override {
+  if( name == "dblMLTPenalty" )
+   return( dblMLTPenalty );
+  return( BundleSolver::dbl_par_str2idx( name ) );
+  }
+
+/*--------------------------------------------------------------------------*/
+ /// index-to-string map for the BundleSolverML double parameters
+
+ [[nodiscard]] const std::string & dbl_par_idx2str( idx_type idx )
+  const override {
+  static const std::string dbl_par_str_ML = "dblMLTPenalty";
+  if( idx == dblMLTPenalty )
+   return( dbl_par_str_ML );
+  return( BundleSolver::dbl_par_idx2str( idx ) );
   }
 
 /*--------------------------------------------------------------------------*/
@@ -530,7 +610,8 @@ class BundleSolverML : public BundleSolver
     return;
     case( intMLWindow ):
     if( value < 1 )
-     throw( std::invalid_argument( "BundleSolverML::set_par: intMLWindow must be >= 1" ) );
+     throw( std::invalid_argument(
+       "BundleSolverML::set_par: intMLWindow must be >= 1" ) );
     f_ML_window = value;
     return;
     case( intMaxThread ):
@@ -567,7 +648,10 @@ class BundleSolverML : public BundleSolver
     if( ( value < 0 ) || ( value > 1 ) )
      throw( std::invalid_argument(
       "BundleSolverML::set_par: intMLFeatures must be in [ 0 , 1 ]" ) );
-    f_ML_features = value;
+    if( value != f_ML_features ) {
+     f_ML_features = value;
+     reset_net();
+     }
     return;
     default:
     BundleSolver::set_par( par , value );
@@ -644,7 +728,7 @@ class BundleSolverML : public BundleSolver
    0 ,        // intMLModel
    16 ,       // intMLHidden
    0 ,        // intMLLoss
-   0          // intMLFeatures
+   1          // intMLFeatures
    };
 
   if( ( par >= intLastBndSlvPar ) && ( par < intLastBndSlvMLPar ) )
@@ -666,6 +750,8 @@ class BundleSolverML : public BundleSolver
    return( 1.000001 );
   if( par == dblmnDecr )
    return( 1 );
+  if( par == dblMLTPenalty )
+   return( 0 );
 
   return( BundleSolver::get_dflt_dbl_par( par ) );
   }
@@ -773,7 +859,8 @@ class BundleSolverML : public BundleSolver
  int f_ML_model = 0;             ///< value of intMLModel [0]
  int f_ML_hidden = 16;           ///< value of intMLHidden [16]
  int f_ML_loss = 0;              ///< value of intMLLoss [0]
- int f_ML_features = 0;          ///< value of intMLFeatures [0]
+ int f_ML_features = 1;          ///< value of intMLFeatures [1]
+ double f_ML_tpen = 0;           ///< value of dblMLTPenalty [0]
  int f_ML_iter = 0;              ///< iteration counter within a solve
 
 /*--------------------------------------------------------------------------*/
@@ -784,11 +871,17 @@ class BundleSolverML : public BundleSolver
  /** Re-allocates the private network with the architecture given by
   * intMLModel and intMLHidden (and drops the stale Adam optimizer, which is
   * bound to the parameters of the old one); used by the constructor and by
-  * set_par() when intMLSeed, intMLModel or intMLHidden change. If intMLSeed
-  * is >= 0, Torch is seeded with it right before the new initial weights
-  * are drawn, which makes them independent of what was drawn before. If a
-  * shared network is active it is left untouched, since it is externally
-  * managed and possibly shared with other solvers. */
+  * set_par() when intMLSeed, intMLModel, intMLHidden or intMLFeatures
+  * change. If intMLSeed is >= 0, Torch is seeded with it right before the
+  * new initial weights are drawn, which makes them independent of what was
+  * drawn before. With intMLFeatures == 1 the weights and the bias of the
+  * last layer are then set to 0: the output is the Softplus of 0, i.e.,
+  * log( 2 ), and tau = 1 [see Heuristic()], whereas random weights would
+  * give a tau far from 1 on every input, and hence a t that decreases or
+  * increases geometrically from the first iteration; the gradient of the
+  * last layer is not null, so the training is not hindered. If a shared
+  * network is active it is left untouched, since it is externally managed
+  * and possibly shared with other solvers. */
 
  void reset_net( void ) {
   if( f_ML_seed >= 0 )
@@ -799,6 +892,13 @@ class BundleSolverML : public BundleSolver
   o.model_type  = f_ML_model;
   o.hidden_size = f_ML_hidden;
   f_owned_net = std::make_shared< Net >( o );
+  if( f_ML_features ) {
+   torch::NoGradGuard no_grad;
+   auto & head = f_owned_net->head;
+   auto last = head[ head->size() - 1 ]->as< torch::nn::Linear >();
+   last->weight.zero_();
+   last->bias.zero_();
+   }
   nn = f_owned_net.get();
   f_optimizer.reset();
   }

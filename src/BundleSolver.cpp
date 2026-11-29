@@ -4,11 +4,11 @@
 /** @file
  * Implementation of the BundleSolver class.
  *
- * \author Antonio Frangioni \n
+ * \author Enrico Calandrini \n
  *         Dipartimento di Informatica \n
  *         Universita' di Pisa \n
  *
- * \author Enrico Calandrini \n
+ * \author Antonio Frangioni \n
  *         Dipartimento di Informatica \n
  *         Universita' di Pisa \n
  *
@@ -16,7 +16,7 @@
  *         Dipartimento di Informatica \n
  *         Universita' di Pisa \n
  *
- * \copyright &copy; by Antonio Frangioni, Enrico Calandrini, Donato Meoli
+ * \copyright &copy; by Enrico Calandrini, Antonio Frangioni, Donato Meoli
  */
 /*--------------------------------------------------------------------------*/
 /*---------------------------- IMPLEMENTATION ------------------------------*/
@@ -158,7 +158,7 @@ BundleSolver::effective_bounds( const ColVariable * var )
 
  for( Index i = 0 ; i < var->get_num_active() ; ++i ) {
   const auto c = var->get_active( i );
-  const auto b = dynamic_cast< const OneVarConstraint * >( c );
+  const auto b = memo_cast< const OneVarConstraint * >( c );
   if( ! b )
    continue;
 
@@ -170,6 +170,20 @@ BundleSolver::effective_bounds( const ColVariable * var )
 
  return( std::pair< double , double >( lb , ub ) );
 }
+
+/*--------------------------------------------------------------------------*/
+
+const std::pair< double , double > & BundleSolver::box_of( Index i ) const
+{
+ if( ( ! f_box_ok ) || ( f_box.size() != LamVcblr.size() ) ) {
+  f_box.resize( LamVcblr.size() );
+  for( Index k = 0 ; k < LamVcblr.size() ; ++k )
+   f_box[ k ] = effective_bounds( LamVcblr[ k ] );
+  f_box_ok = true;
+  }
+
+ return( f_box[ i ] );
+ }
 
 /*--------------------------------------------------------------------------*/
 /*-------------------------------- CONSTANTS -------------------------------*/
@@ -475,9 +489,30 @@ void BundleSolver::remove_cut_global( Index name )
 {
  if( MasterPB && name < ItemVcblr.size() ) {
   const auto & loc = ItemVcblr[ name ];
-  if( loc.second < Inf< Index >() )
-   MasterPB->remove_cut( hard_k( loc.first ) , int( name ) );
+  if( loc.second < Inf< Index >() ) {
+   if( f_defer_cuts ) {
+    if( v_deferred_cuts.size() < NrFi )
+     v_deferred_cuts.resize( NrFi );
+    v_deferred_cuts[ loc.first ].push_back( int( name ) );
+    }
+   else
+    MasterPB->remove_cut( hard_k( loc.first ) , int( name ) );
+   }
   }
+ }
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::remove_deferred_cuts( void )
+{
+ f_defer_cuts = false;
+ for( Index k = 0 ; k < v_deferred_cuts.size() ; ++k ) {
+  if( v_deferred_cuts[ k ].empty() )
+   continue;
+  MasterPB->remove_cuts( hard_k( k ) , v_deferred_cuts[ k ] );
+  v_deferred_cuts[ k ].clear();
+  }
+ sync_fictitious_LB();
  }
 
 /*--------------------------------------------------------------------------*/
@@ -583,8 +618,7 @@ int BundleSolver::compute( bool changedvars )
    const auto & cf = f_lf->get_v_var();
    for( Index i = 0 ; i < cf.size() && i < NumVar ; ++i )
     b[ i ] = f_convex ? cf[ i ].second : - cf[ i ].second;
-   // no quadratic term: the master may be recycled from a Block that had
-   // one [see CreateMPB()], and clear() does not forget it
+   // no quadratic term
    MasterPB->set_zeroth_quadratic( {} );
    }
   else {
@@ -660,8 +694,11 @@ int BundleSolver::compute( bool changedvars )
    f_int_var = std::move( iv );
    }
   }
- if( MasterPB )
+ if( MasterPB ) {
   MasterPB->set_integer( f_int_var );
+  if( ! f_int_var.empty() )
+   MasterPB->set_int_feas_tol( IntFeasTol );
+  }
 
  // with integer Variable the method needs a stability centre, if any
  if( ( ! f_int_var.empty() ) && ( ! integer_start( tot_time , tot_NrEvls ) ) )
@@ -1149,12 +1186,15 @@ int BundleSolver::compute( bool changedvars )
 
 void BundleSolver::set_Block( Block * block )
 {
+ f_box_ok = false;  // a new Block, a new box [see box_of()]
+
  if( f_Block == block )  // registering to the same Block
   return;                // cowardly and silently return
 
  if( f_Block ) {  // changing from a previous oracle - - - - - - - - - - - - -
                  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   guts_of_destructor();   // deallocate memory
+  DeleteMPB();            // and the master problem goes with its Block
   }
 
  Solver::set_Block( block );  // attach to the new Block
@@ -1216,13 +1256,13 @@ void BundleSolver::set_Block( Block * block )
  if( sb.empty() ) {  // no sub-Block
   // the objective function of the Block must be a C05Function  - - - - - - -
 
-  auto obj = dynamic_cast< FRealObjective * >( f_Block->get_objective() );
+  auto obj = memo_cast< FRealObjective * >( f_Block->get_objective() );
   if( ! obj )
    throw( std::invalid_argument(
               "BundleSolver::set_Block: "
               "objective is not a FRealObjective" ) );
 
-  auto c05f = dynamic_cast< C05Function * >( obj->get_function() );
+  auto c05f = memo_cast< C05Function * >( obj->get_function() );
   if( ! c05f )
    throw( std::invalid_argument(
               "BundleSolver::set_Block: "
@@ -1252,7 +1292,7 @@ void BundleSolver::set_Block( Block * block )
    f_qf = nullptr;
    }
   else {
-   auto obj = dynamic_cast< FRealObjective * >( f_Block->get_objective() );
+   auto obj = memo_cast< FRealObjective * >( f_Block->get_objective() );
    if( ! obj )
     throw( std::logic_error(
                "BundleSolver::set_Block: "
@@ -1263,9 +1303,9 @@ void BundleSolver::set_Block( Block * block )
     f_qf = nullptr;
     }
    else {
-    f_lf = dynamic_cast< LinearFunction * >( obj->get_function() );
+    f_lf = memo_cast< LinearFunction * >( obj->get_function() );
     f_qf = f_lf ? nullptr
-                : dynamic_cast< DQuadFunction * >( obj->get_function() );
+                : memo_cast< DQuadFunction * >( obj->get_function() );
 
     if( ( ! f_lf ) && ( ! f_qf ) )
      throw( std::logic_error(
@@ -1311,13 +1351,13 @@ void BundleSolver::set_Block( Block * block )
   for( Index i = 0 ; i < sb.size() ; ++i ) {  // for each sub-block
    // the objective function of each sub-block must be a C05Function - - - - -
 
-   auto obj = dynamic_cast< FRealObjective * >( sb[ i ]->get_objective() );
+   auto obj = memo_cast< FRealObjective * >( sb[ i ]->get_objective() );
    if( ! obj )
     throw( std::logic_error(
                "BundleSolver::set_Block: sub-Block "
                "objective is not a real function" ) );
 
-   auto c05f = dynamic_cast< C05Function * >( obj->get_function() );
+   auto c05f = memo_cast< C05Function * >( obj->get_function() );
    if( ! c05f )
     throw( std::logic_error(
                "BundleSolver::set_Block: sub-Block "
@@ -1575,20 +1615,14 @@ void BundleSolver::set_Block( Block * block )
    continue;
   }
 
-  // check if the class of component k is forbidden to be easy: that of the
-  // (first) nested Block of its C05Function if this is a Block with nested
-  // Block (as the inner Block of a LagBFunction), else that of the
-  // C05Function itself if it is a Block
+  // check if the class of component k is forbidden to be easy
   if( ! NoEasyCls.empty() )
-   if( auto fb = dynamic_cast< Block * >( v_c05f[ k ] ) ) {
-    const auto cb = fb->get_number_nested_Blocks() ?
-                    fb->get_nested_Block( 0 ) : fb;
-    if( cb && ( std::find( NoEasyCls.begin() , NoEasyCls.end() ,
-			   cb->classname() ) != NoEasyCls.end() ) )
+   if( auto cb = component_Block( k ) )
+    if( std::find( NoEasyCls.begin() , NoEasyCls.end() ,
+		   cb->classname() ) != NoEasyCls.end() )
      continue;
-    }
 
-   auto LagB = dynamic_cast< LagBFunction * >( v_c05f[ k ] );
+   auto LagB = memo_cast< LagBFunction * >( v_c05f[ k ] );
    if( LagB ) {
     auto MILPs = new MILPSolver();
     try {  // check if the inner Block of the LagBFunction is all-linear
@@ -1878,7 +1912,7 @@ void BundleSolver::set_Block( Block * block )
  if( MasterPB ) {
   std::vector< double > Lbox( NumVar ) , Ubox( NumVar );
   for( Index i = 0 ; i < NumVar ; ++i ) {
-   const auto bounds = effective_bounds( LamVcblr[ i ] );
+   const auto & bounds = box_of( i );
    Lbox[ i ] = bounds.first;
    Ubox[ i ] = bounds.second;
    }
@@ -2110,6 +2144,12 @@ void BundleSolver::set_par( idx_type par , int value )
                      "BundleSolver::set_par: XtrOnNS must be 0 or 1" ) );
    XtrOnNS = value;
    break;
+  case( intMPFixQuad ):
+   if( ( value < 0 ) || ( value > 1 ) )
+    throw( std::invalid_argument(
+                     "BundleSolver::set_par: MPFixQuad must be 0 or 1" ) );
+   MPFixQuad = value;
+   break;
   default: CDASolver::set_par( par , value );
   }
  }  // end( BundleSolver::set_par( int ) )
@@ -2164,7 +2204,7 @@ void BundleSolver::set_par( idx_type par , double value )
    if( std::abs( value ) >= 1 )
     throw( std::invalid_argument(
                "BundleSolver::set_par: "
-               "| m1 | must be in (0, 1)" ) );
+               "| m1 | must be in [0, 1)" ) );
    m1 = value;
    break;
   case( dblm2 ):
@@ -2278,6 +2318,12 @@ void BundleSolver::set_par( idx_type par , double value )
     throw( std::invalid_argument(
                "BundleSolver::set_par: IntRad must be in ( 0 , 1 ]" ) );
    IntRad = value;
+   break;
+  case( dblIntFeasTol ):
+   if( std::isnan( value ) || ( value < 0 ) )
+    throw( std::invalid_argument(
+               "BundleSolver::set_par: IntFeasTol must be >= 0" ) );
+   IntFeasTol = value;
    break;
   case( dbltSPar4 ):
    if( value < 0 )
@@ -2393,6 +2439,19 @@ void BundleSolver::get_var_solution( Configuration *solc )
   return;
   }
 
+ // the "meta" format: the easy components with a Block in them chosen,
+ // both their duals and their reduced costs [see get_dual_solution()]
+ if( auto m = dynamic_cast< SimpleConfiguration< std::map< std::string ,
+                                    Configuration * > > * >( solc ) ) {
+  // IsEasy is empty if no component is easy, and then there is nothing
+  for( Index k = 0 ; k < IsEasy.size() ; ++k )
+   if( IsEasy[ k ] && component_selected( k , m->f_value ) ) {
+    get_var_solution_easy_pi( k );
+    get_var_solution_easy_rc( k );
+    }
+  return;
+  }
+
  // case "all the easy components"
  if( auto c = dynamic_cast< SimpleConfiguration< int > * >( solc ) ) {
   auto h = c->f_value;
@@ -2412,6 +2471,29 @@ void BundleSolver::get_var_solution( Configuration *solc )
   return;
   }
  }  // end( BundleSolver::get_var_solution )
+
+/*--------------------------------------------------------------------------*/
+
+Block * BundleSolver::component_Block( Index k ) const
+{
+ auto fb = dynamic_cast< Block * >( v_c05f[ k ] );
+ if( ! fb )  // the Block whose Objective the C05Function is in
+  return( v_c05f[ k ]->get_Block() );
+ return( fb->get_number_nested_Blocks() ? fb->get_nested_Block( 0 ) : fb );
+ }
+
+/*--------------------------------------------------------------------------*/
+
+bool BundleSolver::component_selected( Index k ,
+		       const std::map< std::string , Configuration * > & map )
+ const
+{
+ // the Block of the Solver chosen, by its class or by "*", means all
+ if( map.count( "*" ) || map.count( f_Block->classname() ) )
+  return( true );
+ auto cb = component_Block( k );
+ return( ( ! cb ) || has_selected( cb , map ) );
+ }
 
 /*--------------------------------------------------------------------------*/
 
@@ -2466,6 +2548,24 @@ void BundleSolver::get_var_solution_easy_rc( Index k )
 
 void BundleSolver::get_dual_solution( Configuration * solc )
 {
+ // the dual solution of component k, the master giving it for the easy ones
+ auto write = [ this ]( Index k ) {
+  if( NrEasy && IsEasy[ k ] )
+   get_dual_solution_easy( k );
+  else
+   get_dual_solution_hard( k );
+  };
+
+ if( auto m = dynamic_cast< SimpleConfiguration< std::map< std::string ,
+                                    Configuration * > > * >( solc ) ) {
+  // the "meta" format: a component is written whole if any Block in it is
+  // chosen, or if it has no Block to tell [see Solver::get_var_solution()]
+  for( Index k = 0 ; k < NrFi ; ++k )
+   if( component_selected( k , m->f_value ) )
+    write( k );
+  return;
+  }
+
  if( auto c = dynamic_cast< SimpleConfiguration< std::vector< int > > * >(
                                                                   solc ) ) {
   for( auto k : c->f_value ) {
@@ -2473,26 +2573,13 @@ void BundleSolver::get_dual_solution( Configuration * solc )
     throw( std::invalid_argument(
                "BundleSolver::get_dual_solution: invalid index " +
                std::to_string( k ) ) );
-
-   if( NrEasy && ( ! IsEasy[ k ] ) )
-    get_dual_solution_hard( k );
-   else
-    get_dual_solution_easy( k );
+   write( k );
    }
-
   return;
   }
 
- if( NrEasy ) {
-  for( Index k = 0 ; k < NrFi ; ++k )
-   if( IsEasy[ k ] )
-    get_dual_solution_easy( k );
-   else
-    get_dual_solution_hard( k );
-  }
- else
-  for( Index k = 0 ; k < NrFi ; ++k )
-   get_dual_solution_hard( k );
+ for( Index k = 0 ; k < NrFi ; ++k )
+  write( k );
 
  }  // end( BundleSolver::get_dual_solution() )
 
@@ -2638,6 +2725,7 @@ int BundleSolver::get_int_par( idx_type par ) const
   case( intIntVars ):   return( IntVars );
   case( intXtrLife ):   return( XtrLife );
   case( intXtrOnNS ):   return( XtrOnNS );
+  case( intMPFixQuad ): return( MPFixQuad );
   default:              return( CDASolver::get_int_par( par ) );
   }
  }  // end( BundleSolver::get_int_par )
@@ -2676,6 +2764,7 @@ double BundleSolver::get_dbl_par( idx_type par ) const
   case( dblUpCutOff ):   return( f_up_cutoff );
   case( dblLwCutOff ):   return( f_lw_cutoff );
   case( dblIntRad ):     return( IntRad );
+  case( dblIntFeasTol ): return( IntFeasTol );
   case( dbltSPar4 ):     return( tSPar4 );
   case( dbltEmpty ):     return( tEmpty );
   default:               return( CDASolver::get_dbl_par( par ) );
@@ -3607,7 +3696,7 @@ void BundleSolver::FormD_once( void )
  if( empty_bundle ) {
   // the t of an empty bundle [see dbltEmpty], none if it is negative
   const VarValue te = tEmpty < 0 ? t : tEmpty == 0 ? tMinor
-                      : std::max( tMinor , std::min( tMaior , tEmpty ) );
+                      : std::min( tMaior , tEmpty );
   if( ( t != te ) && std::isnan( Prevt ) ) {
    Prevt = t;
    t = te;
@@ -3841,7 +3930,7 @@ void BundleSolver::FormD_once( void )
   if( MasterPB ) {
    std::vector< double > Lbox( NumVar ) , Ubox( NumVar );
    for( Index i = 0 ; i < NumVar ; ++i ) {
-    const auto bounds = effective_bounds( LamVcblr[ i ] );
+    const auto & bounds = box_of( i );
     Lbox[ i ] = bounds.first;
     Ubox[ i ] = bounds.second;
     }
@@ -3966,7 +4055,7 @@ void BundleSolver::FormD_once( void )
     // linear Constraint, or of the easy components at the first master
     // after they changed [see easy_says_it()]
     Result = ( may_be_empty() || ( NrEasy && easy_says_it() ) ) ?
-	     kInfeasible : kError;
+	     int( kInfeasible ) : int( kError );
     return;
     }
    continue;
@@ -4864,7 +4953,7 @@ int BundleSolver::integer_master( double tm )
 
  std::vector< double > Lbox( NumVar ) , Ubox( NumVar );
  for( Index i = 0 ; i < NumVar ; ++i ) {
-  const auto bounds = effective_bounds( LamVcblr[ i ] );
+  const auto & bounds = box_of( i );
   Lbox[ i ] = bounds.first;
   Ubox[ i ] = bounds.second;
 
@@ -4884,7 +4973,17 @@ int BundleSolver::integer_master( double tm )
   }
  MasterPB->set_box( Lbox , Ubox );
 
- const auto rc = MasterPB->solve_master();
+ // the stabilized master is only asked for a point that the model says is
+ // better than the centre, and may stop at the first one it finds, while
+ // the cutting-plane one gives a bound, and has to be solved to optimality
+ // [see MasterProblemBlock::set_improvement_cutoff()]
+ MasterPB->set_improvement_cutoff( ( tm < Inf< double >() ) && f_int_centre
+                                   ? double( max_error() )
+                                   : Inf< double >() );
+
+ auto rc = MasterPB->solve_master();
+ if( rc == Solver::kCutOff )  // a point better than the centre: a step
+  rc = Solver::kOK;
 
  if( ( rc == Solver::kOK ) || ( rc == Solver::kLowPrecision ) ) {
   vStar.back() = MasterPB->get_FiBLambda();
@@ -4919,13 +5018,14 @@ double BundleSolver::integer_kappa( void ) const
 
 /*--------------------------------------------------------------------------*/
 
-bool BundleSolver::integer_evaluate( double & tot_time , long & tot_NrEvls )
+bool BundleSolver::integer_evaluate( double & tot_time , long & tot_NrEvls ,
+                                    bool all )
 {
  CurrNrEvls.assign( NrFi , Index( 0 ) );
  MPchgs = 0;
 
  const auto start = std::chrono::system_clock::now();
- InnerLoop( false , true );
+ InnerLoop( false , all );
  const std::chrono::duration< double > elapsed =
                                   std::chrono::system_clock::now() - start;
  tot_time += elapsed.count();
@@ -4976,7 +5076,7 @@ bool BundleSolver::integer_start( double & tot_time , long & tot_NrEvls )
   // the binary Variable get the local branching in place of the trust
   // region [see MasterProblemBlock::set_local_branching()]
   for( Index i = 0 ; i < NumVar ; ++i ) {
-   const auto bounds = effective_bounds( LamVcblr[ i ] );
+   const auto & bounds = box_of( i );
    if( ( i < f_int_var.size() ) && f_int_var[ i ] &&
        ( bounds.first == 0 ) && ( bounds.second == 1 ) ) {
     f_int_bin[ i ] = true;
@@ -4992,7 +5092,7 @@ bool BundleSolver::integer_start( double & tot_time , long & tot_NrEvls )
   Lambda1 = Lambda;
   vStar.assign( NrFi + 1 , INFshift );
   PrepareLambda1( false );  // rounded, it may not satisfy the rows
-  if( ! integer_evaluate( tot_time , tot_NrEvls ) )
+  if( ! integer_evaluate( tot_time , tot_NrEvls , true ) )
    return( false );
 
   if( UpFiLmb1.back() < INFshift ) {
@@ -5237,7 +5337,21 @@ bool BundleSolver::integer_trial_point( double & tot_time , long & tot_NrEvls )
   Lambda1[ i ] = ( i < d.size() ? d[ i ] : 0.0 ) +
                  ( i < x_bar.size() ? x_bar[ i ] : 0.0 );
  PrepareLambda1();
- return( integer_evaluate( tot_time , tot_NrEvls ) );
+
+ // with a centre, the NS is sure as soon as a linearization is above the
+ // value the master gives its component at the point, LwFiLmb1 before the
+ // evaluation; the threshold is such that F is within max_error() of the
+ // model when no component exceeds it
+ f_int_partial = f_int_centre && ( vStar.back() < INFshift );
+ if( f_int_partial ) {
+  UpTrgt = LwTrgt = UpRifFi.back();
+  f_int_mdl.assign( LwFiLmb1.begin() , --(LwFiLmb1.end()) );
+  f_int_cuteps = max_error() / std::max( NrFi - NrEasy , Index( 1 ) );
+  }
+
+ const bool ok = integer_evaluate( tot_time , tot_NrEvls , ! f_int_partial );
+ f_int_partial = false;
+ return( ok );
 
  }  // end( BundleSolver::integer_trial_point )
 
@@ -5396,7 +5510,7 @@ void BundleSolver::PrepareLambda1( bool from_master )
  // ColVariable bounds combined with any supported active bound constraint
  if( MasterPB )
   for( Index i = 0 ; i < NumVar ; ++i ) {
-   const auto bounds = effective_bounds( LamVcblr[ i ] );
+   const auto & bounds = box_of( i );
    if( Lambda1[ i ] < bounds.first )
     Lambda1[ i ] = bounds.first;
    if( Lambda1[ i ] > bounds.second )
@@ -5407,7 +5521,7 @@ void BundleSolver::PrepareLambda1( bool from_master )
  // gives them up to its tolerance
  for( Index i = 0 ; i < f_int_var.size() ; ++i )
   if( f_int_var[ i ] ) {
-   const auto bounds = effective_bounds( LamVcblr[ i ] );
+   const auto & bounds = box_of( i );
    Lambda1[ i ] = std::round( Lambda1[ i ] );
    if( Lambda1[ i ] < bounds.first )
     Lambda1[ i ] = std::ceil( bounds.first );
@@ -5563,7 +5677,7 @@ void BundleSolver::read_linear_constraints( void )
   if( cns.is_relaxed() )
    return;
 
-  auto lf = dynamic_cast< LinearFunction * >( cns.get_function() );
+  auto lf = memo_cast< LinearFunction * >( cns.get_function() );
   if( ! lf )
    throw( std::logic_error( "BundleSolver::read_linear_constraints: the "
                             "Function of a FRowConstraint is not a "
@@ -5611,11 +5725,12 @@ void BundleSolver::read_linear_constraints( void )
     continue;
     }
 
-   throw( std::logic_error( std::string( "BundleSolver::"
-					 "read_linear_constraints: unsupported "
-					 "type of " ) +
-			    ( group->is_dynamic() ? "dynamic" : "static" ) +
-			    " Constraint" ) );
+   throw( std::logic_error(
+		 std::string( "BundleSolver::"
+			      "read_linear_constraints: unsupported "
+			      "type of " ) +
+		 ( group->is_dynamic() ? "dynamic" : "static" ) +
+		 " Constraint" ) );
    }
 
  }  // end( BundleSolver::read_linear_constraints )
@@ -5748,7 +5863,7 @@ bool BundleSolver::root_row_function( const Function * f ) const
 {
  if( ! f )
   return( false );
- auto cns = dynamic_cast< const Constraint * >( f->get_Observer() );
+ auto cns = memo_cast< const Constraint * >( f->get_Observer() );
  return( cns && ( cns->get_Block() == f_Block ) );
  }
 
@@ -5777,7 +5892,8 @@ BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
    }
 
   const auto ev0 = std::chrono::steady_clock::now();
-  if( FiAndGi( f_wFi , ! extrastep ) )
+  const bool got = FiAndGi( f_wFi , ! extrastep );
+  if( got )
    insrtd = true;
   const double evdt = std::chrono::duration< double >(
                             std::chrono::steady_clock::now() - ev0 ).count();
@@ -5808,27 +5924,7 @@ BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
    ++ceval;                    // one more evaluated
   ++CurrNrEvls[ f_wFi ];       // evaluated once more
 
-  // a SS can be performed: note the "<" in the SS condition below (which
-  // means it is ever so slightly stronger than it should), which is there
-  // to avoid the condition to work when UpFiLmb1.back() == INF == UpTrgt
-  if( ( ! MPchgs ) && ( UpFiLmb1.back() < UpTrgt ) )
-   MPchgs = 1;
-
-  if( ( ! MPchgs ) && insrtd && RifeqFi && ( LwFiLmb1.back() > LwTrgt ) )
-   // doing a NS without possibly evaluating all the components is inhibited
-   // if the linearization errors are not computed w.r.t. the "true" value
-   // of (every component of); this corresponds to the assumption in the
-   // theory that a finite upper bound is known for every component. this
-   // implies that eventually all components will be evaluated, which will
-   // typically yield a SS
-   //
-   // for a NS to be performed, LwFiLmb1 must be > than the lower target;
-   // again, note the ">" instead of the ">=" (which means this is ever so
-   // slightly stronger than it should), which is there to avoid the
-   // condition to work when LwFiLmb1.back() == -INF == LwTrgt
-   //
-   // however, for a NS to guarantee no cycling, at least something must
-   // have been inserted (on top of all the other conditions)
+  if( ( ! MPchgs ) && MP_changes( f_wFi , insrtd , got ) )
    MPchgs = 1;
 
   if( ( MaxTime < INFshift ) && ( get_elapsed_time() > MaxTime ) ) {
@@ -5857,6 +5953,42 @@ BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
  return( ceval );
 
  }  // end( BundleSolver::InnerLoop )
+
+/*--------------------------------------------------------------------------*/
+
+bool BundleSolver::MP_changes( Index wFi , bool insrtd , bool got ) const
+{
+ // a SS can be performed: note the "<" in the SS condition below (which
+ // means it is ever so slightly stronger than it should), which is there
+ // to avoid the condition to work when UpFiLmb1.back() == INF == UpTrgt
+ if( UpFiLmb1.back() < UpTrgt )
+  return( true );
+
+ if( insrtd && RifeqFi && ( LwFiLmb1.back() > LwTrgt ) )
+   // doing a NS without possibly evaluating all the components is inhibited
+   // if the linearization errors are not computed w.r.t. the "true" value
+   // of (every component of); this corresponds to the assumption in the
+   // theory that a finite upper bound is known for every component. this
+   // implies that eventually all components will be evaluated, which will
+   // typically yield a SS
+   //
+   // for a NS to be performed, LwFiLmb1 must be > than the lower target;
+   // again, note the ">" instead of the ">=" (which means this is ever so
+   // slightly stronger than it should), which is there to avoid the
+   // condition to work when LwFiLmb1.back() == -INF == LwTrgt
+   //
+   // however, for a NS to guarantee no cycling, at least something must
+   // have been inserted (on top of all the other conditions)
+  return( true );
+
+ // with integer Variable the linearization of wFi above the value the
+ // master gives wFi at its point cuts that point away, and the master
+ // changes whatever the components not evaluated yet [see
+ // integer_trial_point()]
+ return( f_int_partial && got &&
+         ( LwFiLmb1[ wFi ] > f_int_mdl[ wFi ] + f_int_cuteps ) );
+
+ }  // end( BundleSolver::MP_changes )
 
 /*--------------------------------------------------------------------------*/
 
@@ -6892,6 +7024,8 @@ void BundleSolver::SimpleBStrat( void )
           ( ( ! keep_vertical ) || is_subgradient_global( i ) ) );
   };
 
+ // the cuts leave the master all at once, after the loop
+ f_defer_cuts = ( MasterPB != nullptr );
  if( ( BPar7 & 3 ) == 3 ) {  // "eager" deletion
   std::vector< Subset > tbdltd( NrFi );
   for( Index i = 0 ; i < get_max_name() ; ++i )
@@ -6899,6 +7033,8 @@ void BundleSolver::SimpleBStrat( void )
     tbdltd[ ItemVcblr[ i ].first ].push_back( ItemVcblr[ i ].second );
     Delete( i );
     }
+  if( f_defer_cuts )
+   remove_deferred_cuts();
 
   inhibit_Modification( true );
   for( Index k = 0 ; k < NrFi ; ++k )
@@ -6906,10 +7042,13 @@ void BundleSolver::SimpleBStrat( void )
     v_c05f[ k ]->delete_linearizations( std::move( tbdltd[ k ] ) , false );
   inhibit_Modification( false );
   }
- else                        // "lazy" deletion
+ else {  // "lazy" deletion
   for( Index i = 0 ; i < get_max_name() ; ++i )
    if( deletable( i ) )
     Delete( i );
+  if( f_defer_cuts )
+   remove_deferred_cuts();
+  }
 
  #if CHECK_DS & 1
   CheckBundle();
@@ -7420,11 +7559,9 @@ double BundleSolver::Heuristic5( void )
 
 void BundleSolver::CreateMPB( void )
 {
- // allocate (or re-cycle) the MasterProblemBlock
- if( MasterPB )
-  MasterPB->clear();
- else
-  MasterPB = new MasterProblemBlock();
+ /* Each Block has a MasterProblemBlock of its own, and with it a Solver of
+  * its own [see DeleteMPB()]. */
+ MasterPB = new MasterProblemBlock();
 
  f_easy_first_MP = true;  // no master solved yet [see easy_says_it()]
  f_cutoff_LB = -INFshift;   // nor any global lower bound set in it
@@ -7434,12 +7571,32 @@ void BundleSolver::CreateMPB( void )
 
 /*--------------------------------------------------------------------------*/
 
+void BundleSolver::DeleteMPB( void )
+{
+ /* The master problem is not kept for the next Block: a master that was
+  * cleared and built again would keep the Solver registered on it, whose
+  * state is that of the previous Block, and a BundleSolver attached again
+  * to the same Block would then not start as it did the first time. The
+  * Solver go first, the destructor of the master giving the easy
+  * components back to their Function Block. */
+ if( ! MasterPB )
+  return;
+
+ MasterPB->unregister_Solvers();
+ delete MasterPB;
+ MasterPB = nullptr;
+
+ }  // end( BundleSolver::DeleteMPB )
+
+/*--------------------------------------------------------------------------*/
+
 void BundleSolver::InitMPB( void )
 {
  // configure() constructs the primal variables and Objective, so select the
  // storage frame before calling it. In primal raw mode the optimization
  // variable is the absolute point x rather than the displacement d.
  MasterPB->set_v2_form( MPV2Form );
+ MasterPB->set_fixed_curvature( MPFixQuad );
 
  // pick primal vs dual: easy components force the dual form
  const bool want_primal = IsMPPrimal && ! ( DoEasy && ( NrEasy > 0 ) );
@@ -7524,13 +7681,11 @@ void BundleSolver::InitMPB( void )
      env && env[ 0 ] )
   MasterPB->set_xref_tol( std::atof( env ) );
 
- /* configure() has just built the structure of the master anew, and with it
-  * the abstract representation that went with the previous one is gone. A
-  * :MILPSolver that is registered on the master reads it through that
-  * representation, and asks for it when it is registered: a master that is
-  * being recycled keeps the Solver it already has, so nobody would ask
-  * again, and the master would be solved with no Variable in it. The three
-  * calls are idempotent, each returning at once when its part is there. */
+ /* configure() has just built the structure of the master, and a
+  * :MILPSolver registered on it reads it through its abstract
+  * representation, which is generated here, before the Solver is. The
+  * three calls are idempotent, each returning at once when its part is
+  * there. */
  MasterPB->generate_abstract_variables();
  MasterPB->generate_abstract_constraints();
  MasterPB->generate_objective();
@@ -7682,8 +7837,10 @@ Index BundleSolver::BStrategy( Index wFi )
                                : MasterPB->get_lambda();
  const double aggregate_mass_eps =
   1e-12 * ( pure_level_aggregate ? std::abs( aggregate_mass )
-                               : std::max( std::abs( aggregate_mass ) , 1.0 ) );
- if( ! std::isfinite( aggregate_mass ) || aggregate_mass <= aggregate_mass_eps )
+                               : std::max( std::abs( aggregate_mass ) ,
+					   1.0 ) );
+ if( ! std::isfinite( aggregate_mass ) ||
+     aggregate_mass <= aggregate_mass_eps )
   return( InINF );
 
  // the aggregate is made of the diagonal items alone, with the multipliers
@@ -7810,7 +7967,7 @@ Index BundleSolver::BStrategy( Index wFi )
  //   a* = (1/mass) (sum_i theta_i a_i + gamma LB)
  // In pure level, get_aggregated_subgradient() already returns g*.
  std::vector< double > tZ_buf =
-                              MasterPB->get_aggregated_subgradient( hard_k( wFi ) );
+   MasterPB->get_aggregated_subgradient( hard_k( wFi ) );
  if( tZ_buf.empty() )
   tZ_buf.assign( NumVar , 0.0 );
  if( ! pure_level_aggregate )
@@ -8379,8 +8536,10 @@ void BundleSolver::Delete( Index i , bool ModDelete )
 
  // FormD() may delete an item as part of its emergency recovery and solve
  // the master again at once: if this was the last cut of a component, it
- // may need its fictitious bound now
- sync_fictitious_LB();
+ // may need its fictitious bound now, unless the removal of the cut from
+ // the master waits [see remove_deferred_cuts()]
+ if( ! f_defer_cuts )
+  sync_fictitious_LB();
 
  // remove from the global pool: the removal is "hard" if either BPar7 says
  // so, or the linearization had been deleted anyway
@@ -8536,12 +8695,12 @@ BundleSolver::VarValue BundleSolver::box_lower_bound( void ) const
  //   f( Lambda ) >= UpFiLmb + v* + < s , Lambda - y* >
  //               >= UpFiLmb + v* - sum_i | s_i | max | Lambda_i - y*_i |
  //
- // with the max over the bounds of Lambda_i, which is finite if every i with s_i != 0 has finite bounds (Hölder with
- // the 1-norm and the INF-norm). s is -d* / t in the proximal master (the
- // mass of the rows dividing it in the dual one) and the part of the
- // multipliers of the box that belongs to the trust region under
- // kTrustRegion [see get_z_vector()]; the level, doubly stabilized and
- // integer masters have their own bounds, and are not covered
+ // with the max over the bounds of Lambda_i, which is finite if every i with
+ // s_i != 0 has finite bounds (Hölder with the 1-norm and the INF-norm). s is
+ // -d* / t in the proximal master (the mass of the rows dividing it in the
+ // dual one) and the part of the multipliers of the box that belongs to the
+ // trust region under kTrustRegion [see get_z_vector()]; the level, doubly
+ // stabilized and integer masters have their own bounds, and are not covered
  if( ( ! MasterPB ) || ( ! RifeqFi ) || ( ! f_int_var.empty() ) )
   return( -INFshift );
  if( ( UpFiLmb.back() >= INFshift ) || ( vStar.back() >= INFshift ) )
@@ -8578,7 +8737,7 @@ BundleSolver::VarValue BundleSolver::box_lower_bound( void ) const
  for( Index i = 0 ; i < NumVar ; ++i ) {
   if( s[ i ] == 0 )
    continue;
-  const auto bounds = effective_bounds( LamVcblr[ i ] );
+  const auto & bounds = box_of( i );
   const double y = Lambda[ i ] + d[ i ];
   const double w = std::max( std::abs( bounds.second - y ) ,
                              std::abs( y - bounds.first ) );
@@ -8997,16 +9156,19 @@ bool BundleSolver::is_special_GroupMod( GroupModification & gmod )
 
  auto smi = gmod.sub_Modifications().begin();
  auto sm0 = *(smi++);
- for( ; smi !=  gmod.sub_Modifications().end() ; ++smi )
-  if( typeid( sm0 ) != typeid( *smi ) )
+ const auto & mod0 = *sm0;
+ for( ; smi !=  gmod.sub_Modifications().end() ; ++smi ) {
+  const auto & mod = **smi;
+  if( typeid( mod0 ) != typeid( mod ) )
    return( false );
+  }
 
  smi = gmod.sub_Modifications().begin();
  ++smi;
 
  // check FunctionModVarsAddd
  if( const auto mod0 =
-     std::dynamic_pointer_cast< FunctionModVarsAddd >( sm0 ) ) {
+     memo_pointer_cast< FunctionModVarsAddd >( sm0 ) ) {
   for( ; smi != gmod.sub_Modifications().end() ; ++smi ) {
    auto modi = std::static_pointer_cast< FunctionModVarsAddd >( *smi );
    if( ( mod0->first() != modi->first() ) ||
@@ -9021,7 +9183,7 @@ bool BundleSolver::is_special_GroupMod( GroupModification & gmod )
 
  // check FunctionModVarsRngd
  if( const auto mod0 =
-     std::dynamic_pointer_cast< FunctionModVarsRngd >( sm0 ) ) {
+     memo_pointer_cast< FunctionModVarsRngd >( sm0 ) ) {
   for( ; smi != gmod.sub_Modifications().end() ; ++smi ) {
    auto modi = std::static_pointer_cast< FunctionModVarsRngd >( *smi );
    if( mod0->range() != modi->range() )
@@ -9035,7 +9197,7 @@ bool BundleSolver::is_special_GroupMod( GroupModification & gmod )
 
  // check FunctionModVarsSbst
  if( const auto mod0 =
-     std::dynamic_pointer_cast< FunctionModVarsSbst >( sm0 ) ) {
+     memo_pointer_cast< FunctionModVarsSbst >( sm0 ) ) {
   for( ; smi != gmod.sub_Modifications().end() ; ++smi ) {
    auto modi = std::static_pointer_cast< FunctionModVarsSbst >( *smi );
    if( mod0->subset() != modi->subset() )
@@ -9055,7 +9217,7 @@ bool BundleSolver::is_special_GroupMod( GroupModification & gmod )
 
 void BundleSolver::flatten_Modification_list( Lst_sp_Mod & vmt , sp_Mod mod )
 {
- const auto tmod = std::dynamic_pointer_cast< GroupModification >( mod );
+ const auto tmod = memo_pointer_cast< GroupModification >( mod );
  if( tmod && ( ! is_special_GroupMod( *tmod ) ) )
   for( auto submod : tmod->sub_Modifications() )
    flatten_Modification_list( vmt , submod );
@@ -9067,6 +9229,15 @@ void BundleSolver::flatten_Modification_list( Lst_sp_Mod & vmt , sp_Mod mod )
 
 void BundleSolver::process_outstanding_Modification( void )
 {
+ // the box may change, also while the Modification are processed, hence
+ // it is copied again at the first call of box_of() after this one
+ f_box_ok = false;
+ struct BoxGuard
+ {
+  bool & ok;
+  ~BoxGuard() { ok = false; }
+  } box_guard{ f_box_ok };
+
  // multiple-loop version, where several passes are done in order to gather
  // which kind of Modification have occurred and avoid doing costly work
  // more than once
@@ -9096,7 +9267,7 @@ void BundleSolver::process_outstanding_Modification( void )
 
  if( ! f_member2cmp.empty() )
   v_mod_tmp.remove_if( [ this ]( const sp_Mod & mod ) {
-   const auto fmod = std::dynamic_pointer_cast< FunctionMod >( mod );
+   const auto fmod = memo_pointer_cast< FunctionMod >( mod );
    return( fmod && ( f_member2cmp.count( fmod->function() ) > 0 ) );
    } );
 
@@ -9164,7 +9335,7 @@ void BundleSolver::process_outstanding_Modification( void )
   // first check if it is any kind of FunctionMod, since this gives immediate
   // access to the component, and any FunctionMod pertaining to an already
   // reset component can be almost immediately deleted
-  if( const auto tmod = std::dynamic_pointer_cast< FunctionMod >( mod ) ) {
+  if( const auto tmod = memo_pointer_cast< FunctionMod >( mod ) ) {
    if( tmod->function() == zeroth_component() ) {
     const auto shift = tmod->shift();
     // special immediate treatment of the 0-th component, which is simple
@@ -9267,7 +9438,7 @@ void BundleSolver::process_outstanding_Modification( void )
    // a C05FunctionModRngd only changes existing linearizations, and
    // therefore is never a "hard" reset
    if( const auto ttmod =
-       std::dynamic_pointer_cast< C05FunctionModRngd >( tmod ) ) {
+       memo_pointer_cast< C05FunctionModRngd >( tmod ) ) {
     switch( ttmod->type() ) {
      case( C05FunctionMod::AllLinearizationChanged ):
      case( C05FunctionMod::AllEntriesChanged ):
@@ -9284,7 +9455,7 @@ void BundleSolver::process_outstanding_Modification( void )
    // NothingChanged, which by definition does nothing save for the
    // shift(), that has been dealt with already
    if( const auto ttmod =
-       std::dynamic_pointer_cast< C05FunctionModSbst >( tmod ) ) {
+       memo_pointer_cast< C05FunctionModSbst >( tmod ) ) {
     switch( ttmod->type() ) {
      case( C05FunctionMod::AllLinearizationChanged ):
      case( C05FunctionMod::AllEntriesChanged ):
@@ -9303,7 +9474,7 @@ void BundleSolver::process_outstanding_Modification( void )
    // concave, or vice-versa, which is not allowed; all other cases
    // will have to be dealt with later
    if( const auto ttmod =
-       std::dynamic_pointer_cast< C05FunctionMod >( tmod ) ) {
+       memo_pointer_cast< C05FunctionMod >( tmod ) ) {
     switch( ttmod->type() ) {
      case( C05FunctionMod::GlobalPoolRemoved ):
       if( ttmod->which().empty() ) {
@@ -9332,7 +9503,7 @@ void BundleSolver::process_outstanding_Modification( void )
 
    // a C05FunctionModLin* only changes existing linearizations, and
    // therefore is never a "hard" reset
-   if( std::dynamic_pointer_cast< C05FunctionModLinRngd >( tmod ) )
+   if( memo_pointer_cast< C05FunctionModLinRngd >( tmod ) )
     continue;
 
    // if control reaches this point, mod is (indistinguishable from) a base
@@ -9355,7 +9526,7 @@ void BundleSolver::process_outstanding_Modification( void )
   // are refreshed; if not, the variable change also implies a "hard" reset
   // of that component. in no case the Modification is removed from the
   // list, the 4th loop doing the actual addition and removal of variables
-  if( const auto tmod = std::dynamic_pointer_cast< FunctionModVars >( mod ) ) {
+  if( const auto tmod = memo_pointer_cast< FunctionModVars >( mod ) ) {
    auto wFi = get_index_of_component( tmod->function() );
 
    /* A variable change of a Function that is not a component says nothing
@@ -9377,13 +9548,13 @@ void BundleSolver::process_outstanding_Modification( void )
 
    FModChg( tmod->shift() , wFi );  // change/reset upper/lower values
 
-   if( std::dynamic_pointer_cast< C05FunctionModVarsAddd >( tmod ) )
+   if( memo_pointer_cast< C05FunctionModVarsAddd >( tmod ) )
     continue;
 
-   if( std::dynamic_pointer_cast< C05FunctionModVarsRngd >( tmod ) )
+   if( memo_pointer_cast< C05FunctionModVarsRngd >( tmod ) )
     continue;
 
-   if( std::dynamic_pointer_cast< C05FunctionModVarsSbst >( tmod ) )
+   if( memo_pointer_cast< C05FunctionModVarsSbst >( tmod ) )
     continue;
 
    // if control reaches here, this is a FunctionModVars* that is not a
@@ -9398,16 +9569,16 @@ void BundleSolver::process_outstanding_Modification( void )
   // a GroupModification here can only be a bunch of identical
   // *FunctionModVar*: pick the first one and act on it
   if( const auto tmod =
-      std::dynamic_pointer_cast< GroupModification >( mod ) ) {
+      memo_pointer_cast< GroupModification >( mod ) ) {
    auto fmod = tmod->sub_Modifications().front();
 
-   if( std::dynamic_pointer_cast< C05FunctionModVarsAddd >( fmod ) )
+   if( memo_pointer_cast< C05FunctionModVarsAddd >( fmod ) )
     continue;
 
-   if( std::dynamic_pointer_cast< C05FunctionModVarsRngd >( fmod ) )
+   if( memo_pointer_cast< C05FunctionModVarsRngd >( fmod ) )
     continue;
 
-   if( std::dynamic_pointer_cast< C05FunctionModVarsSbst >( fmod ) )
+   if( memo_pointer_cast< C05FunctionModVarsSbst >( fmod ) )
     continue;
 
    // if control reaches here, this is a FunctionModVars* that is not a
@@ -9425,16 +9596,16 @@ void BundleSolver::process_outstanding_Modification( void )
 
    }  // end( if( tmod == GroupModification ) )
 
-  if( const auto cmod = std::dynamic_pointer_cast< ConstraintMod >( mod ) ) {
+  if( const auto cmod = memo_pointer_cast< ConstraintMod >( mod ) ) {
    // a Constraint of the Block whose sides change, or that is relaxed or
    // enforced: they are all read again at the end; with the Block hosted
    // this holds for any Constraint but the box, which is not a row
    const auto cns = cmod->constraint();
    if( cns && ( cns->get_Block() == f_Block ) &&
-       ( dynamic_cast< FRowConstraint * >( cns ) ||
-         ( f_host && ( ! dynamic_cast< BoxConstraint * >( cns ) ) &&
-           ( ! dynamic_cast< LB0Constraint * >( cns ) ) &&
-           ( ! dynamic_cast< NNConstraint * >( cns ) ) ) ) ) {
+       ( memo_cast< FRowConstraint * >( cns ) ||
+         ( f_host && ( ! memo_cast< BoxConstraint * >( cns ) ) &&
+           ( ! memo_cast< LB0Constraint * >( cns ) ) &&
+           ( ! memo_cast< NNConstraint * >( cns ) ) ) ) ) {
     lc_chgd = true;
     to_delete = true;
     continue;
@@ -9444,21 +9615,21 @@ void BundleSolver::process_outstanding_Modification( void )
               "ConstraintMod not handled (yet)" ) );
    }
 
-  if( std::dynamic_pointer_cast< VariableMod >( mod ) )
+  if( memo_pointer_cast< VariableMod >( mod ) )
    throw( std::invalid_argument(
               "BundleSolver::process_outstanding_Modification: "
               "VariableMod not handled (yet)" ) );
 
-  if( std::dynamic_pointer_cast< BlockMod >( mod ) )
+  if( memo_pointer_cast< BlockMod >( mod ) )
    throw( std::invalid_argument(
               "BundleSolver::process_outstanding_Modification: "
               "BlockMod not handled (yet)" ) );
 
-  if( std::dynamic_pointer_cast< BlockModAD >( mod ) ) {
+  if( memo_pointer_cast< BlockModAD >( mod ) ) {
    // a linear Constraint that comes or goes: they are all read again at
    // the end
-   if( ( std::dynamic_pointer_cast< BlockModAdd< FRowConstraint > >( mod ) ||
-         std::dynamic_pointer_cast< BlockModRmv< FRowConstraint > >( mod ) ) &&
+   if( ( memo_pointer_cast< BlockModAdd< FRowConstraint > >( mod ) ||
+         memo_pointer_cast< BlockModRmv< FRowConstraint > >( mod ) ) &&
        ( mod->get_Block() == f_Block ) )
     lc_chgd = true;
 
@@ -9648,7 +9819,7 @@ void BundleSolver::process_outstanding_Modification( void )
   // only changes in places where Lambda == 0, but this cannot be checked
   // efficiently)
   if( const auto tmod =
-      std::dynamic_pointer_cast< C05FunctionModRngd >( mod ) ) {
+      memo_pointer_cast< C05FunctionModRngd >( mod ) ) {
    auto wFi = get_index_of_component( tmod->function() );
    switch( tmod->type() ) {
     case( C05FunctionMod::AllEntriesChanged ):
@@ -9680,7 +9851,7 @@ void BundleSolver::process_outstanding_Modification( void )
   // only changes in places where Lambda == 0, but this cannot be checked
   // efficiently)
   if( const auto tmod =
-      std::dynamic_pointer_cast< C05FunctionModSbst >( mod ) ) {
+      memo_pointer_cast< C05FunctionModSbst >( mod ) ) {
    auto wFi = get_index_of_component( tmod->function() );
    switch( tmod->type() ) {
     case( C05FunctionMod::AllEntriesChanged ):
@@ -9703,7 +9874,7 @@ void BundleSolver::process_outstanding_Modification( void )
   // with which.empty() "soft" resets all the component and Alpha;
   // AlphaChanged only changes the constants (obviously)
   if( const auto tmod =
-      std::dynamic_pointer_cast< C05FunctionMod >( mod ) ) {
+      memo_pointer_cast< C05FunctionMod >( mod ) ) {
    if( ! tmod->which().empty() )   // we only react to which().empty()
     continue;
 
@@ -9742,7 +9913,7 @@ void BundleSolver::process_outstanding_Modification( void )
   // changes the linearization errors as well, this also resets all the
   // Alpha
   if( const auto tmod =
-      std::dynamic_pointer_cast< C05FunctionModLinRngd >( mod ) ) {
+      memo_pointer_cast< C05FunctionModLinRngd >( mod ) ) {
    auto wFi = get_index_of_component( tmod->function() );
    if( reset[ wFi ] )            // component reset already
     to_delete = true;            // nothing else to do
@@ -9764,7 +9935,7 @@ void BundleSolver::process_outstanding_Modification( void )
   // changes the linearization errors as well, this also resets all the
   // Alpha
   if( const auto tmod =
-      std::dynamic_pointer_cast< C05FunctionModLinSbst >( mod ) ) {
+      memo_pointer_cast< C05FunctionModLinSbst >( mod ) ) {
    auto wFi = get_index_of_component( tmod->function() );
    if( reset[ wFi ] )            // component reset already
     to_delete = true;            // nothing else to do
@@ -9780,7 +9951,7 @@ void BundleSolver::process_outstanding_Modification( void )
   // a specialised way by BundleSolver, but is currently not, and
   // therefore it is a "full" reset
   if( const auto tmod =
-      std::dynamic_pointer_cast< C05FunctionModLin >( mod ) ) {
+      memo_pointer_cast< C05FunctionModLin >( mod ) ) {
    auto wFi = get_index_of_component( tmod->function() );
 
    /* The linear part of the component has changed by delta, which moves
@@ -9944,7 +10115,7 @@ void BundleSolver::process_outstanding_Modification( void )
   // also, note that NothingChanged and AlphaChanged cannot happen, since
   // again these cases have been dealt with already
 
-  if( const auto tmod = std::dynamic_pointer_cast< C05FunctionMod >( mod ) ) {
+  if( const auto tmod = memo_pointer_cast< C05FunctionMod >( mod ) ) {
    auto wFi = get_index_of_component( tmod->function() );
 
    switch( tmod->type() ) {
@@ -10203,12 +10374,12 @@ void BundleSolver::process_outstanding_Modification( void )
 
   {
    // a "naked" FunctionModVars
-   auto tmod = std::dynamic_pointer_cast< FunctionModVars >( mod );
+   auto tmod = memo_pointer_cast< FunctionModVars >( mod );
    if( ! tmod ) {
     // if it is not a "naked" FunctionModVars, it can still be a group of
     // identical *FunctionModVars* "dressed" into a GroupModification
     if( const auto gmod =
-        std::dynamic_pointer_cast< GroupModification >( mod ) )
+        memo_pointer_cast< GroupModification >( mod ) )
      // if so, pick the first one and act on it
      tmod = std::static_pointer_cast< FunctionModVars >(
                                          gmod->sub_Modifications().front() );
@@ -10232,7 +10403,7 @@ void BundleSolver::process_outstanding_Modification( void )
     // or a non-special GroupMod already flattened by
     // flatten_Modification_list — both signal divergence.
     if( ( ! f_sparse_lambda ) &&
-        ( ! std::dynamic_pointer_cast< GroupModification >( mod ) ) ) {
+        ( ! memo_pointer_cast< GroupModification >( mod ) ) ) {
      f_sparse_lambda = true;
      Lambda2Idx.clear();
      Lambda2Idx.reserve( LamVcblr.size() );
@@ -10256,7 +10427,7 @@ void BundleSolver::process_outstanding_Modification( void )
      }
 
         if( const auto ttmod =
-        std::dynamic_pointer_cast< FunctionModVarsAddd >( tmod ) ) {
+        memo_pointer_cast< FunctionModVarsAddd >( tmod ) ) {
      if( f_sparse_lambda ) {
       // Sparse Lambda Addd: ttmod->first() is local (= loc_NV[ h ] at
       // the time the Mod was issued) and ttmod->vars() is the subset
@@ -10325,7 +10496,7 @@ void BundleSolver::process_outstanding_Modification( void )
      } // end( if( tmod == FunctionModVarsAddd ) )
 
     if( const auto ttmod =
-        std::dynamic_pointer_cast< FunctionModVarsRngd >( tmod ) ) {
+        memo_pointer_cast< FunctionModVarsRngd >( tmod ) ) {
      if( f_sparse_lambda ) {
       // Sparse Lambda Rngd: range is in v_c05f[ h ]'s LOCAL index
       // space. Drop the affected local slots from v_local2global[ h ]
@@ -10450,7 +10621,7 @@ void BundleSolver::process_outstanding_Modification( void )
      }  // end( if( ttmod == FunctionModVarsRngd ) )
 
     if( const auto ttmod =
-        std::dynamic_pointer_cast< FunctionModVarsSbst >( tmod ) ) {
+        memo_pointer_cast< FunctionModVarsSbst >( tmod ) ) {
      if( f_sparse_lambda ) {
       // Sparse Lambda Sbst: subset() lists LOCAL indices in v_c05f[ h ];
       // mirror the Rngd path — drop them from v_local2global[ h ],
@@ -10897,7 +11068,7 @@ void BundleSolver::process_outstanding_Modification( void )
 
   // a C05FunctionModRngd, that at this point can only have which().empty()
   if( const auto tmod =
-      std::dynamic_pointer_cast< C05FunctionModRngd >( mod ) ) {
+      memo_pointer_cast< C05FunctionModRngd >( mod ) ) {
    if( ! tmod->which().empty() )
     throw( std::logic_error(
                "BundleSolver::process_outstanding_Modification: "
@@ -10910,7 +11081,7 @@ void BundleSolver::process_outstanding_Modification( void )
 
   // a C05FunctionModSbst, that at this point can only have which().empty()
   if( const auto tmod =
-      std::dynamic_pointer_cast< C05FunctionModSbst >( mod ) ) {
+      memo_pointer_cast< C05FunctionModSbst >( mod ) ) {
    if( ! tmod->which().empty() )
     throw( std::logic_error(
                "BundleSolver::process_outstanding_Modification: "
@@ -10924,7 +11095,7 @@ void BundleSolver::process_outstanding_Modification( void )
   // a C05FunctionModLinRngd implies that a specific range in all the
   // linearizations must be changed (by adding something)
   if( const auto tmod =
-      std::dynamic_pointer_cast< C05FunctionModLinRngd >( mod ) ) {
+      memo_pointer_cast< C05FunctionModLinRngd >( mod ) ) {
    wFi = get_index_of_component( tmod->function() );
    vars = & tmod->vars();
    goto done;
@@ -10933,7 +11104,7 @@ void BundleSolver::process_outstanding_Modification( void )
   // a C05FunctionModLinSbst implies that a specific subset in all the
   // linearizations must be changed (by adding something)
   if( const auto tmod =
-           std::dynamic_pointer_cast< C05FunctionModLinSbst >( mod ) ) {
+           memo_pointer_cast< C05FunctionModLinSbst >( mod ) ) {
    wFi = get_index_of_component( tmod->function() );
    vars = & tmod->vars();
    goto done;

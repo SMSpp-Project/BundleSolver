@@ -9,12 +9,104 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `intMPFixQuad` of `BundleSolver`, which with 1 forms the dual master
+  problem of the proximal stabilization with its quadratic term fixed and t
+  in the coefficients of its rows [see
+  `MasterProblemBlock::set_fixed_curvature()`], so that GUROBI keeps its
+  basis when t changes; 0, the default, leaves the master as it was, and
+  `linear_constraints_test` has it as a 6th BundleSolver
+
+- `dblMLTPenalty` of `BundleSolverML`, the weight lambda of a penalty
+  lambda t^2 / 2 on the predicted t in the loss of `intMLLoss` 0, which
+  then has its minimum in t = |f| / lambda instead of pushing t up without
+  end; 0, the default, leaves the loss as it was
+
+- `get_dual_solution()`, and `get_var_solution()` for the easy components,
+  read the "meta" Configuration of `Solver::get_var_solution()`: a
+  component is written whole if the Block it stands for, or a Block below
+  it, is chosen by `classname()`, all of them if the Block of the Solver is;
+  `partial_dual_test` checks it next to the positional format
+
 - bit 3 of `intRstAlg`: a component whose change is only known to lie in
   an interval [ lo , hi ] at every point [see `FunctionMod::shift_lower()`],
   as that of a `LagBFunction` whose costs change, moves the lower estimates
   and the global lower bound by lo rather than dropping them, and in the
   next call a value at the stability centre within the accuracy of the
   bound so kept stops it; 0 by default, which only reads `shift()`
+
+### Changed
+
+- the box of the `Variable` of the master [see `effective_bounds()`] is
+  copied once after the Modification are processed, and read from the copy
+  (`box_of()`) by the many loops that need it
+
+- `get_index_of_component()` finds a component through a hash map from the
+  `Function` to its index, rebuilt when found stale, rather than by a linear
+  search
+
+- `SimpleBStrat()` removes the cuts it deletes from the master all at once,
+  with one `MasterProblemBlock::remove_cuts()` per component, and
+  synchronizes the fictitious lower bounds once after them
+
+- a positive `dbltEmpty` is the t of the master problem with the empty
+  bundle also below `dbltMinor`, which bounds t only once the bundle has
+  something, so that a short first step is kept with a large `dbltMinor`
+
+- the makefiles give the shared library of the module by default, a DLL on
+  Windows, as CMake does, and its objects with `SMSppSTATIC` [see
+  `lib/makefile-shared` of SMS++]
+
+- the quadratic 0-th component is allowed also with the trust region
+  (`intMPStbl` 4) and with no stabilization (`intMPStbl` 3) [see
+  `MasterProblemBlock::set_zeroth_quadratic()` of SMS++];
+  `zeroth_quadratic_e2e_test` compares with the monolithic quadratic program
+  the proximal, the trust region and the cutting plane, the last two also in
+  raw form, from `BSPar-rho.txt`
+
+- `BundleSolver` finds the type of a `Modification`, of a `Function` and
+  of a `Constraint` by `memo_cast()` [see `SMSTypedefs.h` of SMS++]
+
+- the class of a component whose C05Function is not a Block is that of the
+  Block whose Objective it is in [see `component_Block()`], for vstrNoEasy
+  too, where it changes nothing since such a component is never easy
+
+- the library is kept in whoever links it by a source that calls its
+  `SMSpp_force_load_` function, the tests and the tools take the static
+  libraries whole by the `WHOLE_ARCHIVE` feature of CMake and copy the DLLs
+  next to them only where there are any, and the installed run-time path is
+  the one of `smspp_install_rpath()`, with no test on the system or on the
+  compiler [see `SMSppModule.cmake` of SMS++]; CMake 3.24 or later is needed
+
+### Removed
+
+- `cmake/FindCPLEX.cmake` and `cmake/FindGUROBI.cmake`, which nothing used
+
+### Fixed
+
+- a `BundleSolver` that leaves its `Block` deletes its `MasterProblemBlock`
+  and the `Solver` registered on it, and builds new ones for the next
+  `Block`: the master was cleared and built again, and kept the `Solver` of
+  the previous `Block` with its state, so that a `BundleSolver` detached and
+  attached again to the same `Block` did not start as the first time (a
+  branch-and-bound searched another tree), and the master of a
+  `BundleSolver` was never deleted
+
+- a `GroupModification` that changes the `Variable` of all the components
+  at once is recognised only if all its `Modification` are of the same
+  type, instead of whatever their type
+
+- `get_dual_solution()` with a `SimpleConfiguration< std::vector< int > >`
+  and no easy component at all asked the master for the dual solution of
+  an easy component, and threw: it writes the hard ones, as with nullptr
+- `BundleSolver` compares the types of the `Modification` of a
+  `GroupModification` through references, and no longer through expressions
+  with side effects inside `typeid`, and gives the status of an empty level
+  refresh with no conditional between two enumerations
+
+## [0.8.0] - 2026-11-16
+
+### Added
+
 - `dbltEmpty`, the t of the master problem while the bundle is empty: 0,
   the default, is `dbltMinor` as before, a positive value is used as t and a
   negative one leaves t as it is
@@ -35,6 +127,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   could only grow up to `dbltMaior`; the last feature is || z* || relative
   to the norm of the first subgradient rather than the latter, which is not
   dimensionless; weights trained with the former do not apply
+- `intMLFeatures` of `BundleSolverML` is 1 by default, the dimensionless
+  features, with which on MMCF the network takes as many iterations as the
+  rule of `BundleSolver`, against more than twice as many with the scaled
+  ones (0, the former default); with 1 the last layer of the network starts
+  null, so that tau = 1 and t is left as it is until the network has learnt
+  otherwise, rather than random, which gave a tau far from 1 on every input
+  and hence a t decreasing or increasing geometrically from the first
+  iteration; changing `intMLFeatures` rebuilds the network, as
+  `intMLModel` and `intMLHidden` do; the log of `Heuristic()` also prints
+  the cosine of the step
 - `BundleSolver::concerned_by()` is `eModAbst`: the physical Modification
   of the Block, which the BundleSolver has no use for, no longer reach it
 
@@ -55,6 +157,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with no time limit stops at `intMaxIter` 10
 
 ### Fixed
+
+- the tester uses `smspp_terminate()` of the core, with which it aborts with
+  a message when `std::terminate()` is called with no exception, e.g., by the
+  destructor of a `std::thread` that can still be joined, where rethrowing
+  the null exception crashed
+
+- `ParallelBundleSolver.h` is installed, which the installed module
+  `smspp.bundlesolver` includes and which the library always builds
+
+- the installed module `smspp.bundlesolver` could not be imported, since its
+  package gave the interface of the module the target of the library by its
+  name in the build tree, which an installed package does not have
 
 - a change of the coefficients of the linear part (the 0-th component) left
   the global lower bound, that of `box_lower_bound()` and the level target
@@ -80,6 +194,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `BundleSolver`, `ParallelBundleSolver` and `BundleSolverML`; a component with
   a weight is not easy, since the master would have to multiply by it both the
   Objective of the inner Block and its coupling with the multipliers
+
+- `dblIntFeasTol`, the integrality tolerance that the `BundleSolver` gives to
+  the Solver of the master with integer `Variable` [see `intIntVars`], 0 by
+  default, i.e., the smallest that the Solver allows; `BSPar-int-prox.txt`
+  and `BSCfg-int-prox.txt` solve the instances of `integer_test` with only
+  binary `Variable` with the proximal stabilization, whose master is then a
+  mixed-integer linear program that HiGHS solves
 
 - the makefiles build the C++20 module `smspp.bundlesolver` when `SMSppMOD`
   is not empty (e.g., `make SMSppMOD=1`), with clang++ 16 or later [see
@@ -170,6 +291,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   installation guide of the wiki (Installing-SMS++), keeping the names
   of the packages of the module
 
+- with integer `Variable` the stabilized master, proximal or with the trust
+  region, is solved only until its Solver finds a point that the model says
+  is better than the centre by more than `max_error()`, which is then the
+  trial point [see `MasterProblemBlock::set_improvement_cutoff()`]: it is
+  solved to optimality only when the centre is optimal in its region, and
+  the cutting-plane master, whose value is the lower bound, always
+
 - the pipeline builds the module also with its makefiles, after CMake, and
   runs on a change of the makefiles too [see `ci/makefile` of the umbrella]
 
@@ -179,6 +307,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `clang-scan-deps`) or MSVC 19.34, or a module it imports that is not
   there: the option is turned off with a warning that says why, and the
   build goes on with the headers [see `cmake/CheckModule.cmake` of SMS++]
+
+- with integer Variable and a stability centre, the hard components are no
+  longer all evaluated at each trial point: the evaluation stops at the first
+  linearization above the value the master gives its component at the point,
+  which cuts the point away and makes the step a null one, as in the
+  continuous method `dblMinNrEvls` and `dblIncrCost` telling whether to go on
+  all the same (with `dblMinNrEvls` -1 every component is evaluated, as
+  before); the serious step still needs F lower than at the centre, hence
+  every component. The conditions for the master to change are in
+  `MP_changes()`, which the `ParallelBundleSolver` uses too, and whose row of
+  `BSPar-int.txt` takes the evaluations in the sequential order
+  (`intParFrm` 3) to follow the path of the `BundleSolver`
 
 - the cutoff that is the global lower bound of the master is no longer called
   a conditional bound (`f_cutoff_LB`, formerly `f_cond_LB`), the conditional
@@ -1040,7 +1180,8 @@ Several major improvements:
 
 - First test release.
 
-[Unreleased]: https://gitlab.com/smspp/bundlesolver/-/compare/0.7.0...develop
+[Unreleased]: https://gitlab.com/smspp/bundlesolver/-/compare/0.8.0...develop
+[0.8.0]: https://gitlab.com/smspp/bundlesolver/-/compare/0.7.0...0.8.0
 [0.7.0]: https://gitlab.com/smspp/bundlesolver/-/compare/0.6.0...0.7.0
 [0.6.0]: https://gitlab.com/smspp/bundlesolver/-/compare/0.5.0...0.6.0
 [0.5.0]: https://gitlab.com/smspp/bundlesolver/-/compare/0.4.5...0.5.0

@@ -21,9 +21,15 @@
  * master is then a mixed-integer linear problem, and by the
  * ParallelBundleSolver, which evaluates the K components on its threads, and
  * as one mixed-integer program in ( x , v ) with the epigraph constraints
- * written out. The optimal values have to agree, and the
- * ParallelBundleSolver has to take as many iterations as the BundleSolver,
- * since it inserts the linearizations in the bundle in the same order.
+ * written out. The instance whose integer coordinates are all binary is
+ * solved by the Solver of BSPar-int-prox.txt as well, which have the
+ * proximal stabilization: x_j^2 = x_j makes their master a mixed-integer
+ * linear problem too [see MasterProblemBlock::set_integer()]. With either
+ * stabilization the master stops at the first point better than the centre
+ * [see MasterProblemBlock::set_improvement_cutoff()]. The optimal values
+ * have to agree, and the ParallelBundleSolver has to take as many
+ * iterations as the BundleSolver, since it inserts the linearizations in
+ * the bundle in the same order.
  *
  * The same instance is then solved by the bundle with intIntVars == 0
  * [see BSPar-relax.txt], which has to ignore the integrality and give the
@@ -217,7 +223,8 @@ static std::vector< std::pair< double , long > > solve_with_bundle(
  for( Index j = 0 ; j < n ; ++j )
   cf.emplace_back( &(*x)[ j ] , b_lin[ j ] );
 
- auto obj0 = new FRealObjective( root , new LinearFunction( std::move( cf ) ) );
+ auto obj0 = new FRealObjective( root ,
+                                 new LinearFunction( std::move( cf ) ) );
  obj0->set_sense( Objective::eMin , eNoMod );
  root->set_objective( obj0 , eNoMod );
 
@@ -361,6 +368,10 @@ int main( int argc , char ** argv )
   check_all( solve_with_bundle( all , "BSPar-int.txt" , all ) ,
                solve_monolithic( all , "MPBCfg-int.txt" , all ) , 1e-6 ,
                "all binary" + sd );
+
+  check_all( solve_with_bundle( all , "BSPar-int-prox.txt" , all ) ,
+               solve_monolithic( all , "MPBCfg-int.txt" , all ) , 1e-6 ,
+               "all binary, proximal" + sd );
 
   check_all( solve_with_bundle( all , "BSPar-int.txt" , half ) ,
                solve_monolithic( all , "MPBCfg-int.txt" , half ) , 1e-6 ,

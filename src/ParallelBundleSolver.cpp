@@ -314,31 +314,14 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
   update_Fi_estimates( wFi , true , ue , le );
 
   // get new linearizations - - - - - - - - - - - - - - - - - - - - - - - - -
-  if( GetGi( wFi ) )
+  // (no initializer, the goto above jumps over the declaration)
+  bool got;
+  got = GetGi( wFi );
+  if( got )
    insrtd = true;
 
-  // check if the accrued information changes the MP- - - - - - - - - - - - -
-  // a SS can be performed: note the "<" in the SS condition below (which
-  // means it is ever so slightly stronger than it should), which is there
-  // to avoid the condition to work when UpFiLmb1.back() == INF == UpTrgt
-  if( ( ! MPchgs ) && ( UpFiLmb1.back() < UpTrgt ) )
-   MPchgs = 1;
-
-  if( ( ! MPchgs ) && insrtd && RifeqFi && ( LwFiLmb1.back() > LwTrgt ) )
-   // doing a NS without possibly evaluating all the components is inhibited
-   // if the linearization errors are not computed w.r.t. the "true" value
-   // of (every component of); this corresponds to the assumption in the
-   // theory that a finite upper bound is known for every component. this
-   // implies that eventually all components will be evaluated, which will
-   // typically yield a SS
-   //
-   // for a NS to be performed, LwFiLmb1 must be > than the lower target;
-   // again, note the ">" instead of the ">=" (which means this is ever so
-   // slightly stronger than it should), which is there to avoid the
-   // condition to work when LwFiLmb1.back() == -INF == LwTrgt
-   //
-   // however, for a NS to guarantee no cycling, at least something must
-   // have been inserted (on top of all the other conditions)
+  // check if the accrued information changes the MP [see MP_changes()] - - -
+  if( ( ! MPchgs ) && MP_changes( wFi , insrtd , got ) )
    MPchgs = 1;
 
   // check if we can/must wind down - - - - - - - - - - - - - - - - - - - - -
@@ -453,16 +436,12 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
    continue;
   
   // get new linearizations - - - - - - - - - - - - - - - - - - - - - - - - -
-  if( GetGi( wFi ) )
+  const bool got = GetGi( wFi );
+  if( got )
    insrtd = true;
 
-  // check if the accrued information changes the MP- - - - - - - - - - - - -
-  // see the cruise phase for detailed comments
-
-  if( ( ! MPchgs ) && ( UpFiLmb1.back() < UpTrgt ) )
-   MPchgs = 1;
-
-  if( ( ! MPchgs ) && insrtd && RifeqFi && ( LwFiLmb1.back() > LwTrgt ) )
+  // check if the accrued information changes the MP [see MP_changes()] - - -
+  if( ( ! MPchgs ) && MP_changes( wFi , insrtd , got ) )
    MPchgs = 1;
 
   }  // end( for( ramp-down phase loop ) )
@@ -633,16 +612,12 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
    update_Fi_estimates( wFi , true , ue , le );
 
    // get new linearizations
-   if( GetGi( wFi ) )
+   const bool got = GetGi( wFi );
+   if( got )
     insrtd = true;
 
-   // check if the accrued information changes the MP (see the
-   // completion-order loop for the detailed rationale of the strict
-   // inequalities)
-   if( ( ! MPchgs ) && ( UpFiLmb1.back() < UpTrgt ) )
-    MPchgs = 1;
-
-   if( ( ! MPchgs ) && insrtd && RifeqFi && ( LwFiLmb1.back() > LwTrgt ) )
+   // check if the accrued information changes the MP [see MP_changes()]
+   if( ( ! MPchgs ) && MP_changes( wFi , insrtd , got ) )
     MPchgs = 1;
 
    // wind-down tests (skipped in the extrastep path, as in the
