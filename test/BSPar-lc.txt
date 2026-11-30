@@ -6,8 +6,9 @@
 # Block, with the rows binding it moving with the centre in the
 # displacement form and fixed in the iterate one, and the dual form has the
 # linear ones as multipliers, under the proximal (also with the quadratic
-# term fixed, i.e., intMPFixQuad 1), the level and the trust-region
-# stabilizations [see BSCfg-cut.txt]; the primal masters are
+# term fixed, i.e., intMPFixQuad 1, and with the lazy reference of
+# dblMPXRefTol, also with the quadratic term fixed), the level and the
+# trust-region stabilizations [see BSCfg-cut.txt]; the primal masters are
 # those of MPBCfg-qcp.txt, since the Block gets a quadratic row. The tester
 # changes the Constraint between the calls of each of them.
 #
@@ -18,7 +19,7 @@ BlockSolverConfig     # exact type of the Configuration object
 
 1  # the BlockSolverConfig is a "differential" one
 
-6  # number of (the names of) Solver in this BlockSolverConfig
+8  # number of (the names of) Solver in this BlockSolverConfig
 
 # now all the names of the Solver - - - - - - - - - - - - - - - - - - - - - -
 BundleSolver          # 1st: proximal, dual master
@@ -27,8 +28,10 @@ BundleSolver          # 3rd: trust region, dual master
 BundleSolver          # 4th: trust region, primal master, iterate form
 BundleSolver          # 5th: level, dual master, iterate form
 BundleSolver          # 6th: proximal, dual master, fixed quadratic term
+BundleSolver          # 7th: proximal, dual master, lazy reference
+BundleSolver          # 8th: the 6th with the lazy reference
 
-6  # number of ComputeConfig in this BlockSolverConfig
+8  # number of ComputeConfig in this BlockSolverConfig
 
 # now all the ComputeConfig - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -204,6 +207,82 @@ intMPFixQuad    1     # t out of the quadratic term
 
 # now all the double parameters
 # [none]
+
+0  # number of string parameters
+
+# now all the string parameters
+# [none]
+
+0  # number of vector-of-int parameters
+
+# now all the vector-of-int parameters
+# [none]
+
+0  # number of vector-of-double parameters
+
+# now all the vector-of-double parameters
+# [none]
+
+0  # number of vector-of-string parameters
+
+# now all the vector-of-string parameters
+# [none]
+
+# pointer to the "extra" Configuration
+*  # [none]
+
+# 7th ComputeConfig: proximal, dual master, lazy reference - - - - - - - - -
+*BSCfg-cut.txt +
+
+1  # f_diff == 1 ==> only the entries below are changed
+
+0  # number of integer parameters
+
+# now all the integer parameters
+# [none]
+
+1  # number of double parameters
+
+# now all the double parameters
+dblMPXRefTol    0.5   # the cuts follow the centre 0.5 away
+
+0  # number of string parameters
+
+# now all the string parameters
+# [none]
+
+0  # number of vector-of-int parameters
+
+# now all the vector-of-int parameters
+# [none]
+
+0  # number of vector-of-double parameters
+
+# now all the vector-of-double parameters
+# [none]
+
+0  # number of vector-of-string parameters
+
+# now all the vector-of-string parameters
+# [none]
+
+# pointer to the "extra" Configuration
+*  # [none]
+
+# 8th ComputeConfig: the 6th with the lazy reference - - - - - - - - - - - -
+*BSCfg-cut.txt +
+
+1  # f_diff == 1 ==> only the entries below are changed
+
+1  # number of integer parameters
+
+# now all the integer parameters
+intMPFixQuad    1     # t out of the quadratic term
+
+1  # number of double parameters
+
+# now all the double parameters
+dblMPXRefTol    0.5   # the cuts follow the centre 0.5 away
 
 0  # number of string parameters
 
