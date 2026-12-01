@@ -2835,8 +2835,10 @@ void BundleSolver::put_State( const State & state )
 
 void BundleSolver::put_State( State && state )
 {
- // if state is not a BundleSolverState &&, exception will be thrown
- auto && s = dynamic_cast< BundleSolverState && >( state );
+ // if state is not a BundleSolverState, exception will be thrown; the cast
+ // is to an lvalue reference, so that what the State owns is moved out of
+ // state itself and never out of a temporary copy of it
+ auto & s = dynamic_cast< BundleSolverState & >( state );
 
  guts_of_put_State( s );
 

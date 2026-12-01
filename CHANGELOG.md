@@ -84,6 +84,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `put_State( State && )` moves what the `BundleSolverState` owns out of the
+  one it is given, rather than out of a copy of it that MSVC made of the
+  `dynamic_cast` to an rvalue reference, after which both deleted the same
+  `State` of the components
+
 - a `BundleSolver` that leaves its `Block` deletes its `MasterProblemBlock`
   and the `Solver` registered on it, and builds new ones for the next
   `Block`: the master was cleared and built again, and kept the `Solver` of
