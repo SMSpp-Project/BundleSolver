@@ -50,20 +50,17 @@
  /* Perform long and costly checks on the data structures, coded bit-wise:
   *
   * - CHECK_DS & 1 == checks the data structures representing the bundle and
-  *                   the global pools against the MPSolver and the
-  *                   C05Function(s)
+  *                   the global pools against the MasterProblemBlock and
+  *                   the C05Function(s) [see CheckBundle()]
   *
-  * - CHECK_DS & 2 == checks that the aggregated linearization produced by
-  *                   the C05Function agrees with that produced by the
-  *                   MPSolver
+  * - CHECK_DS & 4 == checks that the linearization errors directly computed
+  *                   with fresh data (linearization + constant) out of the
+  *                   C05Function agree with these stored in the
+  *                   MasterProblemBlock [see CheckAlpha()]
   *
-  * - CHECK_DS & 4 == checks that the aggregated linearization errors
-  *                   directly computed with fresh data (linearization +
-  *                   constant) out of the C05Function agree with these
-  *                   stored in the MPSolver
-  *
-  * - CHECK_DS & 8 == checks that the lower bounds out of the C05Function
-  *                   agree with these stored in the MPSolver */
+  * - CHECK_DS & 8 == checks that the global lower bound out of the
+  *                   C05Function agrees with the one stored in the
+  *                   MasterProblemBlock [see CheckLBs()] */
 
 #else
  #define CHECK_DS 0
@@ -618,8 +615,6 @@ int BundleSolver::compute( bool changedvars )
    const auto & cf = f_lf->get_v_var();
    for( Index i = 0 ; i < cf.size() && i < NumVar ; ++i )
     b[ i ] = f_convex ? cf[ i ].second : - cf[ i ].second;
-   // no quadratic term
-   MasterPB->set_zeroth_quadratic( {} );
    }
   else {
    /* The quadratic 0-th component gives the master its linear part and its
@@ -861,7 +856,7 @@ int BundleSolver::compute( bool changedvars )
    }
 
   if( Result >= kError ) {  // problems in the Master Problem solver
-   BLOG( 1 , " ~ error in the MPSolver" << std::endl );
+   BLOG( 1 , " ~ error in the master problem Solver" << std::endl );
     break;
    }
 
@@ -2325,6 +2320,12 @@ void BundleSolver::set_par( idx_type par , double value )
                "BundleSolver::set_par: IntFeasTol must be >= 0" ) );
    IntFeasTol = value;
    break;
+  case( dblMPXRefTol ):
+   if( std::isnan( value ) || ( value < 0 ) )
+    throw( std::invalid_argument(
+               "BundleSolver::set_par: MPXRefTol must be >= 0" ) );
+   MPXRefTol = value;
+   break;
   case( dbltSPar4 ):
    if( value < 0 )
     throw( std::invalid_argument(
@@ -2765,6 +2766,7 @@ double BundleSolver::get_dbl_par( idx_type par ) const
   case( dblLwCutOff ):   return( f_lw_cutoff );
   case( dblIntRad ):     return( IntRad );
   case( dblIntFeasTol ): return( IntFeasTol );
+  case( dblMPXRefTol ):  return( MPXRefTol );
   case( dbltSPar4 ):     return( tSPar4 );
   case( dbltEmpty ):     return( tEmpty );
   default:               return( CDASolver::get_dbl_par( par ) );
@@ -7672,14 +7674,9 @@ void BundleSolver::InitMPB( void )
  MasterPB->keep_easy_duals( DoEasy & 2 );
 
  // The storage frame has already been selected before configure(): 0 is the
- // translated/displacement form, 1 the raw/iterate form.
- // optional "lazy reference" for the displacement form: defer the per-cut
- // g . ( x_bar - x_ref ) shift to the lin-z and re-align x_ref only when the
- // centre drifts past the tolerance. 0 ( the default ) keeps the plain
- // displacement frame; > 0 is opt-in via the environment.
- if( const char * env = std::getenv( "BUNDLE_MPB_XREFTOL" ) ;
-     env && env[ 0 ] )
-  MasterPB->set_xref_tol( std::atof( env ) );
+ // translated/displacement form, 1 the raw/iterate form, and the former may
+ // have its reference lag behind the centre [see dblMPXRefTol]
+ MasterPB->set_xref_tol( MPXRefTol );
 
  /* configure() has just built the structure of the master, and a
   * :MILPSolver registered on it reads it through its abstract
@@ -9089,7 +9086,7 @@ void BundleSolver::reset_bundle( void )
 {
  // completely resets the bundle, because a (bunch of) Modification(s) saying
  // so has(ve) been received. this only affects the BundleSolver data
- // structures and the MPSolver, not the C05Function(s)
+ // structures and the MasterProblemBlock, not the C05Function(s)
 
  // the cuts go from the master first, while ItemVcblr still says where
  for( Index name = 0 ; name < f_max_name ; ++name )

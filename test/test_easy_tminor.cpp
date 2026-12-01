@@ -33,6 +33,10 @@
  *   master says at the first master and once more after t is restored:
  *   BundleSolver has to return kUnbounded, after solving the master again.
  *
+ * In each case, once BundleSolver is gone with its master problem, the
+ * Variable of the easy component has to be active in what it was active in
+ * before, and in nothing of the master.
+ *
  * The configuration of BundleSolver is read from BSPar-easy.txt, that of
  * its master problem from MPBCfg-easy.txt.
  *
@@ -150,6 +154,9 @@ static int solve( bool empty_X , double y0 , double & val ,
 
  y->set_value( y0 );
 
+ // what x is active in before the master problem writes on it
+ const auto active = x->get_num_active();
+
  auto bsc = dynamic_cast< BlockSolverConfig * >(
                              Configuration::deserialize( "BSPar-easy.txt" ) );
  if( ! bsc ) {
@@ -168,6 +175,11 @@ static int solve( bool empty_X , double y0 , double & val ,
  bsc->clear();
  bsc->apply( root );
  delete bsc;
+
+ check( x->get_num_active() == active ,
+        "x active in " + std::to_string( x->get_num_active() ) +
+        " after the master problem is gone, against " +
+        std::to_string( active ) );
 
  // the LagBFunction owns its inner Block; the Objective of easy only
  // clear()s its Function when the Block goes, hence it is deleted here

@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `dblMPXRefTol` of `BundleSolver`, the tolerance of the lazy reference of
+  the displacement form of the dual master problem [see
+  `MasterProblemBlock::set_xref_tol()`], which the environment variable
+  `BUNDLE_MPB_XREFTOL` gave before and no longer gives; 0, the default, is
+  the plain displacement form, as without the variable;
+  `linear_constraints_test` has it in its 7th BundleSolver and, with
+  `intMPFixQuad` 1, in its 8th
+
 - `intMPFixQuad` of `BundleSolver`, which with 1 forms the dual master
   problem of the proximal stabilization with its quadratic term fixed and t
   in the coefficients of its rows [see

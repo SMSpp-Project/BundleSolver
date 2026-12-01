@@ -21,7 +21,10 @@
  * no quadratic term of their own, with rho / 2. The linear part is not
  * here: it is installed into the Objective once it exists, so the
  * rho * x_bar that goes with it belongs to the refresh done before every
- * solve, and is exercised by a solve rather than by this test.
+ * solve, and is exercised by a solve rather than by this test. Last, a
+ * master that is cleared and built again with as many variables has no
+ * quadratic component left of the one it had [see MasterProblemBlock::
+ * clear()].
  *
  * \author Donato Meoli \n
  *         Dipartimento di Informatica \n
@@ -217,6 +220,33 @@ int main( void )
                rho / 2.0 , 1e-12 , "stabilization " +
                std::to_string( int( stbl ) ) + " carries rho / 2" );
   }
+
+ // clear() forgets rho, also when the master is built again with as many
+ // variables, so that rho does not fit it by chance - - - - - - - - - - - -
+
+ { auto mpb = make_mpb( n , t , b , x_bar , rho );
+   mpb->clear();
+   check( mpb->get_zeroth_quadratic().empty() , "clear() forgets rho" );
+
+   mpb->configure( true , 10 , n , 1 , {} , {} ,
+                   MasterProblemBlock::kProximal );
+   mpb->generate_abstract_variables();
+   mpb->generate_abstract_constraints();
+   mpb->set_t( t );
+   mpb->set_linear_part( b );
+   mpb->set_x_bar( x_bar );
+   mpb->generate_objective();
+   check( mpb->get_zeroth_quadratic().empty() ,
+          "the master built again has no rho" );
+   check_close( objective_of( mpb )->get_quadratic_coefficient( 0 ) ,
+                1.0 / ( 2.0 * t ) , 1e-12 ,
+                "the master built again has the plain proximal term" );
+
+   // and setting the same rho again is not taken for no change
+   mpb->set_zeroth_quadratic( std::vector< double >( n , rho ) );
+   check( mpb->get_zeroth_quadratic().size() == std::size_t( n ) ,
+          "rho can be given again" );
+   }
 
  // what is not supported says so - - - - - - - - - - - - - - - - - - - - - -
 
