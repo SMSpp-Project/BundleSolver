@@ -124,7 +124,16 @@ public:
   *
   * The meaningful combinations are: 0 = completion-order, 1 =
   * work-conserving deterministic, 3 = faithful-to-sequential, 5 =
-  * deterministic batch. */
+  * deterministic batch.
+  *
+  * The thread that ends the evaluation of a component is given the next
+  * one before the linearizations of the former are gathered, so that it
+  * does not wait for them: with the completion-order formulation always, a
+  * component launched so when the inner loop then stops being consumed with
+  * the others still in flight; with the deterministic ones only when that
+  * launches the same components in the same order as launching it after,
+  * i.e., in batch mode or while fewer components than dblMinNrEvls asks
+  * have been evaluated. */
 
  intLastPBndSlvPar  ///< first allowed new int parameter for derived classes
  /**< Convenience value for easily allow derived classes

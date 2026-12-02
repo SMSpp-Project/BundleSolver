@@ -37,6 +37,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `ParallelBundleSolver` gives the thread that ends the evaluation of a
+  component the next one before gathering the linearizations of the former,
+  so that it does not wait for them: with the completion-order formulation
+  (`intParFrm` 0) always, a component so launched when the inner loop then
+  stops being consumed with the others still in flight, and with the
+  deterministic ones only when this launches the same components in the
+  same order, i.e., in batch mode (`intParFrm` 5) or while fewer components
+  than `dblMinNrEvls` asks have been evaluated; `integer_test` checks the
+  formulations on the continuous relaxation [see `BSPar-par.txt`]
+
 - the box of the `Variable` of the master [see `effective_bounds()`] is
   copied once after the Modification are processed, and read from the copy
   (`box_of()`) by the many loops that need it

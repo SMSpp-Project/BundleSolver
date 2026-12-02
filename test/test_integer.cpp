@@ -34,7 +34,13 @@
  * The same instance is then solved by the bundle with intIntVars == 0
  * [see BSPar-relax.txt], which has to ignore the integrality and give the
  * value of the continuous relaxation, i.e., what the bundle gave before the
- * integer Variable were dealt with.
+ * integer Variable were dealt with, and so do the BundleSolver and the
+ * ParallelBundleSolver with each formulation of intParFrm [see
+ * BSPar-par.txt]: the faithful one (3) has to take as many iterations as
+ * the BundleSolver, and each deterministic one (1 and 5), solved twice, the
+ * same iterations with the same value both times, whatever the threads do,
+ * also now that the thread ending an evaluation is given the next component
+ * before the linearizations of the one it has evaluated are gathered.
  *
  * Both the master and the mixed-integer program are solved by HiGHS, so
  * that the test needs no licence.
@@ -122,6 +128,23 @@ static void check_all( const std::vector< std::pair< double , long > > & got ,
   if( ! ok )
    ++failed;
   }
+ }
+
+/*--------------------------------------------------------------------------*/
+
+static void check_same( const std::pair< double , long > & got ,
+                        const std::pair< double , long > & ref ,
+                        bool value , const std::string & what )
+{
+ const bool ok = ( got.second == ref.second ) &&
+                 ( ( ! value ) || ( got.first == ref.first ) );
+ cout << ( ok ? GREEN( ok ) : RED( KO ) ) << "   " << what << ": "
+      << got.second << " iterations against " << ref.second;
+ if( value )
+  cout << ", value " << got.first << " against " << ref.first;
+ cout << endl;
+ if( ! ok )
+  ++failed;
  }
 
 /*--------------------------------------------------------------------------*/
@@ -382,9 +405,21 @@ int main( int argc , char ** argv )
                1e-6 , "a third binary" + sd );
 
   // with intIntVars == 0 the integrality is ignored
-  check_all( solve_with_bundle( all , "BSPar-relax.txt" ) ,
-               solve_monolithic( none , "MPBCfg-int.txt" ) , 1e-6 ,
-               "relaxation" + sd );
+  const double relax = solve_monolithic( none , "MPBCfg-int.txt" );
+  check_all( solve_with_bundle( all , "BSPar-relax.txt" ) , relax , 1e-6 ,
+             "relaxation" + sd );
+
+  // the BundleSolver, then intParFrm 3, 0, 1, 1, 5, 5 [see BSPar-par.txt]
+  const auto par = solve_with_bundle( all , "BSPar-par.txt" );
+  for( std::size_t h = 0 ; h < par.size() ; ++h )
+   check_close( par[ h ].first , relax , 1e-6 , "relaxation, intParFrm" +
+                sd + ", Solver " + std::to_string( h ) );
+  check_same( par[ 1 ] , par[ 0 ] , false ,
+              "relaxation, intParFrm 3 against the BundleSolver" + sd );
+  check_same( par[ 4 ] , par[ 3 ] , true ,
+              "relaxation, intParFrm 1 twice" + sd );
+  check_same( par[ 6 ] , par[ 5 ] , true ,
+              "relaxation, intParFrm 5 twice" + sd );
   }
 
  cout << ( failed ? RED( Shit happened!! ) : GREEN( All tests passed!! ) )

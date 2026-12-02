@@ -133,7 +133,9 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
   * components is done in the main thread, and therefore it is a part of the
   * sequential bottleneck; however, this is required since the master problem
   * and all the other BundleSolver data structures are not protected from
-  * concurrent access. */
+  * concurrent access. The thread that has ended is given its next component
+  * before the linearizations of the one it has evaluated are gathered, so
+  * that it does not wait for them. */
  
  /* The threads this solver does not spend on evaluating the components at
   * once are given to the groups, which spend them on their members: with
@@ -214,6 +216,28 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
   return( false );
   };
 
+ // find_next() before GetGi( w ): w must not be computed while GetGi( w )
+ // reads it, and GetGi( w ) may change whether w is eligible, hence if the
+ // round-robin gets to w the pointer is put back and false is returned
+ auto find_next_before = [ & ]( Index w ) {
+  const Index start = f_wFi;
+  Index walked = 0;
+  const Index tow = ( w + NrFi - start ) % NrFi;
+  for( Index i = 0 ; i < NrFi ; ++i ) {
+   const Index prev = f_wFi;
+   if( ! FindNext() )
+    break;
+   const Index step = ( f_wFi + NrFi - prev ) % NrFi;
+   walked += step ? step : NrFi;
+   if( walked >= ( tow ? tow : NrFi ) )
+    break;
+   if( ! inflight[ f_wFi ] )
+    return( true );
+   }
+  f_wFi = start;
+  return( false );
+  };
+
  // ramp-up phase - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // fill-in the vector of std::future
@@ -247,10 +271,14 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
  // this is defined outside so that we can see what the last one was
  std::vector< EvalEl >::iterator it;
 
+ // the one consumed last has been given a new component already
+ bool refilled = false;
+
  bool insrtd = false;
  for( ; ; ) {
   // wait for any future to be ready, and read it- - - - - - - - - - - - - -
   it = EvalV.begin() + pool.wait_any();
+  refilled = false;
 
   Index wFi = it->first;
   if( ! CurrNrEvls[ wFi ] )  // not evaluated before
@@ -313,6 +341,22 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
   
   update_Fi_estimates( wFi , true , ue , le );
 
+  // the thread that has ended is given the next component now, rather than
+  // after the linearizations of wFi have been gathered, unless the
+  // round-robin gets to wFi [see find_next_before()]; if the loop then
+  // stops, that component is consumed in the ramp-down with the others
+  if( find_next_before( wFi ) ) {
+   it->first = f_wFi;
+   SetupFiLambda1( f_wFi );
+   it->second = pool.submit( v_c05f[ f_wFi ] ,
+                             ( FiStatus[ f_wFi ] == kUnEval ) ,
+                             Index( it - EvalV.begin() ) );
+   FiStatus[ f_wFi ] = kOK;
+   inflight[ f_wFi ] = 1;
+   refilled = true;
+   BLOG( 6 , std::endl << "cruise: in component " << f_wFi );
+   }
+
   // get new linearizations - - - - - - - - - - - - - - - - - - - - - - - - -
   // (no initializer, the goto above jumps over the declaration)
   bool got;
@@ -337,6 +381,9 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
   // run a new task in the same position- - - - - - - - - - - - - - - - - - -
   PutInNewTask:
 
+  if( refilled )           // done already
+   continue;
+
   if( ! find_next() )      // find next component
    break;                  // if none, start ramp-down
 
@@ -357,15 +404,17 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
 
  BLOG( 6 , std::endl << "end of cruise" );
 
- it->first = InINF;  // mark the entry as invalid
+ if( ! refilled )
+  it->first = InINF;  // mark the entry as invalid
  
  // ramp-down phase - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
- for( Index cnt = EvalV.size() - 1 ; cnt ; ) {
+ for( Index cnt = EvalV.size() - ( refilled ? 0 : 1 ) ; cnt ; ) {
   // wait for any of the still running futures to be ready, and read it - -
-  // note that the one consumed last in the cruise phase is not running, and
-  // therefore it cannot be announced
+  // note that the one consumed last in the cruise phase is not running,
+  // unless it has been given a new component, and if not it cannot be
+  // announced
   it = EvalV.begin() + pool.wait_any();
 
   Index wFi = it->first;
@@ -512,6 +561,26 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
   return( false );
   };
 
+ // find_next() before GetGi( w ) [see InnerLoop()]
+ auto find_next_before = [ & ]( Index w ) {
+  const Index start = f_wFi;
+  Index walked = 0;
+  const Index tow = ( w + NrFi - start ) % NrFi;
+  for( Index i = 0 ; i < NrFi ; ++i ) {
+   const Index prev = f_wFi;
+   if( ! FindNext() )
+    break;
+   const Index step = ( f_wFi + NrFi - prev ) % NrFi;
+   walked += step ? step : NrFi;
+   if( walked >= ( tow ? tow : NrFi ) )
+    break;
+   if( ! inflight[ f_wFi ] )
+    return( true );
+   }
+  f_wFi = start;
+  return( false );
+  };
+
  auto launch = [ & ]( Index w ) {
   if( extrastep )
    SetupFiLambda( w );
@@ -554,6 +623,7 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
   Task t = std::move( queue.front() );
   queue.pop_front();
   Index wFi = t.wFi;
+  bool refilled = false;  // the next component launched already
 
   FiStatus[ wFi ] = t.fut.get();  // get() the status of compute()
   inflight[ wFi ] = 0;
@@ -611,6 +681,18 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
   else {
    update_Fi_estimates( wFi , true , ue , le );
 
+   // the next component is launched now, rather than after the
+   // linearizations of wFi have been gathered, if it is launched whatever
+   // these give, i.e., in batch mode or if fewer than minceval components
+   // have been evaluated, and it is the one that would be launched after
+   // [see find_next_before()]: the components launched, and their order,
+   // are those of launching it after
+   if( ( ! stoplaunch ) && ( batch || ( ceval < minceval ) ) &&
+       find_next_before( wFi ) ) {
+    launch( f_wFi );
+    refilled = true;
+    }
+
    // get new linearizations
    const bool got = GetGi( wFi );
    if( got )
@@ -648,7 +730,7 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
    }
 
   // refill: launch the next component unless we have stopped launching - - - -
-  if( ! stoplaunch ) {
+  if( ( ! stoplaunch ) && ( ! refilled ) ) {
    if( ! find_next() )
     stoplaunch = true;  // no component left; just drain what is in flight
    else
