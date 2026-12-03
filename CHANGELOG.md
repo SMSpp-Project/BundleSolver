@@ -94,6 +94,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `BundleSolver` takes no global lower bound from an aggregate subgradient
+  equal to 0 while the linearization errors are not computed w.r.t. the value
+  at the stability centre: after a change of the 0-th component, such as the
+  one that a new right-hand side of the relaxed constraints gives the
+  Lagrangian dual of `LagrangianDualSolver`, the master was still the one of
+  the old function, and its bound, equal to the value at the centre, made the
+  next `compute()` with a finite cutoff stop at once with `kCutOff`; the
+  `BendersDecompositionSolver` with a bundle master that sets the upper
+  targets of Lagrangian subproblems (bit 1 of `intTrgtMng`) ended with a
+  wrong optimum
+
 - `put_State( State && )` moves what the `BundleSolverState` owns out of the
   one it is given, rather than out of a copy of it that MSVC made of the
   `dynamic_cast` to an rvalue reference, after which both deleted the same

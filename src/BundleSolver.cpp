@@ -4435,9 +4435,13 @@ void BundleSolver::FormD_once( void )
  // on max{ f , f_cutoff_LB }, hence one on f only if it is above f_cutoff_LB
  // (by more than the accuracy, as otherwise it may just be that row); the
  // pure level master has no such bound, save at its initial probe, which is
- // a proximal master
+ // a proximal master; and, as for IsOptimal() and box_lower_bound(), the
+ // linearization errors have to be computed w.r.t. the value at the centre
+ // (RifeqFi), which a change of the 0-th component, say, makes no longer
+ // true while that value is known: the master is then one of the old
+ // function, and z* = 0 certifies nothing of the new one
  if( ( ( MPStbl != MasterProblemBlock::kLevel ) || initial_level_probe ) &&
-     f_aggregate_valid &&
+     RifeqFi && f_aggregate_valid &&
      ( UpFiLmb.back() < INFshift ) && ( vStar.back() < INFshift ) &&
      ( NrmZFctr < INFshift ) && ( NrmZ <= NrmZFctr * NZEps ) &&
      accurate_level_aggregate ) {
