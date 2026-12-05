@@ -99,10 +99,10 @@ static MasterProblemBlock * make_mpb( bool primal , int n , double t ,
                                       const std::vector< double > & rho = {} )
 {
  auto mpb = new MasterProblemBlock();
- if( ! w.empty() )
-  mpb->set_metric( w );
  mpb->configure( primal , 10 , n , 1 , {} , {} ,
                  MasterProblemBlock::kProximal );
+ if( ! w.empty() )
+  mpb->set_metric( w );
  mpb->generate_abstract_variables();
  mpb->generate_abstract_constraints();
  mpb->set_t( t );
@@ -241,9 +241,9 @@ int main( void )
                     MasterProblemBlock::kDoublyStabilized ,
                     MasterProblemBlock::kTrustRegion } ) {
   auto mpb = new MasterProblemBlock();
-  mpb->set_metric( w );
+  mpb->configure( true , 10 , n , 1 , {} , {} , stbl );
   bool thrown = false;
-  try { mpb->configure( true , 10 , n , 1 , {} , {} , stbl ); }
+  try { mpb->set_metric( w ); }
   catch( const std::logic_error & ) { thrown = true; }
   check( thrown , "stabilization " + std::to_string( int( stbl ) ) +
                   " refuses the metric" );

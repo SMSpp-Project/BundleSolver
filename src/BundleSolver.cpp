@@ -7823,11 +7823,6 @@ void BundleSolver::InitMPB( void )
  MasterPB->use_easy_size_variables( ! ( DoEasy & 8 ) );
  MasterPB->use_easy_mirrors( DoEasy & 16 );
 
- // the metric goes before configure(), which checks it against the
- // stabilization [see set_metric()]
- if( f_metric.size() == NumVar )
-  MasterPB->set_metric( f_metric );
-
  MasterPB->configure( want_primal ,
                       std::max( int( BPar2 ) , max_bsize ) ,
                       int( NumVar ) ,
@@ -7848,6 +7843,11 @@ void BundleSolver::InitMPB( void )
  // translated/displacement form, 1 the raw/iterate form, and the former may
  // have its reference lag behind the centre [see dblMPXRefTol]
  MasterPB->set_xref_tol( MPXRefTol );
+
+ // the metric goes after configure(), which forgets it, and before the MP
+ // is created, which checks it against the stabilization [see set_metric()]
+ if( f_metric.size() == NumVar )
+  MasterPB->set_metric( f_metric );
 
  /* configure() has just built the structure of the master, and a
   * :MILPSolver registered on it reads it through its abstract
