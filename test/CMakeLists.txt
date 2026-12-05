@@ -74,6 +74,13 @@ if (TARGET SMS++::MILPSolver)
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 endif ()
 
+# ----- the diagonal metric of the stabilizing term ------------------------ #
+# The arithmetic the master writes the metric with, in the primal and in the
+# dual form [see MasterProblemBlock::set_metric()]
+add_executable(metric_test test_metric.cpp)
+target_link_libraries(metric_test PRIVATE SMS++::BundleSolver)
+add_test(NAME metric_test COMMAND metric_test)
+
 # ----- the lazy reference of the master [see dblMPXRefTol] ----------------- #
 # The parameter alone, its default, its name and the values it refuses; the
 # master it gives is checked by the tester of PolyhedralFunction

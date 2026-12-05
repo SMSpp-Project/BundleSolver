@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `metric_test`, which checks the coefficients that the master problem
+  writes for the diagonal metric of its stabilizing term [see
+  `MasterProblemBlock::set_metric()`], in the primal and in the dual form
+
 - `dblMPXRefTol` of `BundleSolver`, the tolerance of the lazy reference of
   the displacement form of the dual master problem [see
   `MasterProblemBlock::set_xref_tol()`], which the environment variable
