@@ -32,6 +32,8 @@
 
 #include "OneVarConstraint.h"
 
+#include "PolyhedralFunctionBlock.h"
+
 #include <iomanip>
 #include <unordered_set>
 
@@ -1186,6 +1188,11 @@ void BundleSolver::set_Block( Block * block )
 
  Solver::set_Block( block );  // attach to the new Block
 
+ // a new problem, a new start of the updates of the metric [see
+ // intMetricUpd]; a metric given by set_metric() is kept if it fits
+ f_metric_x0.clear();
+ f_metric_nupd = 0;
+
  if( ! f_Block )  // that was actually clearing the Block
   return;         // all done
 
@@ -2137,6 +2144,12 @@ void BundleSolver::set_par( idx_type par , int value )
                      "BundleSolver::set_par: MPFixQuad must be 0 or 1" ) );
    MPFixQuad = value;
    break;
+  case( intMetricUpd ):
+   if( value < 0 )
+    throw( std::invalid_argument(
+                   "BundleSolver::set_par: MetricUpd must be >= 0" ) );
+   MetricUpd = value;
+   break;
   default: CDASolver::set_par( par , value );
   }
  }  // end( BundleSolver::set_par( int ) )
@@ -2317,6 +2330,12 @@ void BundleSolver::set_par( idx_type par , double value )
     throw( std::invalid_argument(
                "BundleSolver::set_par: MPXRefTol must be >= 0" ) );
    MPXRefTol = value;
+   break;
+  case( dblMetricWorth ):
+   if( ! ( value >= 1 ) )
+    throw( std::invalid_argument(
+                   "BundleSolver::set_par: MetricWorth must be >= 1" ) );
+   MetricWorth = value;
    break;
   case( dbltSPar4 ):
    if( value < 0 )
@@ -2741,6 +2760,7 @@ int BundleSolver::get_int_par( idx_type par ) const
   case( intXtrLife ):   return( XtrLife );
   case( intXtrOnNS ):   return( XtrOnNS );
   case( intMPFixQuad ): return( MPFixQuad );
+  case( intMetricUpd ): return( MetricUpd );
   default:              return( CDASolver::get_int_par( par ) );
   }
  }  // end( BundleSolver::get_int_par )
@@ -2781,6 +2801,7 @@ double BundleSolver::get_dbl_par( idx_type par ) const
   case( dblIntRad ):     return( IntRad );
   case( dblIntFeasTol ): return( IntFeasTol );
   case( dblMPXRefTol ):  return( MPXRefTol );
+  case( dblMetricWorth ): return( MetricWorth );
   case( dbltSPar4 ):     return( tSPar4 );
   case( dbltEmpty ):     return( tEmpty );
   default:               return( CDASolver::get_dbl_par( par ) );
@@ -6922,6 +6943,11 @@ void BundleSolver::GotoLambda1( void )
   // reference moves and stay that way)
   }
 
+ // the metric of the stabilizing term follows the centre [see
+ // intMetricUpd]
+ if( MasterPB && ( f_metric_nupd < MetricUpd ) )
+  update_metric();
+
  #if CHECK_DS & 4
   CheckAlpha();
  #endif
@@ -6930,6 +6956,94 @@ void BundleSolver::GotoLambda1( void )
  #endif
 
  }  // end( BundleSolver::GotoLambda1 )
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::update_metric( void )
+{
+ // the starting point, the first time the centre is there
+ if( f_metric_x0.size() != NumVar ) {
+  f_metric_x0.assign( Lambda.begin() , Lambda.end() );
+  return;
+  }
+
+ // G_i: the sum over the components of the largest | g_i | of the
+ // linearizations in the bundle, plus | b_i | of the linear 0-th component
+ std::vector< double > G( NumVar , 0 );
+ for( int k = 0 ; auto hc = MasterPB->get_hard_component( k ) ; ++k ) {
+  auto pfb = dynamic_cast< PolyhedralFunctionBlock * >( hc );
+  if( ! pfb )
+   continue;
+  auto & pf = pfb->get_PolyhedralFunction();
+  std::vector< double > Gk( NumVar , 0 );
+  for( Index r = 0 ; r < pf.get_nrows() ; ++r ) {
+   if( pf.is_row_vertical( r ) )
+    continue;
+   const auto & g = pf.get_A()[ r ];
+   for( Index i = 0 ; ( i < g.size() ) && ( i < NumVar ) ; ++i )
+    Gk[ i ] = std::max( Gk[ i ] , std::abs( g[ i ] ) );
+   }
+  for( Index i = 0 ; i < NumVar ; ++i )
+   G[ i ] += Gk[ i ];
+  }
+ if( f_lf ) {
+  const auto & cf = f_lf->get_v_var();
+  for( Index i = 0 ; ( i < cf.size() ) && ( i < NumVar ) ; ++i )
+   G[ i ] += std::abs( cf[ i ].second );
+  }
+
+ // the distance of the centre from the starting point, and the average
+ // m of Delta_i G_i over the coordinates with G_i > 0
+ std::vector< double > D( NumVar );
+ double m = 0;
+ Index nG = 0;
+ for( Index i = 0 ; i < NumVar ; ++i ) {
+  D[ i ] = std::abs( Lambda[ i ] - f_metric_x0[ i ] );
+  if( G[ i ] > 0 ) {
+   m += D[ i ] * G[ i ];
+   ++nG;
+   }
+  }
+ if( ( ! nG ) || ( ! ( m > 0 ) ) )
+  return;  // the centre has not moved yet
+ m /= nG;
+
+ // the candidate w'_i = ( Delta_i + m / G_i ) / G_i, normalized to the
+ // geometric mean of the current weights on the same coordinates, the
+ // others keeping theirs
+ auto w = MasterPB->get_metric();
+ if( w.empty() )
+  w.assign( NumVar , 1 );
+ std::vector< double > nw( w );
+ double lgo = 0 , lgn = 0;
+ for( Index i = 0 ; i < NumVar ; ++i )
+  if( G[ i ] > 0 ) {
+   nw[ i ] = ( D[ i ] + m / G[ i ] ) / G[ i ];
+   lgo += std::log( w[ i ] );
+   lgn += std::log( nw[ i ] );
+   }
+ const double nrm = std::exp( ( lgo - lgn ) / nG );
+ double spread = 0;
+ for( Index i = 0 ; i < NumVar ; ++i )
+  if( G[ i ] > 0 ) {
+   nw[ i ] *= nrm;
+   spread = std::max( spread , std::abs( std::log( nw[ i ] / w[ i ] ) ) );
+   }
+
+ if( spread < std::log( MetricWorth ) )
+  return;  // not worth it
+
+ MasterPB->set_metric( nw );
+ f_metric = std::move( nw );
+ ++f_metric_nupd;
+ if( WZNorm & ~3 )
+  NrmZFctr = INFshift;  // the norm of the subgradient is in the metric
+
+ if( f_log && ( LogVerb > 0 ) )
+  *f_log << std::endl << " metric updated (" << f_metric_nupd
+         << "), largest change " << std::exp( spread ) << std::endl;
+
+ }  // end( BundleSolver::update_metric )
 
 /*--------------------------------------------------------------------------*/
 

@@ -412,6 +412,8 @@ public:
 
  intMPFixQuad ,    ///< t out of the quadratic term of the dual MP
 
+ intMetricUpd ,    ///< updates of the metric at the serious steps
+
  intLastBndSlvPar  ///< first allowed new int parameter for derived classes
                    /**< Convenience value for easily allow derived classes
                     * to extend the set of int algorithmic parameters. */
@@ -478,6 +480,7 @@ public:
   dbltEmpty ,     ///< t of the master problem while the bundle is empty
   dblIntFeasTol , ///< integrality tolerance of the integer master
   dblMPXRefTol ,  ///< tolerance of the lazy reference of the master
+  dblMetricWorth , ///< change that makes an update of the metric worth it
 
   dblLastBndSlvPar ///< first allowed new double parameter for derived classes
                    /**< Convenience value for easily allow derived classes
@@ -649,6 +652,7 @@ public:
   XtrLife = get_dflt_int_par( intXtrLife );
   XtrOnNS = get_dflt_int_par( intXtrOnNS );
   MPFixQuad = get_dflt_int_par( intMPFixQuad );
+  MetricUpd = get_dflt_int_par( intMetricUpd );
   LastNS = false;
   CmpAggr = get_dflt_dbl_par( dblCmpAggr );
   IncrCost = get_dflt_dbl_par( dblIncrCost );
@@ -657,6 +661,7 @@ public:
   tEmpty = get_dflt_dbl_par( dbltEmpty );
   IntFeasTol = get_dflt_dbl_par( dblIntFeasTol );
   MPXRefTol = get_dflt_dbl_par( dblMPXRefTol );
+  MetricWorth = get_dflt_dbl_par( dblMetricWorth );
 
   v_events.resize( max_event_number() );
   }
@@ -1286,7 +1291,31 @@ public:
   *   MasterProblemBlock::set_fixed_curvature()]: the same problem, but a
   *   Solver that drops the basis when the quadratic term changes (as
   *   GUROBI does) re-optimizes from it after each change of t; it is read
-  *   when the Master Problem is formed. */
+  *   when the Master Problem is formed.
+  *
+  * - intMetricUpd [0]: the largest number of updates of the diagonal metric
+  *   of the stabilizing term [see set_metric()] that the method does by
+  *   itself, at the serious steps; 0 means none, i.e., the metric is the
+  *   one given by set_metric() (if any). The metric w minimizes the product
+  *   \f$ \sum_i ( \lambda^*_i - \lambda^0_i )^2 / w_i \cdot
+  *   \sum_i w_i G_i^2 \f$ of the squared distance of the optimum from the
+  *   starting point and of the squared norm of the subgradients, in the
+  *   metric, on which the complexity of the methods of the bundle family
+  *   depends: by Cauchy-Schwarz, \f$ w_i \propto | \lambda^*_i -
+  *   \lambda^0_i | / G_i \f$, with \f$ G_i \f$ a bound on the i-th
+  *   component of the subgradients. At a serious step the distance is
+  *   estimated by that of the stability centre, \f$ \Delta_i = |
+  *   \bar{\lambda}_i - \lambda^0_i | \f$, and \f$ G_i \f$ by the sum
+  *   over the components of the largest \f$ | g_i | \f$ of their
+  *   linearizations in the bundle, plus that of the linear 0-th component;
+  *   a coordinate that has not moved takes the distance that gives it the
+  *   average of \f$ \Delta_j G_j \f$, i.e., the candidate metric is
+  *   \f$ w'_i = ( \Delta_i + m / G_i ) / G_i \f$ with \f$ m \f$ the
+  *   average of the \f$ \Delta_j G_j \f$. It is normalized to the
+  *   geometric mean of the current one, so that only its shape changes and
+  *   not its overall size, to which t is tuned, and it replaces the current
+  *   one, the bundle kept, when some weight changes by at least a factor
+  *   dblMetricWorth. Only the proximal stabilization has it. */
 
  void set_par( idx_type par , int value ) override;
 
@@ -1766,7 +1795,12 @@ public:
   *   of the centre against the size of the constants of the cuts; under
   *   the trust region, where z is fixed to 0, the dual one takes 0 whatever
   *   is given. It is given to the Master Problem when this is built, i.e.,
-  *   in set_Block(), and it must be >= 0. */
+  *   in set_Block(), and it must be >= 0.
+  *
+  * - dblMetricWorth [2]: with intMetricUpd > 0, the candidate metric
+  *   replaces the current one only if some weight is at least
+  *   dblMetricWorth times, or at most 1 / dblMetricWorth times, the current
+  *   one [see intMetricUpd]; it must be >= 1. */
 
  void set_par( idx_type par , double value ) override;
 
@@ -2470,7 +2504,7 @@ public:
 /*--------------------------------------------------------------------------*/
 
  [[nodiscard]] int get_dflt_int_par( idx_type par ) const override {
-  static const std::array< int , 27 > dflt_int_par = {
+  static const std::array< int , 28 > dflt_int_par = {
     10 ,  // intBPar1
    100 ,  // intBPar2
      1 ,  // intBPar3
@@ -2499,7 +2533,8 @@ public:
      0 ,  // intIntVars (default value is integrality ignored)
      0 ,  // intXtrLife (default value is the age of the other items)
      0 ,  // intXtrOnNS (default value is extra items at every evaluation)
-     0    // intMPFixQuad (default value is t in the quadratic term)
+     0 ,  // intMPFixQuad (default value is t in the quadratic term)
+     0    // intMetricUpd (default value is no update of the metric)
      };
 
   if( ( par >= intLastParCDAS ) && ( par < intLastBndSlvPar ) )
@@ -2511,7 +2546,7 @@ public:
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
 
  [[nodiscard]] double get_dflt_dbl_par( idx_type par ) const override {
-  static const std::array< double , 27 > dflt_dbl_par = {
+  static const std::array< double , 28 > dflt_dbl_par = {
    0 ,      // dblNZEps
    1e+2 ,   // dbltStar
    0 ,      // dblMinNrEvls
@@ -2538,7 +2573,8 @@ public:
    0.3 ,    // dbltSPar4
    0 ,      // dbltEmpty (default value is dbltMinor)
    0 ,      // dblIntFeasTol
-   0        // dblMPXRefTol
+   0 ,      // dblMPXRefTol
+   2        // dblMetricWorth
    };
 
   if( ( par >= dblLastParCDAS ) && ( par < dblLastBndSlvPar ) )
@@ -2639,7 +2675,8 @@ public:
    { "intIntVars" , BundleSolver::intIntVars } ,
    { "intXtrLife" , BundleSolver::intXtrLife } ,
    { "intXtrOnNS" , BundleSolver::intXtrOnNS } ,
-   { "intMPFixQuad" , BundleSolver::intMPFixQuad }
+   { "intMPFixQuad" , BundleSolver::intMPFixQuad } ,
+   { "intMetricUpd" , BundleSolver::intMetricUpd }
    };
 
   const auto it = int_pars_map.find( name );
@@ -2680,7 +2717,8 @@ public:
    { "dbltSPar4" , BundleSolver::dbltSPar4 } ,
    { "dbltEmpty" , BundleSolver::dbltEmpty } ,
    { "dblIntFeasTol" , BundleSolver::dblIntFeasTol } ,
-   { "dblMPXRefTol" , BundleSolver::dblMPXRefTol }
+   { "dblMPXRefTol" , BundleSolver::dblMPXRefTol } ,
+   { "dblMetricWorth" , BundleSolver::dblMetricWorth }
    };
 
   const auto it = dbl_pars_map.find( name );
@@ -2739,14 +2777,14 @@ public:
 
  [[nodiscard]] const std::string & int_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 27 > int_pars_str = {
+  static const std::array< std::string , 28 > int_pars_str = {
    "intBPar1" , "intBPar2" , "intBPar3" , "intBPar4" , "intBPar6" ,
    "intBPar7" , "intMnSSC" , "intMnNSC" , "inttSPar1" , "intMaxNrEvls" ,
    "intDoEasy" , "intWZNorm" , "intFrcLstSS" , "intTrgtMng" ,
    "intMPStbl" , "intMPPrimal" , "intRstAlg" , "intMPV2Form" ,
    "intMPHScaling" , "intMaxLevelNR" , "intCmpAggrSeed" , "intCmpAggrRule" ,
    "intTDisc" , "intIntVars" , "intXtrLife" , "intXtrOnNS" ,
-   "intMPFixQuad" };
+   "intMPFixQuad" , "intMetricUpd" };
 
   if( ( idx >= intLastParCDAS ) && ( idx < intLastBndSlvPar ) )
    return( int_pars_str[ idx - intBPar1 ] );
@@ -2758,13 +2796,14 @@ public:
 
  [[nodiscard]] const std::string & dbl_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 27 > dbl_pars_str = {
+  static const std::array< std::string , 28 > dbl_pars_str = {
    "dblNZEps" , "dbltStar" , "dblMinNrEvls" , "dblBPar5" , "dblm1" ,
    "dblm2" , "dblm3" , "dblmxIncr" , "dblmnIncr" , "dblmxDecr" ,
    "dblmnDecr" , "dbltMaior" , "dbltMinor" , "dbltInit" , "dbltSPar2" ,
    "dbltSPar3" , "dblLStabM" , "dblLStabDlt" , "dblLStabIncr" ,
    "dblLStabSmall" , "dblCmpAggr" , "dblIncrCost" , "dblIntRad" ,
-   "dbltSPar4" , "dbltEmpty" , "dblIntFeasTol" , "dblMPXRefTol" };
+   "dbltSPar4" , "dbltEmpty" , "dblIntFeasTol" , "dblMPXRefTol" ,
+   "dblMetricWorth" };
 
  if( ( idx >= dblLastParCDAS ) && ( idx < dblLastBndSlvPar ) )
    return( dbl_pars_str[ idx - dblLastParCDAS ] );
@@ -4254,6 +4293,7 @@ public:
  int XtrOnNS;          ///< extra items only after a NS [see intXtrOnNS]
 
  int MPFixQuad;        ///< t out of the quadratic term [see intMPFixQuad]
+ int MetricUpd;        ///< updates of the metric [see intMetricUpd]
 
  bool LastNS;          ///< whether the last step was a null step
 
@@ -4295,6 +4335,7 @@ public:
  double IntRad;      ///< radius of the local branching [see dblIntRad]
  double IntFeasTol;  ///< integrality tolerance [see dblIntFeasTol]
  double MPXRefTol;   ///< lazy reference of the master [see dblMPXRefTol]
+ double MetricWorth; ///< worth of an update of the metric [see intMetricUpd]
 
  double f_ev_ema = -1;  ///< average seconds of an evaluation of a component
 
@@ -4533,6 +4574,11 @@ public:
  /// the metric given by set_metric(), for the master yet to be built
  std::vector< double > f_metric;
 
+ /// the starting point of the updates of the metric [see intMetricUpd]
+ std::vector< double > f_metric_x0;
+
+ int f_metric_nupd = 0;  ///< the updates of the metric done so far
+
  bool f_convex;          ///< true if all objectives are convex
 
  MasterProblemBlock * MasterPB;  ///< the Master Problem Block
@@ -4683,6 +4729,13 @@ public:
 /*--------------------------------------------------------------------------*/
 
  void InitMPB( void );
+
+/*--------------------------------------------------------------------------*/
+/* Updates the diagonal metric of the stabilizing term at a serious step,
+ * if it is worth it [see intMetricUpd]; the first call only records the
+ * starting point. */
+
+ void update_metric( void );
 
 /*--------------------------------------------------------------------------*/
 

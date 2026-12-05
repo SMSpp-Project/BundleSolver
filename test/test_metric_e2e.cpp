@@ -21,6 +21,8 @@
  * that the metric changes the method a lot; also, the metric is changed
  * between two calls of compute(), the bundle kept, and the second call,
  * which starts from where the first one stopped, has to keep the minimum.
+ * A Solver whose metric is updated at the serious steps [see
+ * BundleSolver::intMetricUpd] has to reach the same minimum.
  *
  * \author Donato Meoli \n
  *         Dipartimento di Informatica \n

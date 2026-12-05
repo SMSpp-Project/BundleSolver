@@ -2,10 +2,11 @@
 # - - - - - - - - - - - - - - - BSPar-metric.txt  - - - - - - - - - - - - - -
 #
 # The Solver of test_metric_e2e.cpp [see BSCfg-metric.txt]: the BundleSolver
-# with the primal master and with the dual one, both solved by the
-# GRBMILPSolver of MPBCfg-rho.txt. Each solves the problem with the diagonal
-# metric of the stabilizing term and without it in the scaled variables,
-# and the two values are compared.
+# with the primal master, with the dual one, and with the primal one and the
+# metric updated at the serious steps, all solved by the GRBMILPSolver of
+# MPBCfg-rho.txt. Each solves the problem with the diagonal metric of the
+# stabilizing term and without it in the scaled variables, and the values
+# are compared.
 #
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -14,13 +15,14 @@ BlockSolverConfig     # exact type of the Configuration object
 
 1  # the BlockSolverConfig is a "differential" one
 
-2  # number of (the names of) Solver in this BlockSolverConfig
+3  # number of (the names of) Solver in this BlockSolverConfig
 
 # now all the names of the Solver - - - - - - - - - - - - - - - - - - - - - -
 BundleSolver          # name of 1st Solver
 BundleSolver          # name of 2nd Solver
+BundleSolver          # name of 3rd Solver
 
-2  # number of ComputeConfig in this BlockSolverConfig
+3  # number of ComputeConfig in this BlockSolverConfig
 
 # now all the ComputeConfig
 # 1st ComputeConfig - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -34,6 +36,32 @@ BundleSolver          # name of 2nd Solver
 1  # number of integer parameters
 
 intMPPrimal     0     # the dual master
+
+0  # number of double parameters
+
+
+0  # number of string parameters
+
+
+0  # number of vector-of-int parameters
+
+
+0  # number of vector-of-double parameters
+
+
+0  # number of vector-of-string parameters
+
+
+*  # [none]
+
+# 3rd ComputeConfig - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+*BSCfg-metric.txt +
+
+1  # f_diff == 1 ==> only the entries below are changed
+
+1  # number of integer parameters
+
+intMetricUpd   10     # the metric updated at up to 10 serious steps
 
 0  # number of double parameters
 
