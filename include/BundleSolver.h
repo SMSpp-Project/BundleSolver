@@ -481,6 +481,7 @@ public:
   dblIntFeasTol , ///< integrality tolerance of the integer master
   dblMPXRefTol ,  ///< tolerance of the lazy reference of the master
   dblMetricWorth , ///< change that makes an update of the metric worth it
+  dblMetricStep , ///< step of an update of the metric
 
   dblLastBndSlvPar ///< first allowed new double parameter for derived classes
                    /**< Convenience value for easily allow derived classes
@@ -662,6 +663,7 @@ public:
   IntFeasTol = get_dflt_dbl_par( dblIntFeasTol );
   MPXRefTol = get_dflt_dbl_par( dblMPXRefTol );
   MetricWorth = get_dflt_dbl_par( dblMetricWorth );
+  MetricStep = get_dflt_dbl_par( dblMetricStep );
 
   v_events.resize( max_event_number() );
   }
@@ -1800,7 +1802,13 @@ public:
   * - dblMetricWorth [2]: with intMetricUpd > 0, the candidate metric
   *   replaces the current one only if some weight is at least
   *   dblMetricWorth times, or at most 1 / dblMetricWorth times, the current
-  *   one [see intMetricUpd]; it must be >= 1. */
+  *   one [see intMetricUpd]; it must be >= 1.
+  *
+  * - dblMetricStep [0.5]: with intMetricUpd > 0, the step beta of an update
+  *   of the metric, which becomes \f$ w_i^{1 - \beta} ( w'_i )^\beta \f$,
+  *   i.e., it moves by a fraction beta of the way to the candidate w' on
+  *   a logarithmic scale; with beta < 1 the noise of the estimates of the
+  *   distances is damped [see intMetricUpd]. It must be in ( 0 , 1 ]. */
 
  void set_par( idx_type par , double value ) override;
 
@@ -2546,7 +2554,7 @@ public:
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
 
  [[nodiscard]] double get_dflt_dbl_par( idx_type par ) const override {
-  static const std::array< double , 28 > dflt_dbl_par = {
+  static const std::array< double , 29 > dflt_dbl_par = {
    0 ,      // dblNZEps
    1e+2 ,   // dbltStar
    0 ,      // dblMinNrEvls
@@ -2574,7 +2582,8 @@ public:
    0 ,      // dbltEmpty (default value is dbltMinor)
    0 ,      // dblIntFeasTol
    0 ,      // dblMPXRefTol
-   2        // dblMetricWorth
+   2 ,      // dblMetricWorth
+   0.5      // dblMetricStep
    };
 
   if( ( par >= dblLastParCDAS ) && ( par < dblLastBndSlvPar ) )
@@ -2718,7 +2727,8 @@ public:
    { "dbltEmpty" , BundleSolver::dbltEmpty } ,
    { "dblIntFeasTol" , BundleSolver::dblIntFeasTol } ,
    { "dblMPXRefTol" , BundleSolver::dblMPXRefTol } ,
-   { "dblMetricWorth" , BundleSolver::dblMetricWorth }
+   { "dblMetricWorth" , BundleSolver::dblMetricWorth } ,
+   { "dblMetricStep" , BundleSolver::dblMetricStep }
    };
 
   const auto it = dbl_pars_map.find( name );
@@ -2796,14 +2806,14 @@ public:
 
  [[nodiscard]] const std::string & dbl_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 28 > dbl_pars_str = {
+  static const std::array< std::string , 29 > dbl_pars_str = {
    "dblNZEps" , "dbltStar" , "dblMinNrEvls" , "dblBPar5" , "dblm1" ,
    "dblm2" , "dblm3" , "dblmxIncr" , "dblmnIncr" , "dblmxDecr" ,
    "dblmnDecr" , "dbltMaior" , "dbltMinor" , "dbltInit" , "dbltSPar2" ,
    "dbltSPar3" , "dblLStabM" , "dblLStabDlt" , "dblLStabIncr" ,
    "dblLStabSmall" , "dblCmpAggr" , "dblIncrCost" , "dblIntRad" ,
    "dbltSPar4" , "dbltEmpty" , "dblIntFeasTol" , "dblMPXRefTol" ,
-   "dblMetricWorth" };
+   "dblMetricWorth" , "dblMetricStep" };
 
  if( ( idx >= dblLastParCDAS ) && ( idx < dblLastBndSlvPar ) )
    return( dbl_pars_str[ idx - dblLastParCDAS ] );
@@ -4336,6 +4346,7 @@ public:
  double IntFeasTol;  ///< integrality tolerance [see dblIntFeasTol]
  double MPXRefTol;   ///< lazy reference of the master [see dblMPXRefTol]
  double MetricWorth; ///< worth of an update of the metric [see intMetricUpd]
+ double MetricStep;  ///< step of an update of the metric [see dblMetricStep]
 
  double f_ev_ema = -1;  ///< average seconds of an evaluation of a component
 

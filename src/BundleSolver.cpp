@@ -2337,6 +2337,12 @@ void BundleSolver::set_par( idx_type par , double value )
                    "BundleSolver::set_par: MetricWorth must be >= 1" ) );
    MetricWorth = value;
    break;
+  case( dblMetricStep ):
+   if( ! ( ( value > 0 ) && ( value <= 1 ) ) )
+    throw( std::invalid_argument(
+                "BundleSolver::set_par: MetricStep must be in ( 0 , 1 ]" ) );
+   MetricStep = value;
+   break;
   case( dbltSPar4 ):
    if( value < 0 )
     throw( std::invalid_argument(
@@ -2802,6 +2808,7 @@ double BundleSolver::get_dbl_par( idx_type par ) const
   case( dblIntFeasTol ): return( IntFeasTol );
   case( dblMPXRefTol ):  return( MPXRefTol );
   case( dblMetricWorth ): return( MetricWorth );
+  case( dblMetricStep ): return( MetricStep );
   case( dbltSPar4 ):     return( tSPar4 );
   case( dbltEmpty ):     return( tEmpty );
   default:               return( CDASolver::get_dbl_par( par ) );
@@ -7032,6 +7039,13 @@ void BundleSolver::update_metric( void )
 
  if( spread < std::log( MetricWorth ) )
   return;  // not worth it
+
+ // a fraction MetricStep of the way, on a logarithmic scale
+ if( MetricStep < 1 )
+  for( Index i = 0 ; i < NumVar ; ++i )
+   if( G[ i ] > 0 )
+    nw[ i ] = std::pow( w[ i ] , 1 - MetricStep ) *
+              std::pow( nw[ i ] , MetricStep );
 
  MasterPB->set_metric( nw );
  f_metric = std::move( nw );

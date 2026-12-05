@@ -25,8 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Delta_i the distance of the centre from the starting point, G_i a bound
   on the i-th component of the subgradients read from the bundle and m the
   average of the Delta_j G_j, normalized to the geometric mean of the
-  current weights; the bundle is kept, and an update is done only if some
-  weight changes by at least a factor `dblMetricWorth` (2 by default)
+  current weights; the bundle is kept, an update is done only if some
+  weight changes by at least a factor `dblMetricWorth` (2 by default), and
+  it moves the weights a fraction `dblMetricStep` (0.5 by default) of the
+  way to the candidate on a logarithmic scale, which damps the noise of
+  the estimates
 
 - `metric_test`, which checks the coefficients that the master problem
   writes for the diagonal metric of its stabilizing term [see
