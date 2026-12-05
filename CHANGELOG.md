@@ -9,9 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `set_metric()` of `BundleSolver`, the diagonal metric w of the
+  stabilizing term of its master problem [see
+  `MasterProblemBlock::set_metric()`], i.e., the method in the variables
+  lambda_i / sqrt( w_i ) with the bundle written in the original ones, so
+  that w can change between two calls of compute() with the bundle kept;
+  || z* || of the stopping test and of the heuristics of t, and the norm
+  of the subgradient it is compared with, are in the metric, while the
+  Lipschitz constants of the components stay Euclidean
+
 - `metric_test`, which checks the coefficients that the master problem
   writes for the diagonal metric of its stabilizing term [see
-  `MasterProblemBlock::set_metric()`], in the primal and in the dual form
+  `MasterProblemBlock::set_metric()`], in the primal and in the dual form,
+  and `metric_e2e_test`, which solves the same problem with the metric
+  and with the Euclidean term in the scaled variables, with the primal and
+  the dual master (`BSPar-metric.txt`), and changes the metric between
+  two calls
 
 - `dblMPXRefTol` of `BundleSolver`, the tolerance of the lazy reference of
   the displacement form of the dual master problem [see

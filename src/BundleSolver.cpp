@@ -2392,6 +2392,28 @@ void BundleSolver::set_log( std::ostream * log_stream )
 
 /*--------------------------------------------------------------------------*/
 /*---------------------- METHODS FOR READING RESULTS -----------------------*/
+void BundleSolver::set_metric( std::vector< double > w )
+{
+ for( const auto wi : w )
+  if( ( ! ( wi > 0 ) ) || ( ! std::isfinite( wi ) ) )
+   throw( std::invalid_argument( "BundleSolver::set_metric: the weights "
+                                 "must be positive and finite" ) );
+
+ // the master checks the size and the stabilization; if there is none
+ // yet, it gets the metric when it is built [see InitMPB()]
+ if( MasterPB )
+  MasterPB->set_metric( w );
+ f_metric = std::move( w );
+
+ // the norm of the subgradient that || z* || is compared with is in the
+ // metric too [see compute_NrmZFctr()]
+ if( WZNorm & ~3 )
+  NrmZFctr = INFshift;
+
+ }  // end( BundleSolver::set_metric )
+
+/*--------------------------------------------------------------------------*/
+
 /*--------------------------------------------------------------------------*/
 
 void BundleSolver::get_var_solution( Configuration *solc )
@@ -4381,6 +4403,15 @@ void BundleSolver::FormD_once( void )
     }
    }
 
+  if( ! MasterPB->get_metric().empty() ) {
+   // the norm dual to that of the stabilizing term [see set_metric()],
+   // while NrmD stays Euclidean, as the Lipschitz constants are
+   if( ( WZNorm & 3 ) == 2 )
+    NrmZ = std::sqrt( MasterPB->get_dual_norm_squared() );
+   else
+    NrmZ = ::norm( MasterPB->get_z_vector() , WZNorm & 3 );
+   }
+  else
   if( step_scale > 0.0 && std::isfinite( step_scale ) )
    NrmZ = NrmD / step_scale;
   else {
@@ -7210,7 +7241,16 @@ void BundleSolver::compute_NrmZFctr( void )
    }
   }
 
- NrmZFctr = ::norm( tg , WZNorm & 3 );
+ // in the metric of the stabilizing term, as NrmZ is [see set_metric()]
+ const auto w = get_metric();
+ if( ( ! w.empty() ) && ( ( WZNorm & 3 ) == 2 ) ) {
+  double s = 0;
+  for( Index i = 0 ; i < NumVar ; ++i )
+   s += w[ i ] * tg[ i ] * tg[ i ];
+  NrmZFctr = std::sqrt( s );
+  }
+ else
+  NrmZFctr = ::norm( tg , WZNorm & 3 );
 
  }  // end( compute_NrmZFctr )
 
@@ -7654,6 +7694,11 @@ void BundleSolver::InitMPB( void )
  // when the dual master is built [see intDoEasy]
  MasterPB->use_easy_size_variables( ! ( DoEasy & 8 ) );
  MasterPB->use_easy_mirrors( DoEasy & 16 );
+
+ // the metric goes before configure(), which checks it against the
+ // stabilization [see set_metric()]
+ if( f_metric.size() == NumVar )
+  MasterPB->set_metric( f_metric );
 
  MasterPB->configure( want_primal ,
                       std::max( int( BPar2 ) , max_bsize ) ,
@@ -8709,9 +8754,11 @@ BundleSolver::VarValue BundleSolver::box_lower_bound( void ) const
    scale *= MasterPB->aggregate_mass();
   if( ! ( ( scale > 0 ) && std::isfinite( scale ) ) )
    return( -INFshift );
+  // d* = - t W z* with the metric W [see set_metric()]
+  const auto & w = MasterPB->get_metric();
   s.resize( NumVar );
   for( Index i = 0 ; i < NumVar ; ++i )
-   s[ i ] = d[ i ] / scale;
+   s[ i ] = d[ i ] / ( w.empty() ? scale : scale * w[ i ] );
   }
  if( s.size() != NumVar )
   return( -INFshift );

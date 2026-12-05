@@ -2403,6 +2403,36 @@ public:
  c_Vec_VarValue & get_tentative_point( void ) const { return( Lambda1 ); }
 
 /*--------------------------------------------------------------------------*/
+/*---------------------- METHODS FOR THE METRIC ----------------------------*/
+/*--------------------------------------------------------------------------*/
+ /// set the diagonal metric of the stabilizing term
+ /** Gives the stabilizing term of the master problem the diagonal metric
+  * \p w, i.e., \f$ ( 1 / 2t ) \sum_i d_i^2 / w_i \f$ instead of
+  * \f$ ( 1 / 2t ) \| d \|^2 \f$ [see MasterProblemBlock::set_metric()]:
+  * this is the method in the variables \f$ \lambda_i / \sqrt{ w_i } \f$,
+  * but the bundle is written in the original ones and does not depend on
+  * w, which can therefore change between two calls of compute(), or at a
+  * serious step, with the bundle kept as it is. The norms of the method
+  * follow: \f$ \| z^* \| \f$ of the stopping test and of the heuristics
+  * of t is \f$ ( \sum_i w_i ( z^*_i )^2 )^{1/2} \f$, and so is the norm
+  * of the subgradient it is compared with [see intWZNorm]; the Lipschitz
+  * constants of the components are still those of the Euclidean norm.
+  *
+  * \p w must either be empty, which is the Euclidean term and the default,
+  * or have one entry for each Variable, all positive and finite; only the
+  * proximal stabilization takes a nonempty one [see intMPStbl]. The metric
+  * is kept while the Variable stay the same, a new one having weight 1. */
+
+ void set_metric( std::vector< double > w );
+
+/*--------------------------------------------------------------------------*/
+ /// returns the diagonal metric of the stabilizing term, empty if none
+
+ [[nodiscard]] std::vector< double > get_metric( void ) const {
+  return( MasterPB ? MasterPB->get_metric() : f_metric );
+  }
+
+/*--------------------------------------------------------------------------*/
 /*------------------- METHODS FOR HANDLING THE PARAMETERS ------------------*/
 /*--------------------------------------------------------------------------*/
 /** @name Handling the parameters of the BundleSolver
@@ -4499,6 +4529,9 @@ public:
  DQuadFunction * f_qf = nullptr;  ///< the quadratic 0-th component, if any
  std::vector< double > f_rho0;    ///< its quadratic coefficients
  std::vector< Index > v_qf2global;  ///< where its Variable sit in Lambda
+
+ /// the metric given by set_metric(), for the master yet to be built
+ std::vector< double > f_metric;
 
  bool f_convex;          ///< true if all objectives are convex
 

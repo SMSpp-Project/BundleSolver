@@ -81,6 +81,20 @@ add_executable(metric_test test_metric.cpp)
 target_link_libraries(metric_test PRIVATE SMS++::BundleSolver)
 add_test(NAME metric_test COMMAND metric_test)
 
+# the same problem with the metric and in the scaled variables, by the
+# bundle with its primal and its dual master (BDMinQuadSolver with the
+# metric is in the tester of MasterProblemBlock); the test reads its files
+# from the working directory
+if (TARGET SMS++::MILPSolver)
+    add_executable(metric_e2e_test test_metric_e2e.cpp)
+    target_link_libraries(metric_e2e_test PRIVATE
+                          SMS++::BundleSolver
+                          SMS++::MILPSolver)
+    add_test(NAME metric_e2e_test
+             COMMAND metric_e2e_test BSPar-metric.txt
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+endif ()
+
 # ----- the lazy reference of the master [see dblMPXRefTol] ----------------- #
 # The parameter alone, its default, its name and the values it refuses; the
 # master it gives is checked by the tester of PolyhedralFunction
