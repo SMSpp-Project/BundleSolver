@@ -193,7 +193,7 @@ int BundleSolverML::compute( bool changedvars )
 {
  // the threads of Torch, for the predictions and for the training that
  // follows [see intMaxThread]
- torch::set_num_threads( std::max( 1 , f_max_thread ) );
+ torch::set_num_threads( max_thread( f_max_thread ) );
 
  // a new instance: the recurrent core of the network starts from a null
  // state (nothing happens with a feed-forward network)

@@ -169,7 +169,8 @@ public:
 
  ParallelBundleSolver( void ) : BundleSolver() {
   // ensure all parameters are properly given their default value
-  MaxThread = ThinComputeInterface::get_dflt_int_par( intMaxThread );
+  MaxThreadPar = 1;  // the default of intMaxThread: sequential
+  MaxThread = 0;
   PoolingInt = 1e-4;
   ParFrm = 0;  // completion-order formulation
   }
@@ -192,19 +193,23 @@ public:
   * "listens to" while BundleSolver does not, or calls the BundleSolver
   * version to deal with the rest:
   *
-  * - intMaxThread [0]: maximum number of threads that compute() uses to
-  *                     evaluate the components. The threads are started
-  *   the first time InnerLoop() needs them and live as long as the
-  *   ParallelBundleSolver does, waiting between one evaluation and the next,
-  *   so that no thread is created per evaluation; their number is
-  *   min( intMaxThread , number of hard components );
+  * - intMaxThread [1]: maximum number of threads that compute() uses to
+  *                     evaluate the components, 1 meaning that they are
+  *   evaluated one after the other by the calling thread and 0 one thread
+  *   per core [see ThinComputeInterface::max_thread()]. The threads are
+  *   started the first time InnerLoop() needs them and live as long as the
+  *   ParallelBundleSolver does, waiting between one evaluation and the
+  *   next, so that no thread is created per evaluation; their number is
+  *   that of intMaxThread, at most that of the hard components;
   *
   * - intParFrm [0]: the formulation of the parallel InnerLoop() [see
   *                  intParFrm]. */
 
  void set_par( idx_type par , int value ) override {
-  if( par == intMaxThread )
-   MaxThread = value;
+  if( par == intMaxThread ) {
+   MaxThreadPar = value;
+   MaxThread = value == 1 ? 0 : Index( max_thread( value ) );
+   }
   else
    if( par == intParFrm )
     ParFrm = value;
@@ -270,7 +275,7 @@ public:
  
  int get_int_par( idx_type par ) const override {
   if( par == intMaxThread )
-   return( MaxThread );
+   return( MaxThreadPar );
   if( par == intParFrm )
    return( ParFrm );
   return( BundleSolver::get_int_par( par ) );
@@ -368,7 +373,8 @@ public:
 
  // algorithmic parameters - - - - - - - - - - - - - - - - - - - - - - - - - -
 
- Index MaxThread;    ///< maximum number of different threads (tasks)
+ int MaxThreadPar;   ///< the value of intMaxThread
+ Index MaxThread;    ///< threads (tasks) evaluating at once, 0 = sequential
 
  double PoolingInt;  ///< waiting time between each pooling round
 

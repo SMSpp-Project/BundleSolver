@@ -706,7 +706,7 @@ public:
   * parameters of CDASolver that BundleSolver actually "listens to". Note
   * that intMaxThread is not one of them, the implementation being entirely
   * sequential: setting it has no effect, and reading it back gives the
-  * default, i.e., 0 [see ParallelBundleSolver for the one that listens to
+  * default, i.e., 1 [see ParallelBundleSolver for the one that listens to
   * it]. The parameters are:
   *
   * - intMaxIter [Inf< int >]: maximum iterations for the next call to solve()

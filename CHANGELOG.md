@@ -37,6 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `intMaxThread` of `ParallelBundleSolver` and of `BundleSolverML` follows
+  the convention of `ThinComputeInterface`: 1, the default, evaluates the
+  components one after the other on the calling thread (and gives Torch one
+  thread), k > 1 on k threads, as before, and 0 on one thread per core,
+  where 0 was sequential and 1 one task besides the calling thread
+
 - `ParallelBundleSolver` gives the thread that ends the evaluation of a
   component the next one before gathering the linearizations of the former,
   so that it does not wait for them: with the completion-order formulation
