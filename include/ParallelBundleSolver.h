@@ -3,14 +3,14 @@
 /*--------------------------------------------------------------------------*/
 /** @file
  * Header file for the ParallelBundleSolver class, which extends BundleSolver
- * to implement the computation of the C0Function in parallel, with a simple
+ * to implement the computation of the C05Function in parallel, with a simple
  * master/slave scheme.
  *
  * Apart from that ParallelBundleSolver is completely equivalent to
  * BundleSolver, in particular regarding the class of :Block it can solve.
  * However, having ParallelBundleSolver solve a :Block with a single
- * C0Function hardly makes sense (although it also makes little difference,
- * in that for a single C0Function ParallelBundleSolver behaves exactly as
+ * C05Function hardly makes sense (although it also makes little difference,
+ * in that for a single C05Function ParallelBundleSolver behaves exactly as
  * BundleSolver with an extremely limited overhead).
  *
  * \author Antonio Frangioni \n
@@ -59,14 +59,14 @@ namespace SMSpp_di_unipi_it
 /*--------------------------------------------------------------------------*/
 /// a BundleSolver where multiple C05Function computations are parallelized
 /** The ParallelBundleSolver class extends BundleSolver to implement the
- * computation of the C0Function in parallel, with a basic master/slave
+ * computation of the C05Function in parallel, with a basic master/slave
  * scheme.
  *
  * Apart from that ParallelBundleSolver is completely equivalent to
  * BundleSolver, in particular regarding the class of :Block it can solve.
  * However, having ParallelBundleSolver solve a :Block with a single
- * C0Function hardly makes sense (although it also makes little difference,
- * in that for a single C0Function ParallelBundleSolver behaves exactly as
+ * C05Function hardly makes sense (although it also makes little difference,
+ * in that for a single C05Function ParallelBundleSolver behaves exactly as
  * BundleSolver with an extremely limited overhead). */
 
 class ParallelBundleSolver : public BundleSolver {
