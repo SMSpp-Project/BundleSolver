@@ -46,6 +46,8 @@
 
 #include "FRealObjective.h"
 
+#include "LinearFunction.h"
+
 #include "PolyhedralFunction.h"
 
 #include "BundleSolver.h"
@@ -118,6 +120,22 @@ static void make_instance( Index n , Index m , unsigned seed )
  }
 
 /*--------------------------------------------------------------------------*/
+/// the Objective of the root, of minimum and with no linear part, so that
+/// get_var_value() of the Solver is the value of f at the solution
+
+static void set_root_objective( AbstractBlock * root ,
+                                std::vector< ColVariable > & x )
+{
+ LinearFunction::v_coeff_pair pairs( x.size() );
+ for( Index i = 0 ; i < x.size() ; ++i )
+  pairs[ i ] = std::make_pair( & x[ i ] , 0.0 );
+ auto obj0 = new FRealObjective( root ,
+                                 new LinearFunction( std::move( pairs ) ) );
+ obj0->set_sense( Objective::eMin , eNoMod );
+ root->set_objective( obj0 , eNoMod );
+ }
+
+/*--------------------------------------------------------------------------*/
 /// solves the problem with each Solver of @p bsc_fn: with the metric w on
 /// f if @p metric, with the Euclidean term on g( y ) = f( S y ) otherwise;
 /// returns the values, and the iterations in @p iters
@@ -132,6 +150,7 @@ static std::vector< double > solve( Index n , bool metric ,
  for( auto & xi : *x )
   xi.is_unitary( false , eNoMod );
  root->add_static_variable( *x , "x" );
+ set_root_objective( root , *x );
 
  // the rows times S on g, as they are on f
  MultiVector As( A );
@@ -192,6 +211,7 @@ static std::vector< double > solve_change( Index n , const char * bsc_fn )
  for( auto & xi : *x )
   xi.is_unitary( false , eNoMod );
  root->add_static_variable( *x , "x" );
+ set_root_objective( root , *x );
 
  auto sub = new AbstractBlock( root );
  PolyhedralFunction::VarVector vars( n );
