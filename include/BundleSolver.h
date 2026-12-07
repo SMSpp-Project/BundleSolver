@@ -1330,10 +1330,8 @@ public:
   *   each weight stays within a factor \f$ 10^3 \f$ of the geometric mean
   *   of the current ones and changes by at most a factor \f$ 10^2 \f$ at
   *   an update, so that the first updates, made when the bundle has seen
-  *   few subgradients, cannot make the master ill-conditioned. The
-  *   stopping test on dbltStar keeps the Euclidean norm of z*, since t*
-  *   is a scale of the original variables. Only the proximal
-  *   stabilization has it. */
+  *   few subgradients, cannot make the master ill-conditioned. Only the
+  *   proximal stabilization has it. */
 
  void set_par( idx_type par , int value ) override;
 
@@ -2478,12 +2476,10 @@ public:
   * but the bundle is written in the original ones and does not depend on
   * w, which can therefore change between two calls of compute(), or at a
   * serious step, with the bundle kept as it is. The norms of the method
-  * follow: \f$ \| z^* \| \f$ of the test on dblNZEps and of the
-  * heuristics of t is \f$ ( \sum_i w_i ( z^*_i )^2 )^{1/2} \f$, and so
-  * is the norm of the subgradient it is compared with [see intWZNorm];
-  * the test on dbltStar keeps \f$ ( t^* / 2 ) \| z^* \|_2^2 \f$, t*
-  * being a scale of the original variables, and the Lipschitz constants
-  * of the components are still those of the Euclidean norm.
+  * follow: \f$ \| z^* \| \f$ of the stopping test and of the heuristics
+  * of t is \f$ ( \sum_i w_i ( z^*_i )^2 )^{1/2} \f$, and so is the norm
+  * of the subgradient it is compared with [see intWZNorm]; the Lipschitz
+  * constants of the components are still those of the Euclidean norm.
   *
   * \p w must either be empty, which is the Euclidean term and the default,
   * or have one entry for each Variable, all positive and finite; only the
