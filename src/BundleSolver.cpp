@@ -34,6 +34,7 @@
 
 #include "PolyhedralFunctionBlock.h"
 
+#include <algorithm>
 #include <iomanip>
 #include <unordered_set>
 
@@ -194,6 +195,14 @@ static constexpr double Nearly2 = 1.02;
 // Absolute tolerance for the nonnegative level-row multiplier. Its scale
 // is fixed by the unit model coefficient in the doubly stabilized master.
 static constexpr double kLevelMultiplierTol = 1e-8;
+
+// the diagonal metric updated at the serious steps [see intMetricUpd]: a
+// G_i below kMetricGTol times the largest one counts as 0, and a weight
+// stays within kMetricRange of the geometric mean of the current ones and
+// changes by at most kMetricMaxChg at an update
+static constexpr double kMetricGTol = 1e-9;
+static constexpr double kMetricRange = 1e3;
+static constexpr double kMetricMaxChg = 1e2;
 
 static constexpr char LogBnd = 16;        // log Bundle changes
 static constexpr char LogVar = 32;        // log variables changes
@@ -6999,6 +7008,14 @@ void BundleSolver::update_metric( void )
    G[ i ] += std::abs( cf[ i ].second );
   }
 
+ // a G_i below kMetricGTol times the largest one is numerical noise of a
+ // component that the bundle has not seen yet: its weight is kept
+ const double Gmax = G.empty() ? 0 :
+                     *std::max_element( G.begin() , G.end() );
+ for( auto & Gi : G )
+  if( Gi <= kMetricGTol * Gmax )
+   Gi = 0;
+
  // the distance of the centre from the starting point, and the average
  // m of Delta_i G_i over the coordinates with G_i > 0
  std::vector< double > D( NumVar );
@@ -7033,7 +7050,15 @@ void BundleSolver::update_metric( void )
  double spread = 0;
  for( Index i = 0 ; i < NumVar ; ++i )
   if( G[ i ] > 0 ) {
-   nw[ i ] *= nrm;
+   // within a factor kMetricRange of the geometric mean of the current
+   // weights, and at most a factor kMetricMaxChg away from the current one
+   const double lgm = lgo / nG;
+   nw[ i ] = std::clamp( std::log( nw[ i ] * nrm ) ,
+                         lgm - std::log( kMetricRange ) ,
+                         lgm + std::log( kMetricRange ) );
+   nw[ i ] = std::exp( std::clamp( nw[ i ] ,
+                                   std::log( w[ i ] / kMetricMaxChg ) ,
+                                   std::log( w[ i ] * kMetricMaxChg ) ) );
    spread = std::max( spread , std::abs( std::log( nw[ i ] / w[ i ] ) ) );
    }
 

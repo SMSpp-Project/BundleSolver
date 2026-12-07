@@ -29,7 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   weight changes by at least a factor `dblMetricWorth` (2 by default), and
   it moves the weights a fraction `dblMetricStep` (0.5 by default) of the
   way to the candidate on a logarithmic scale, which damps the noise of
-  the estimates
+  the estimates; a G_i below 1e-9 times the largest one counts as 0, and
+  each weight stays within a factor 1e3 of the geometric mean of the
+  current ones and changes by at most a factor 1e2 at an update, so that
+  the first updates cannot make the master ill-conditioned
 
 - `metric_test`, which checks the coefficients that the master problem
   writes for the diagonal metric of its stabilizing term [see
