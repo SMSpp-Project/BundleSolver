@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the dual master (`BSPar-metric.txt`), and changes the metric between
   two calls
 
+- `test/osbdo/makefile`, which builds the four OSBDO testers
+  `osbdo_{mcf,sc,ics,fl}_test`
+
 - `dblMPXRefTol` of `BundleSolver`, the tolerance of the lazy reference of
   the displacement form of the dual master problem [see
   `MasterProblemBlock::set_xref_tol()`], which the environment variable
@@ -66,6 +69,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `partial_dual_test` checks it next to the positional format
 
 ### Changed
+
+- the master problems of the tests are given to the barrier after
+  `intIPMFallback` 100000 simplex iterations, with `BarConvTol` 1e-12: on
+  large data the simplex of the QP may otherwise stall for millions of
+  iterations that the barrier does in a few dozen, and only that tight a
+  gap gives multipliers that the stopping test accepts
+
+- `intMaxThread` of `ParallelBundleSolver` and of `BundleSolverML` follows
+  the convention of `ThinComputeInterface`: 1, the default, evaluates the
+  components one after the other on the calling thread (and gives Torch one
+  thread), k > 1 on k threads, as before, and 0 on one thread per core,
+  where 0 was sequential and 1 one task besides the calling thread
 
 - `ParallelBundleSolver` gives the thread that ends the evaluation of a
   component the next one before gathering the linearizations of the former,

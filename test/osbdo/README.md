@@ -84,6 +84,9 @@ relative to `max( 1 , | ref | )`.
   of its master problem), `LPPar_inner.txt` (the subproblems) and `LPPar.txt`
   (the reference LP or QP).
 
+The `makefile` builds the four testers, including the `BundleSolver` module
+and its dependencies, `MILPSolver` and the core SMS++ library.
+
 The comparison with OSBDO on the larger instances of the paper, which runs
 OSBDO itself and measures both methods, is not part of these tests, which
 only check `BundleSolver` on the small instances.

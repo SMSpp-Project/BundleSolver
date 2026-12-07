@@ -713,7 +713,7 @@ public:
   * parameters of CDASolver that BundleSolver actually "listens to". Note
   * that intMaxThread is not one of them, the implementation being entirely
   * sequential: setting it has no effect, and reading it back gives the
-  * default, i.e., 0 [see ParallelBundleSolver for the one that listens to
+  * default, i.e., 1 [see ParallelBundleSolver for the one that listens to
   * it]. The parameters are:
   *
   * - intMaxIter [Inf< int >]: maximum iterations for the next call to solve()
@@ -1210,7 +1210,15 @@ public:
   *   and rescues the instances whose rows differ by orders of magnitude,
   *   e.g., those written with a sentinel instead of a bound.
   *
-  * - intMaxLevelNR [5]: TBD (max steps of NR for level method allowed)
+  * - intMaxLevelNR [5]: maximum number of consecutive level noise
+  *                     reductions under the pure level stabilization. A
+  *   Null Step after which the Master Problem is unchanged (no new
+  *   linearization has changed it) and the level-row multiplier is at most
+  *   1 is a level noise reduction: Delta is multiplied by dblLStabIncr
+  *   instead of being shortened, and the level L = Fi( Lambda ) - Delta is
+  *   set again. The count is reset by a Serious Step or by a change of the
+  *   Master Problem; when it reaches intMaxLevelNR the solver stops with
+  *   kLowPrecision.
   *
   * - intCmpAggrSeed [42]: the seed of the random generator that assigns the
   *                       components to the aggregated ones the master
@@ -1659,6 +1667,13 @@ public:
   *   numerical tolerance). If either test fails, no NS relaxation is made.
   *   Pure-level mode keeps the counter gate alone. Empty-level recovery
   *   is independent of these gates.
+  *
+  *   With integer Variable the level is instead
+  *
+  *        L = Fi( Lambda ) - max( eps , m_l * ( Fi( Lambda ) - LB ) ) ,
+  *
+  *   i.e., the expected decrease is m_l times the gap rather than
+  *   (1 - m_l) times it [see integer_level_direction()].
   *
   *   Under a Serious Step, if LB is reliable and the usual consecutive-SS gate
   *   controlled by intMnSSC allows a significant update, Delta is capped at

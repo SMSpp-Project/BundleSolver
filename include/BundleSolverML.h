@@ -456,9 +456,10 @@ class BundleSolverML : public BundleSolver
   *
   * Unlike BundleSolver, BundleSolverML also listens to intMaxThread of
   * ThinComputeInterface: at the beginning of each compute() the number of
-  * threads Torch uses for its operations is set to max( 1 , intMaxThread )
-  * [see torch::set_num_threads()], hence to one with the default 0, i.e.,
-  * "only the thread calling compute()". With more than one the order of the
+  * threads Torch uses for its operations is set to that of intMaxThread
+  * [see torch::set_num_threads() and ThinComputeInterface::max_thread()],
+  * hence to one with the default 1, i.e., "only the thread calling
+  * compute()", and to one per core with 0. With more than one the order of the
   * floating-point sums of the network, and hence the t it predicts and the
   * whole trajectory, may change from a run to the next. Note that the
   * setting is global to the process, and hence holds for every other user
@@ -855,7 +856,7 @@ class BundleSolverML : public BundleSolver
  int f_ML_iter_first = 0;        ///< value of intMLIterFirst [0]
  int f_ML_iter_last = INT_MAX;   ///< value of intMLIterLast [INT_MAX]
  int f_ML_window = INT_MAX;      ///< value of intMLWindow [INT_MAX]
- int f_max_thread = 0;           ///< value of intMaxThread [0]
+ int f_max_thread = 1;           ///< value of intMaxThread [1]
  int f_ML_model = 0;             ///< value of intMLModel [0]
  int f_ML_hidden = 16;           ///< value of intMLHidden [16]
  int f_ML_loss = 0;              ///< value of intMLLoss [0]

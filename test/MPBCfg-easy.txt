@@ -27,21 +27,28 @@ ComputeConfig # exact type of the ComputeConfig object
 
 1  # f_diff == 1 ==> all non-provided parameters are not changed
 
-5  # number of integer parameters
+6  # number of integer parameters
 
 # now all the integer parameters
 intLogVerb      0     # log verbosity of the MILPSolver
 intRelaxIntVars 1     # the continuous relaxation is solved
 intMaxThread    1     # single-threaded for reproducibility
+# After intIPMFallback simplex iterations the barrier solves the master
+# instead: with large data the simplex of a QP may stall for millions of
+# iterations that the barrier does in a few dozen, and only with BarConvTol
+# well below its default 1e-8 are its multipliers precise enough for the
+# stopping test of the method.
+intIPMFallback  100000
 Method          1     # dual simplex
 NumericFocus    1     # the least care of the unit commitment masters
 
-3  # number of double parameters
+4  # number of double parameters
 
 # now all the double parameters
 dblRelAcc       1e-8  # relative accuracy required to solution
 FeasibilityTol  1e-8  # how much a row of the master may be violated
 OptimalityTol   1e-9  # how much a reduced cost of the master may be off
+BarConvTol      1e-12 # [see intIPMFallback]
 
 0  # number of string parameters
 
