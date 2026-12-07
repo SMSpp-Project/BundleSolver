@@ -37,6 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- the master problems of the tests are given to the barrier after
+  `intIPMFallback` 100000 simplex iterations, with `BarConvTol` 1e-12: on
+  large data the simplex of the QP may otherwise stall for millions of
+  iterations that the barrier does in a few dozen, and only that tight a
+  gap gives multipliers that the stopping test accepts
+
 - `intMaxThread` of `ParallelBundleSolver` and of `BundleSolverML` follows
   the convention of `ThinComputeInterface`: 1, the default, evaluates the
   components one after the other on the calling thread (and gives Torch one
