@@ -35,6 +35,7 @@
 #include "PolyhedralFunctionBlock.h"
 
 #include <algorithm>
+#include <fstream>
 #include <iomanip>
 #include <unordered_set>
 
@@ -2380,6 +2381,9 @@ void BundleSolver::set_par( idx_type par , std::string && value )
   case( strMPBSolverCfg ):
    MPBSolverCfg = std::move( value );
    break;
+  case( strMetricFile ):
+   MetricFile = std::move( value );
+   break;
   default:
    CDASolver::set_par( par , std::move( value ) );
   }
@@ -2832,6 +2836,7 @@ const std::string & BundleSolver::get_str_par( idx_type par ) const
   case( strEasyCfg ):       return( EasyCfg );
   case( strHardCfg ):       return( HardCfg );
   case( strMPBSolverCfg ):  return( MPBSolverCfg );
+  case( strMetricFile ):    return( MetricFile );
   default:                  return( CDASolver::get_str_par( par ) );
   }
  }  // end( BundleSolver::get_str_par )
@@ -7868,6 +7873,25 @@ void BundleSolver::InitMPB( void )
  // translated/displacement form, 1 the raw/iterate form, and the former may
  // have its reference lag behind the centre [see dblMPXRefTol]
  MasterPB->set_xref_tol( MPXRefTol );
+
+ // the metric of strMetricFile, unless set_metric() has given one
+ if( f_metric.empty() && ( ! MetricFile.empty() ) ) {
+  std::ifstream in( MetricFile );
+  Index n = 0;
+  if( ! ( in >> n ) )
+   throw( std::invalid_argument( "BundleSolver::InitMPB: cannot read "
+                                 "strMetricFile " + MetricFile ) );
+  if( n != NumVar )
+   throw( std::invalid_argument( "BundleSolver::InitMPB: strMetricFile "
+                                 + MetricFile + " has " + std::to_string( n )
+                                 + " weights, not " +
+                                 std::to_string( NumVar ) ) );
+  f_metric.resize( n );
+  for( auto & wi : f_metric )
+   if( ! ( in >> wi ) )
+    throw( std::invalid_argument( "BundleSolver::InitMPB: strMetricFile "
+                                  + MetricFile + " is truncated" ) );
+  }
 
  // the metric goes after configure(), which forgets it, and before the MP
  // is created, which checks it against the stabilization [see set_metric()]

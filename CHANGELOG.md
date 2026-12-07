@@ -34,6 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   current ones and changes by at most a factor 1e2 at an update, so that
   the first updates cannot make the master ill-conditioned
 
+- `strMetricFile` of `BundleSolver`, a text file with the number of
+  Variable and a weight for each, given as the diagonal metric of the
+  stabilizing term when the master problem is formed, i.e., the scaling
+  lambda_i = S_i y_i of the Variable with w_i = S_i^2 done without changing
+  the problem
+
 - `metric_test`, which checks the coefficients that the master problem
   writes for the diagonal metric of its stabilizing term [see
   `MasterProblemBlock::set_metric()`], in the primal and in the dual form,

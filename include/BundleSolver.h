@@ -504,6 +504,8 @@ public:
   strMPBSolverCfg ,              ///< string name for Configuration of the
                                  ///  solver associated with the MPBlock
 
+  strMetricFile ,                ///< file of the initial diagonal metric
+
   strLastBndSlvPar ///< first allowed new string parameter for derived classes
                    /**< Convenience value for easily allow derived classes
                     * to extend the set of string algorithmic parameters. */
@@ -1870,7 +1872,17 @@ public:
   *   the BundleSolver is registered to the Block. If
   *   strMPBSolverCfg is empty or deserialize() returns nullptr, the
   *   caller is required to attach a suitable Solver to the
-  *   MasterProblemBlock by other means before compute() is invoked. */
+  *   MasterProblemBlock by other means before compute() is invoked.
+  *
+  * - strMetricFile [empty]: if not empty, the name of a text file holding
+  *   the number of Variable and then a weight for each of them, in their
+  *   order, which is given as the diagonal metric of the stabilizing term
+  *   when the Master Problem is formed, unless set_metric() has already
+  *   given one [see set_metric()]; e.g., w_i = S_i^2 is the scaling
+  *   \f$ \lambda_i = S_i y_i \f$ of the Variable, done without changing
+  *   the problem. The file is read when the Master Problem is formed, and
+  *   a file that cannot be read, or whose number of weights is not that of
+  *   the Variable, is an error. */
 
  void set_par( idx_type par , std::string && value ) override;
 
@@ -2618,7 +2630,7 @@ public:
  const std::string & get_dflt_str_par( idx_type par ) const override {
   static std::string __empty;
   if( ( par == strEasyCfg ) || ( par == strHardCfg ) ||
-      ( par == strMPBSolverCfg ) )
+      ( par == strMPBSolverCfg ) || ( par == strMetricFile ) )
    return( __empty );
 
   return( CDASolver::get_dflt_str_par( par ) );
@@ -2769,6 +2781,8 @@ public:
    return( strHardCfg );
   if( name == "strMPBSolverCfg" )
    return( strMPBSolverCfg );
+  if( name == "strMetricFile" )
+   return( strMetricFile );
 
   return( CDASolver::str_par_str2idx( name ) );
   }
@@ -2846,8 +2860,8 @@ public:
 
  [[nodiscard]] const std::string & str_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 3 > str_pars_str = {
-   "strEasyCfg" , "strHardCfg" , "strMPBSolverCfg" };
+  static const std::array< std::string , 4 > str_pars_str = {
+   "strEasyCfg" , "strHardCfg" , "strMPBSolverCfg" , "strMetricFile" };
 
   if( ( idx >= strLastParCDAS ) && ( idx < strLastBndSlvPar ) )
    return( str_pars_str[ idx - strLastParCDAS ] );
@@ -4154,6 +4168,8 @@ public:
  ///< filename for the Block[Solver]Config of non-easy components
 
  std::string MPBSolverCfg;
+
+ std::string MetricFile;  ///< file of the initial metric [see strMetricFile]
  ///< filename for the SolverConfig of the Solver to be used in the MPBlock
 
  std::vector< int > NoEasy;  ///< which components never treat as "easy"
