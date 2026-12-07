@@ -5,6 +5,7 @@
 # --- Project-specific ---------------------------------------
 Main/test
 test/BundleSolverML_test
+test/osbdo/osbdo_*_test
 
 # --- C/C++ build artifacts ----------------------------------
 *.o

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `test/osbdo/makefile`, which builds the four OSBDO testers
+  `osbdo_{mcf,sc,ics,fl}_test`
+
 - `dblMPXRefTol` of `BundleSolver`, the tolerance of the lazy reference of
   the displacement form of the dual master problem [see
   `MasterProblemBlock::set_xref_tol()`], which the environment variable
