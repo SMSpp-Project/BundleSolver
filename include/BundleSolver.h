@@ -1318,7 +1318,9 @@ public:
   *   component of the subgradients. At a serious step the distance is
   *   estimated by that of the stability centre, \f$ \Delta_i = |
   *   \bar{\lambda}_i - \lambda^0_i | \f$, and \f$ G_i \f$ by the sum
-  *   over the components of the largest \f$ | g_i | \f$ of their
+  *   over the non-easy components of the bounds that their Function gives
+  *   [see Function::get_Lipschitz_constants()] if all of them give finite
+  *   ones, otherwise of the largest \f$ | g_i | \f$ of their
   *   linearizations in the bundle, plus that of the linear 0-th component;
   *   a coordinate that has not moved takes the distance that gives it the
   *   average of \f$ \Delta_j G_j \f$, i.e., the candidate metric is

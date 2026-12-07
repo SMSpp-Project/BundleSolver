@@ -23,9 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stabilizing term by itself at up to k serious steps, with the weights
   w_i = ( Delta_i + m / G_i ) / G_i that minimize the complexity bound,
   Delta_i the distance of the centre from the starting point, G_i a bound
-  on the i-th component of the subgradients read from the bundle and m the
-  average of the Delta_j G_j, normalized to the geometric mean of the
-  current weights; the bundle is kept, an update is done only if some
+  on the i-th component of the subgradients, given by the Functions of the
+  components when all of them give a finite one [see
+  `Function::get_Lipschitz_constants()`] and read from the bundle
+  otherwise, and m the average of the Delta_j G_j, normalized to the
+  geometric mean of the current weights; the bundle is kept, an update is
+  done only if some
   weight changes by at least a factor `dblMetricWorth` (2 by default), and
   it moves the weights a fraction `dblMetricStep` (0.5 by default) of the
   way to the candidate on a logarithmic scale, which damps the noise of

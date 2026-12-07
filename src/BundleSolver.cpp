@@ -6988,10 +6988,29 @@ void BundleSolver::update_metric( void )
   return;
   }
 
- // G_i: the sum over the components of the largest | g_i | of the
+ // G_i: the sum over the non-easy components of the bound on | g_i | that
+ // their Function gives [see Function::get_Lipschitz_constants()], if all
+ // of them give a finite one, otherwise of the largest | g_i | of their
  // linearizations in the bundle, plus | b_i | of the linear 0-th component
  std::vector< double > G( NumVar , 0 );
- for( int k = 0 ; auto hc = MasterPB->get_hard_component( k ) ; ++k ) {
+ bool fG = ! v_c05f.empty();
+ for( Index k = 0 ; fG && ( k < v_c05f.size() ) ; ++k ) {
+  if( NrEasy && IsEasy[ k ] )
+   continue;
+  const Index n = v_c05f[ k ]->get_num_active_var();
+  std::vector< double > Lk( n );
+  v_c05f[ k ]->get_Lipschitz_constants( Lk.data() );
+  scale_coeffs( k , Lk.data() , n , 0 );
+  for( Index i = 0 ; fG && ( i < n ) ; ++i )
+   if( std::abs( Lk[ i ] ) < Inf< double >() )
+    G[ f_sparse_lambda ? v_local2global[ k ][ i ] : i ] += std::abs( Lk[ i ] );
+   else
+    fG = false;
+  }
+ if( ! fG )
+  std::fill( G.begin() , G.end() , 0 );
+ for( int k = 0 ; ( ! fG ) && MasterPB->get_hard_component( k ) ; ++k ) {
+  auto hc = MasterPB->get_hard_component( k );
   auto pfb = dynamic_cast< PolyhedralFunctionBlock * >( hc );
   if( ! pfb )
    continue;
