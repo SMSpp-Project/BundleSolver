@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- bit 5 (+32) of `intDoEasy`: the easy components are evaluated as the hard
+  ones, their value in the Master Problem being a lower estimate, and after
+  each evaluation the solution is written in the inner Block, which adds to
+  its formulation what it lacks to describe it, as in the stabilized
+  structured Dantzig-Wolfe decomposition; bit 6 (+64): a component whose
+  inner Block has integer Variable can be easy, the Master Problem relaxing
+  their integrality
+
+- an easy component whose coupling row changes all its entries has its
+  terms written again in the Master Problem, and not only its constants
+
 - `test/osbdo/makefile`, which builds the four OSBDO testers
   `osbdo_{mcf,sc,ics,fl}_test`
 

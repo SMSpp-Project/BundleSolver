@@ -970,7 +970,8 @@ public:
   * - intDoEasy [1]: bit-wise encoding of whether BundleSolver uses the
   *                  "easy components" approach on the components that
   *   allow it (LagBFunction with linear constraints, objective and
-  *   continuous variables only), and of which of their dual values it keeps:
+  *   continuous variables only, but see bit 6), and of which of their dual
+  *   values it keeps:
   *
   *   - with 0 all components are treated as "hard" even if they could be
   *     treated as "easy", and with any nonzero value all the "easy"
@@ -1006,6 +1007,27 @@ public:
   *     lambda fixed to 1 [see MasterProblemBlock::use_easy_mirrors()].
   *     Without it such a component is not scaled. It has no effect with
   *     bit 3, and it is read when the Block is set.
+  *
+  *   - bit 5 (+32): the easy components are evaluated as the hard ones,
+  *     their value in the Master Problem being a lower estimate of theirs
+  *     rather than their value, and after each evaluation the solution is
+  *     written in the inner Block, which is asked to add to its
+  *     formulation what it lacks to describe it [see
+  *     Block::generate_dynamic_variables() and
+  *     Block::generate_dynamic_constraints()]. This is for an inner Block
+  *     whose formulation is a restriction of its problem, grown along the
+  *     way, which makes the Master Problem the one of the stabilized
+  *     structured Dantzig-Wolfe decomposition (cf. A. Frangioni, B. Gendron
+  *     "A Stabilized Structured Dantzig-Wolfe Decomposition Method"
+  *     Mathematical Programming 140(1), 45-76, 2013).
+  *
+  *   - bit 6 (+64): a component whose inner Block has integer variables can
+  *     be easy too, the Master Problem relaxing their integrality, which is
+  *     exact when the formulation of the inner Block describes the convex
+  *     hull of its solutions, as an arc-flow one does; the integrality then
+  *     stays in the inner Block for whoever solves it as it is (e.g., the
+  *     restricted formulation of bit 5 solved as an integer program). It is
+  *     read when the Block is set.
   *
   *   Hence 1 treats the easy components as such without keeping any of
   *   their dual values, and 7 also keeps all of them, as needed by whoever
@@ -3635,6 +3657,34 @@ public:
 
  bool update_Fi_estimates( Index wFi , bool getgi , c_VarValue ue ,
 			   c_VarValue le );
+
+/*--------------------------------------------------------------------------*/
+ /* Gives the inner Block of the easy component wFi, just evaluated, the
+  * solution of its inner Solver, for it to add to its formulation what it
+  * lacks to describe it [see intDoEasy], and cleans up its Objective. */
+
+ void grow_easy( Index wFi );
+
+/*--------------------------------------------------------------------------*/
+ /* Writes again the terms of the easy component h in the coupling row of
+  * its Variable p, whose Lagrangian term has changed: those it has are
+  * given a 0 coefficient, then the current ones. */
+
+ void refresh_easy_coupling( Index h , ColVariable * p );
+
+/*--------------------------------------------------------------------------*/
+ /* The number of the easy components whose value in the Master Problem is
+  * their value, which need not be evaluated: all of them, unless bit 5 of
+  * intDoEasy is set, and then none. */
+
+ Index NrExact( void ) const { return( ( DoEasy & 32 ) ? 0 : NrEasy ); }
+
+/*--------------------------------------------------------------------------*/
+ /* True if k is an easy component that need not be evaluated. */
+
+ bool exact_easy( Index k ) const {
+  return( NrEasy && IsEasy[ k ] && ( ! ( DoEasy & 32 ) ) );
+  }
 
 /*--------------------------------------------------------------------------*/
  // Set the component-specific string parameters, if any

@@ -1117,7 +1117,7 @@ int BundleSolver::compute( bool changedvars )
 
   tot_time += elapsed.count();
 
-  CmptdinL = ( cnt == NrFi - NrEasy );
+  CmptdinL = ( cnt == NrFi - NrExact() );
 
   // not being able to compute all non-easy components is an error
   if( ( ! CmptdinL ) && ( Result != kStopTime ) )
@@ -1629,7 +1629,10 @@ void BundleSolver::set_Block( Block * block )
      // the master would have to multiply by it both the Objective of the
      // inner Block and its coupling with the multipliers, while as a hard
      // component it has it in its linearizations
-     if( ( ! MILPs->get_num_integer_vars() ) &&
+     // integer variables are allowed with bit 6, whose user says that the
+     // formulation of the inner Block describes the convex hull, so that
+     // the master relaxing their integrality loses nothing
+     if( ( ( DoEasy & 64 ) || ( ! MILPs->get_num_integer_vars() ) ) &&
 	 ( ! MILPs->get_numquadrows() ) && ( cw( k ) == 1 ) ) {
       // the master registers the inner Block of the easy component as a
       // sub-Block and reads its Objective whole, constant term included,
@@ -1650,7 +1653,7 @@ void BundleSolver::set_Block( Block * block )
   // with every component easy the master problem is the problem itself:
   // there is no bundle to build and no stopping test to pass, so the master
   // is solved once and its solution is the answer
-  if( NrEasy == NrFi )
+  if( NrExact() == NrFi )
    BLOG( 1 , "all the components are easy: the master problem is the problem"
              << std::endl );
 
@@ -3682,7 +3685,7 @@ void BundleSolver::FormD_once( void )
  // the exact model of each of them. It is the problem itself only without the
  // proximal term, so t is taken to its maximum rather than to its minimum,
  // and one solve of the master gives the answer
- if( ( NrEasy == NrFi ) && ( t != tMaior ) ) {
+ if( ( NrExact() == NrFi ) && ( t != tMaior ) ) {
   t = tMaior;
   tHasChgd = true;
   }
@@ -3938,7 +3941,7 @@ void BundleSolver::FormD_once( void )
    // optimum, and hence it is dropped (and back as soon as a component is
    // not easy, unless the master is being solved without it on purpose)
    if( MPStbl == MasterProblemBlock::kTrustRegion ) {
-    if( NrEasy == NrFi ) {
+    if( NrExact() == NrFi ) {
      if( MasterPB->get_t() < Inf< double >() )
       MasterPB->set_t( Inf< double >() );
      }
@@ -4395,7 +4398,7 @@ void BundleSolver::FormD_once( void )
  // the mass the rows of a component share, which the norm is divided by, is
  // zero: the master problem is the problem, and the essential subgradient at
  // its optimum is zero
- if( NrEasy == NrFi )
+ if( NrExact() == NrFi )
   NrmZ = NrmD = NrmDInf = 0;
 
  // if still needed, compute the scaling factor for z*
@@ -4788,7 +4791,7 @@ int BundleSolver::continuous_step( Index cnt , bool doubly_stabilized ,
   update_level_after_step( true , gated_level_update , old_ref );
   CNSCntr = 0;
   LastNS = false;
-  CmptdinL = ( cnt == NrFi - NrEasy );
+  CmptdinL = ( cnt == NrFi - NrExact() );
   }
  else {        // NS - - - - - - - - - - - - - - - - - - - - - - - - - - - -
   LastNS = true;
@@ -5546,11 +5549,22 @@ void BundleSolver::PrepareLambda1( bool from_master )
 
  UpFiLmb1def = LwFiLmb1def = 0;
  for( Index k = 0 ; k < NrFi ; ++k )
-  if( NrEasy && IsEasy[ k ] ) {  // k is an easy component
+  if( exact_easy( k ) ) {  // k is an easy component
    UpFiLmb1[ k ] = LwFiLmb1[ k ] = vStar[ k ];  // we know the exact value
    ++UpFiLmb1def;                               // thus both UpFi1 and LwFi1
    ++LwFiLmb1def;                               // are known (and equal)
    }
+  else
+   if( NrEasy && IsEasy[ k ] ) {  // an easy component to be evaluated
+    // the value of its restriction in the master is a lower estimate
+    UpFiLmb1[ k ] = INFshift;
+    if( vStar[ k ] < INFshift ) {
+     LwFiLmb1[ k ] = vStar[ k ];
+     ++LwFiLmb1def;
+     }
+    else
+     LwFiLmb1[ k ] = -INFshift;
+    }
   else {                         // k is a hard component
    // compute upper and lower bound for k (possibly +/- INF)
 
@@ -5877,7 +5891,7 @@ BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
 
  // compute the minimum number of components to evaluate
  Index minceval = ( MinNrEvls >= 0 ? Index( MinNrEvls )
-                                   : ( NrFi - NrEasy ) * ( - MinNrEvls ) );
+                                   : ( NrFi - NrExact() ) * ( - MinNrEvls ) );
  Index ceval = 0;  // how many components have been evaluated so far
 
  for( bool insrtd = false ; ; ) {
@@ -5886,7 +5900,7 @@ BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
    // finding none is an error only if there was something to find: when
    // every component is easy the master problem has already produced the
    // exact value of each of them, and there is nothing to evaluate
-   if( ( ! ceval ) && ( NrEasy < NrFi ) )
+   if( ( ! ceval ) && ( NrExact() < NrFi ) )
     Result = kError;
    break;               // anyway, nothing else to do but stop
    }
@@ -5941,7 +5955,7 @@ BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
    // the whole evaluation might make it a serious step [see dblIncrCost]
    if( ( IncrCost > 0 ) && ( UpFiLmb1.back() >= UpTrgt ) &&
        ( f_ev_ema >= 0 ) && ( f_mp_ema >= 0 ) ) {
-    const Index left = ( NrFi - NrEasy ) - ceval;
+    const Index left = ( NrFi - NrExact() ) - ceval;
     if( ( left > 0 ) && ( left * f_ev_ema <= IncrCost * f_mp_ema ) )
      continue;
     }
@@ -6049,6 +6063,56 @@ bool BundleSolver::FiAndGi( Index wFi , bool getgi )
  return( GetGi( wFi ) );
 
  }  // end( BundleSolver::FiAndGi )
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::refresh_easy_coupling( Index h , ColVariable * p )
+{
+ const auto li = v_c05f[ h ]->is_active( p );
+ if( ( ! MasterPB ) || ( li >= v_c05f[ h ]->get_num_active_var() ) )
+  return;
+
+ // the global index, the local one with the dense Lambda
+ const Index g = f_sparse_lambda ? v_local2global[ h ][ li ] : li;
+ if( g >= NumVar )
+  return;
+
+ Index easy_id = 0;  // the position of h among the easy components
+ for( Index k = 0 ; k < h ; ++k )
+  if( IsEasy[ k ] )
+   ++easy_id;
+ MasterPB->drop_easy_coupling( easy_id , g );
+ MasterPB->add_easy_coupling( easy_id , g , li );
+
+ }  // end( BundleSolver::refresh_easy_coupling )
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::grow_easy( Index wFi )
+{
+ auto lbf = dynamic_cast< LagBFunction * >( v_c05f[ wFi ] );
+ if( ! lbf )
+  return;
+
+ // the solution of the inner Solver goes in the inner Block, which adds
+ // to its formulation the Variable and the Constraint that are needed for
+ // it, and the Lagrangian costs that the evaluation has written in its
+ // Objective are taken away, since the master reads that Objective as the
+ // one of the component
+ lbf->solution_to_block();
+ auto blck = lbf->get_inner_block();
+ blck->generate_dynamic_variables();
+ blck->generate_dynamic_constraints();
+
+ // the parts of the problem that have just got their Variable carry their
+ // Lagrangian terms into those Variable, which the master gets at once in
+ // the coupling rows, the Modification of the change being for later
+ for( auto y : lbf->latent_to_terms() )
+  refresh_easy_coupling( wFi , y );
+
+ lbf->cleanup_inner_objective();
+
+ }  // end( BundleSolver::grow_easy )
 
 /*--------------------------------------------------------------------------*/
 
@@ -6237,7 +6301,9 @@ void BundleSolver::SetupFiLambda1( Index wFi )
   // is the computation of BetaK(), which is currently very easy but it may
   // one day become more sophisticated and therefore costly
   const auto bk = BetaK( wFi );
-  const auto LwFiK = UpRifFi[ wFi ] + vStar[ wFi ];
+  // the model value of the component, which that of an easy one is whole
+  const auto LwFiK = ( NrEasy && IsEasy[ wFi ] ) ? vStar[ wFi ]
+                                          : UpRifFi[ wFi ] + vStar[ wFi ];
 
   UpCutOff = LwFiK - m2 * bk * vStar.back();
   LwCutOff = LwFiK + std::abs( m1 ) * bk * ( DST + Sigma );
@@ -6364,6 +6430,13 @@ void BundleSolver::SetupFiLambda( Index wFi )
 
 bool BundleSolver::GetGi( Index wFi )
 {
+ // an easy component has no linearizations: its inner Block is given the
+ // solution to add what its formulation lacks to describe it [see intDoEasy]
+ if( NrEasy && IsEasy[ wFi ] ) {
+  grow_easy( wFi );
+  return( true );
+  }
+
  bool insrtd = false;  // keep track if anything new at all was inserted
  auto fwFi = v_c05f[ wFi ];
 
@@ -7059,7 +7132,7 @@ void BundleSolver::SimpleBStrat( void )
 /*--------------------------------------------------------------------------*/
 
 double BundleSolver::BetaK( Index wFi ) {
- return( 1.0 / double( NrFi - NrEasy ) );
+ return( 1.0 / double( NrFi - NrExact() ) );
  }
 
 /*--------------------------------------------------------------------------*/
@@ -7221,13 +7294,13 @@ bool BundleSolver::FindNext( void )
  Index InitwFi = f_wFi;
  do {
   f_wFi = ( f_wFi + 1 ) % NrFi;    // next patient, please
-  if( NrEasy && IsEasy[ f_wFi ] )  // skip easy components
-   continue;
+  if( exact_easy( f_wFi ) )  // skip the easy components that need not be
+   continue;                 // evaluated [see intDoEasy]
   // A fictitious lower bound only keeps the master well-defined while a
   // hard component has no cuts; it is not a substitute for its model.
   // Force that component to be evaluated again so a real linearization can
   // refill the bundle.
-  if( ( NrItems[ f_wFi ] == 0 ) &&
+  if( ( ! ( NrEasy && IsEasy[ f_wFi ] ) ) && ( NrItems[ f_wFi ] == 0 ) &&
       ( CurrNrEvls[ f_wFi ] < MaxNrEvls ) )
    return( true );
   if( ( FiStatus[ f_wFi ] == kUnEval ) ||
@@ -9697,6 +9770,19 @@ void BundleSolver::process_outstanding_Modification( void )
 
  std::vector< bool > AlphaC( NrFi , false );
 
+ // the easy components whose Lagrangian term of a Variable has changed
+ // (e.g., it has got the Variable that their inner Block has just added),
+ // whose terms in the coupling row of that Variable are written again after
+ // the 4th loop [see easy_gains], when its global index is the current one
+ std::vector< std::pair< Index , ColVariable * > > easy_terms;
+ const auto easy_term_changed = [ & ]( Index h , c_Vec_p_Var & vars ) {
+  if( ! ( NrEasy && IsEasy[ h ] ) )
+   return( false );
+  for( auto v : vars )
+   easy_terms.emplace_back( h , static_cast< ColVariable * >( v ) );
+  return( true );
+  };
+
  for( auto rimod = v_mod_tmp.rbegin() ; rimod != v_mod_tmp.rend() ;
       // note the iterator_expression of the for() obtained by defining
       // a lambda and then immediately applying it to rimod
@@ -9731,6 +9817,11 @@ void BundleSolver::process_outstanding_Modification( void )
    switch( tmod->type() ) {
     case( C05FunctionMod::AllEntriesChanged ):
     case( C05FunctionMod::AllLinearizationChanged ):
+     if( ( tmod->type() == C05FunctionMod::AllEntriesChanged ) &&
+         easy_term_changed( wFi , tmod->vars() ) ) {
+      to_delete = true;  // an easy component has no linearizations
+      continue;
+      }
      if( tmod->which().empty() ) {  // reset of the constants
       if( reset[ wFi ] )            // component reset already
        to_delete = true;            // nothing else to do
@@ -9763,6 +9854,11 @@ void BundleSolver::process_outstanding_Modification( void )
    switch( tmod->type() ) {
     case( C05FunctionMod::AllEntriesChanged ):
     case( C05FunctionMod::AllLinearizationChanged ):
+     if( ( tmod->type() == C05FunctionMod::AllEntriesChanged ) &&
+         easy_term_changed( wFi , tmod->vars() ) ) {
+      to_delete = true;  // an easy component has no linearizations
+      continue;
+      }
      if( tmod->which().empty() ) {  // reset of the constants
       if( reset[ wFi ] )            // component reset already
        to_delete = true;            // nothing else to do
@@ -10817,6 +10913,18 @@ void BundleSolver::process_outstanding_Modification( void )
    if( IsEasy[ k ] )
     easy_local2global.push_back( v_local2global[ k ] );
   MasterPB->set_easy_local2global( easy_local2global );
+  }
+
+ // the easy components whose Lagrangian term of a Variable has changed, and
+ // that still have it, get its terms in its coupling row written again
+ // [see easy_terms]: those of the component are first given a 0
+ // coefficient, then get the current ones, the new terms being added
+ if( MasterPB && ( ! easy_terms.empty() ) ) {
+  std::sort( easy_terms.begin() , easy_terms.end() );
+  easy_terms.erase( std::unique( easy_terms.begin() , easy_terms.end() ) ,
+                    easy_terms.end() );
+  for( const auto & [ h , p ] : easy_terms )
+   refresh_easy_coupling( h , p );
   }
 
  // the easy components that have got a Variable already in the master, and
