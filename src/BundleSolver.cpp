@@ -36,6 +36,7 @@
 
 #include <algorithm>
 #include <iomanip>
+#include <numeric>
 #include <unordered_set>
 
 /*--------------------------------------------------------------------------*/
@@ -4387,7 +4388,17 @@ void BundleSolver::FormD_once( void )
    }
  #endif
 
- DSTS = read_DStart( std::abs( tStar ) );  // D_{t*}( z* )
+ // D_{t*}( z* ), in the Euclidean norm also with the metric of the
+ // stabilizing term [see set_metric()], since t* is a scale of the
+ // original variables: in the metric the stopping test would change with
+ // the weights, and stop wherever they make || z* || small
+ if( MasterPB && ( ! MasterPB->get_metric().empty() ) ) {
+  const auto z = MasterPB->get_z_vector();
+  DSTS = std::abs( tStar ) / 2 *
+         std::inner_product( z.begin() , z.end() , z.begin() , 0.0 );
+  }
+ else
+  DSTS = read_DStart( std::abs( tStar ) );
 
  // Sigma* + D*_{t*}( -z* ) is the "maximum expected increase" used in
  // the stopping criterion, EpsU is that relative to Fi( Lambda )

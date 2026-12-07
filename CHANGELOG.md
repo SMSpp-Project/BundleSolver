@@ -14,9 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `MasterProblemBlock::set_metric()`], i.e., the method in the variables
   lambda_i / sqrt( w_i ) with the bundle written in the original ones, so
   that w can change between two calls of compute() with the bundle kept;
-  || z* || of the stopping test and of the heuristics of t, and the norm
-  of the subgradient it is compared with, are in the metric, while the
-  Lipschitz constants of the components stay Euclidean
+  || z* || of the test on `dblNZEps` and of the heuristics of t, and the
+  norm of the subgradient it is compared with, are in the metric, while
+  the test on `dbltStar` and the Lipschitz constants of the components
+  stay Euclidean
 
 - `intMetricUpd` and `dblMetricWorth` of `BundleSolver`: with
   `intMetricUpd` k > 0, the method updates the diagonal metric of the
