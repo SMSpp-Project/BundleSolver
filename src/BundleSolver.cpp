@@ -198,12 +198,8 @@ static constexpr double Nearly2 = 1.02;
 static constexpr double kLevelMultiplierTol = 1e-8;
 
 // the diagonal metric updated at the serious steps [see intMetricUpd]: a
-// G_i below kMetricGTol times the largest one counts as 0, and a weight
-// stays within kMetricRange of the geometric mean of the current ones and
-// changes by at most kMetricMaxChg at an update
+// G_i below kMetricGTol times the largest one counts as 0
 static constexpr double kMetricGTol = 1e-9;
-static constexpr double kMetricRange = 1e3;
-static constexpr double kMetricMaxChg = 1e2;
 
 static constexpr char LogBnd = 16;        // log Bundle changes
 static constexpr char LogVar = 32;        // log variables changes
@@ -6993,10 +6989,12 @@ void BundleSolver::update_metric( void )
  // of them give a finite one, otherwise of the largest | g_i | of their
  // linearizations in the bundle, plus | b_i | of the linear 0-th component
  std::vector< double > G( NumVar , 0 );
- bool fG = ! v_c05f.empty();
+ bool fG = true;
+ Index nF = 0;  // the non-easy components that give their bounds
  for( Index k = 0 ; fG && ( k < v_c05f.size() ) ; ++k ) {
   if( NrEasy && IsEasy[ k ] )
    continue;
+  ++nF;
   const Index n = v_c05f[ k ]->get_num_active_var();
   std::vector< double > Lk( n );
   v_c05f[ k ]->get_Lipschitz_constants( Lk.data() );
@@ -7007,6 +7005,8 @@ void BundleSolver::update_metric( void )
    else
     fG = false;
   }
+ if( ! nF )
+  fG = false;
  if( ! fG )
   std::fill( G.begin() , G.end() , 0 );
  for( int k = 0 ; ( ! fG ) && MasterPB->get_hard_component( k ) ; ++k ) {
@@ -7074,15 +7074,7 @@ void BundleSolver::update_metric( void )
  double spread = 0;
  for( Index i = 0 ; i < NumVar ; ++i )
   if( G[ i ] > 0 ) {
-   // within a factor kMetricRange of the geometric mean of the current
-   // weights, and at most a factor kMetricMaxChg away from the current one
-   const double lgm = lgo / nG;
-   nw[ i ] = std::clamp( std::log( nw[ i ] * nrm ) ,
-                         lgm - std::log( kMetricRange ) ,
-                         lgm + std::log( kMetricRange ) );
-   nw[ i ] = std::exp( std::clamp( nw[ i ] ,
-                                   std::log( w[ i ] / kMetricMaxChg ) ,
-                                   std::log( w[ i ] * kMetricMaxChg ) ) );
+   nw[ i ] *= nrm;
    spread = std::max( spread , std::abs( std::log( nw[ i ] / w[ i ] ) ) );
    }
 

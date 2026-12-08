@@ -1330,12 +1330,10 @@ public:
   *   not its overall size, to which t is tuned, and it replaces the current
   *   one, the bundle kept, when some weight changes by at least a factor
   *   dblMetricWorth. A \f$ G_i \f$ below \f$ 10^{-9} \f$ times the
-  *   largest one counts as 0, i.e., the coordinate keeps its weight, and
-  *   each weight stays within a factor \f$ 10^3 \f$ of the geometric mean
-  *   of the current ones and changes by at most a factor \f$ 10^2 \f$ at
-  *   an update, so that the first updates, made when the bundle has seen
-  *   few subgradients, cannot make the master ill-conditioned. Only the
-  *   proximal stabilization has it. */
+  *   largest one counts as 0, i.e., the coordinate keeps its weight: it
+  *   is the numerical noise of a component of which the bundle has seen
+  *   few subgradients, and \f$ m / G_i^2 \f$ would make the master
+  *   ill-conditioned. Only the proximal stabilization has it. */
 
  void set_par( idx_type par , int value ) override;
 
