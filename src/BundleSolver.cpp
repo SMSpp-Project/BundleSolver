@@ -4981,9 +4981,17 @@ int BundleSolver::integer_master( double tm )
                                    ? double( max_error() )
                                    : Inf< double >() );
 
+ // a kCutOff at a point that reaches the improvement cutoff is a point
+ // better than the centre, a step; one at the bound, or at a point, of a
+ // dblUpCutOff of the Solver of the master is returned as it is, with or
+ // without a point [see MasterProblemBlock::solve_master()]
  auto rc = MasterPB->solve_master();
- if( rc == Solver::kCutOff )  // a point better than the centre: a step
-  rc = Solver::kOK;
+ if( rc == Solver::kCutOff ) {
+  const auto slv = MasterPB->get_registered_solvers().front();
+  if( slv->has_var_solution() &&
+      ( slv->get_ub() <= slv->get_dbl_par( Solver::dblLwCutOff ) ) )
+   rc = Solver::kOK;
+  }
 
  if( ( rc == Solver::kOK ) || ( rc == Solver::kLowPrecision ) ) {
   vStar.back() = MasterPB->get_FiBLambda();

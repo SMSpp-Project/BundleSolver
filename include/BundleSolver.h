@@ -3284,7 +3284,11 @@ public:
  /// solve the Master Problem with integer Variable and proximal parameter tm
  /** Solves the Master Problem of integer_direction() with proximal parameter
   * \p tm, Inf< double >() giving the cutting-plane master, and on success
-  * reads vStar; returns the status of MasterProblemBlock::solve_master(). */
+  * reads vStar; returns the status of MasterProblemBlock::solve_master(),
+  * kOK for a kCutOff at a point that reaches the improvement cutoff, which
+  * is better than the centre, while a kCutOff of a dblUpCutOff given to
+  * the Solver of the master, with or without a point, is returned as it
+  * is, with vStar not read. */
 
  int integer_master( double tm );
 
