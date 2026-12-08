@@ -109,6 +109,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ParallelBundleSolver` runs the inner loop of `BundleSolver` when at most
+  one component is not "easy", as its ordered variant already did: with
+  every component easy it waited forever for an evaluation that it had
+  never started
+
 - `BundleSolver` takes no global lower bound from an aggregate subgradient
   equal to 0 while the linearization errors are not computed w.r.t. the value
   at the stability centre: after a change of the 0-th component, such as the
