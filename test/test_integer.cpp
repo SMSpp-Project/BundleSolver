@@ -42,6 +42,11 @@
  * also now that the thread ending an evaluation is given the next component
  * before the linearizations of the one it has evaluated are gathered.
  *
+ * Finally, the two BundleSolver of BSPar-int-upcut.txt, whose master is
+ * given a dblUpCutOff that the first bound reaches, and stops with kCutOff
+ * at the incumbent of HiGHS or, on the continuous relaxation, with no
+ * point, have to stop with kError [see BundleSolver::integer_master()].
+ *
  * Both the master and the mixed-integer program are solved by HiGHS, so
  * that the test needs no licence.
  *
@@ -94,6 +99,8 @@ const double BND = 1e+6;   ///< global lower bound of the polyhedral component
 const double R = 3;        ///< the box is [ -R , R ]^n
 
 static int failed = 0;
+
+static std::vector< int > rcs;  ///< what compute() of each Solver returned
 
 /*--------------------------------------------------------------------------*/
 
@@ -275,8 +282,9 @@ static std::vector< std::pair< double , long > > solve_with_bundle(
 
  auto bsc = apply_bsc( root , bsc_fn );
  std::vector< std::pair< double , long > > res;
+ rcs.clear();
  for( auto slvr : root->get_registered_solvers() ) {
-  slvr->compute( false );
+  rcs.push_back( slvr->compute( false ) );
   res.emplace_back( slvr->get_var_value() ,
                     static_cast< CDASolver * >( slvr )->
                                                 get_elapsed_iterations() );
@@ -420,6 +428,18 @@ int main( int argc , char ** argv )
               "relaxation, intParFrm 1 twice" + sd );
   check_same( par[ 6 ] , par[ 5 ] , true ,
               "relaxation, intParFrm 5 twice" + sd );
+
+  // a master stopped by its dblUpCutOff, at a point or with none, stops
+  // the bundle with kError [see BundleSolver::integer_master()]
+  solve_with_bundle( all , "BSPar-int-upcut.txt" );
+  for( std::size_t h = 0 ; h < 2 ; ++h ) {
+   const bool ok = ( h < rcs.size() ) && ( rcs[ h ] == Solver::kError );
+   cout << ( ok ? GREEN( ok ) : RED( KO ) ) << "   upper cutoff of the "
+        << ( h ? "relaxed master, no point" : "master, at a point" ) << sd
+        << ": status " << ( h < rcs.size() ? rcs[ h ] : -1 ) << endl;
+   if( ! ok )
+    ++failed;
+   }
   }
 
  cout << ( failed ? RED( Shit happened!! ) : GREEN( All tests passed!! ) )

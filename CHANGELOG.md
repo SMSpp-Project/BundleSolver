@@ -109,6 +109,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `BundleSolver::integer_master()` takes a `kCutOff` of the master for a
+  step only at a point that reaches the improvement cutoff: one of a
+  `dblUpCutOff` given to its `Solver`, at a point that is not better than
+  the centre or with no point at all, is returned as it is, rather than
+  as a `kOK` with `vStar` read from that point or from a solution that is
+  not there [see `MasterProblemBlock::solve_master()`], so that the
+  bundle stops with `kError`; `test_integer.cpp` checks both with the
+  masters of `MPBCfg-int-upcut.txt`, whose ComputeConfig is that of
+  `MPBCfg-int.txt`, now in `MILPCfg-int.txt`, with a `dblUpCutOff`, and of
+  `MPBCfg-int-upcut-lp.txt`, which also solves the continuous relaxation
+
 - `ParallelBundleSolver` runs the inner loop of `BundleSolver` when at most
   one component is not "easy", as its ordered variant already did: with
   every component easy it waited forever for an evaluation that it had

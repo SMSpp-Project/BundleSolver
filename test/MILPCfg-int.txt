@@ -1,0 +1,56 @@
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - - - - MILPCfg-int.txt - - - - - - - - - - - - - - - -
+#
+# The ComputeConfig of the :MILPSolver of MPBCfg-int.txt, which keeps the
+# integer Variable integer, and that MPBCfg-int-upcut.txt changes.
+#
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
+ComputeConfig # exact type of the ComputeConfig object
+
+1  # f_diff == 0 ==> all non-provided parameters are set to the default value
+   # f_diff == 1 ==> all non-provided parameters are not changed
+
+3  # number of integer parameters
+
+# now all the integer parameters
+intLogVerb      0     # log verbosity of the MILPSolver
+intRelaxIntVars 0     # the integer Variable stay integer
+intMaxThread    1     # single-threaded for reproducibility
+
+3  # number of double parameters
+
+# now all the double parameters
+dblRelAcc       1e-9  # relative gap, tighter than dblRelAcc of the bundle
+dblAAccSol      1e-9  # absolute accuracy required to solution
+dblIntFeasTol   0     # integrality as tight as HiGHS allows, which the
+                      # bundle asks of its master anyway [see dblIntFeasTol
+                      # of BundleSolver], and the monolithic program needs
+
+0  # number of string parameters
+
+# now all the string parameters
+# [none]
+
+0  # number of vector-of-int parameters
+
+# now all the vector-of-int parameters
+# [none]
+
+0  # number of vector-of-double parameters
+
+# now all the vector-of-double parameters
+# [none]
+
+0  # number of vector-of-string parameters
+
+# now all the vector-of-string parameters
+# [none]
+
+# pointer to the "extra" Configuration
+*  # [none]  # no extra Configuration
+
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - - - END MILPCfg-int.txt - - - - - - - - - - - - - - -
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
