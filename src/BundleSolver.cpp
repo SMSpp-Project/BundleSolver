@@ -1161,6 +1161,15 @@ int BundleSolver::compute( bool changedvars )
    }
   }
 
+ if( f_log && ( LogVerb >= 1 ) ) {
+  const auto flags = f_log->flags();
+  const auto precision = f_log->precision();
+  *f_log << std::defaultfloat << std::setprecision(17)
+         << "BUNDLESTAT calls " << SCalls << " iterations " << ParIter
+         << " evaluations " << tot_NrEvls << " seconds " << get_elapsed_time()
+         << " evaluation_wall_seconds " << tot_time << std::endl;
+  f_log->flags(flags);f_log->precision(precision);
+ }
  unlock();  // unlock the mutex
 
  return( Result );
