@@ -58,6 +58,7 @@ if (NOT hasParent)
     # If it's not being called by the umbrella, we need to
     # look for the system-installed libraries.
     find_package(MILPSolver REQUIRED)
+    find_package(BDMinQuadSolver REQUIRED)
 endif ()
 
 # ----- Configuration header ------------------------------------------------ #
@@ -126,8 +127,12 @@ target_include_directories(
 # PUBLIC means they will be linked also to the targets that depend on this
 # library, INTERFACE means they will be linked only to the targets that depend
 # on this library.
+# BDMinQuadSolver is the default Solver of the MasterProblemBlock, so that
+# every program with the BundleSolver finds it in the factory; the :MILPSolver
+# are there for the configurations that name one of them instead.
 target_link_libraries(${modName} PUBLIC
-        ${modNamespace}::MILPSolver)
+        ${modNamespace}::MILPSolver
+        ${modNamespace}::BDMinQuadSolver)
 
 # BundleSolverML is a library of its own: Torch is some hundreds of megabytes
 # of shared objects, and a program that links the one here pays the loading of

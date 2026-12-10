@@ -42,6 +42,11 @@
 MILPSSDR = $(BNDSLVSDR)/../MILPSolver
 include $(MILPSSDR)/makefile-s
 
+# define input macros for BDMinQuadSolver makefile + dependencies, then
+# include it; the makefile-s version, since the SMS++ stuff is there
+BDMQSkSDR = $(BNDSLVSDR)/../BDMinQuadSolver
+include $(BDMQSkSDR)/makefile-s
+
 # define input macros for Torch library makefile, then include it;
 # BundleSolverML is only compiled in if Torch is actually installed
 # at $(Torch_ROOT)
@@ -58,11 +63,11 @@ include $(BNDSLVSDR)/makefile
 
 # append external stuff defined in the other makefiles to BNDSLVOBJ,
 # BNDSLVINC and BNDSLVH, thus the := assignment has to be used (use GNU make)
-BNDSLVOBJ := $(BNDSLVOBJ) $(MILPSOBJ)
-BNDSLVINC := $(BNDSLVINC) $(MILPSINC) $(libTorchINC)
-BNDSLVH := $(BNDSLVH) $(MILPSH)
+BNDSLVOBJ := $(BNDSLVOBJ) $(MILPSOBJ) $(BDMQSkOBJ)
+BNDSLVINC := $(BNDSLVINC) $(MILPSINC) $(BDMQSkINC) $(libTorchINC)
+BNDSLVH := $(BNDSLVH) $(MILPSH) $(BDMQSkH)
 
 # external libraries for BundleSolver
-BNDSLVLIB = $(MILPSLIB) $(libTorchLIB)
+BNDSLVLIB = $(MILPSLIB) $(BDMQSkLIB) $(libTorchLIB)
 
 ########################### End of makefile-s ################################

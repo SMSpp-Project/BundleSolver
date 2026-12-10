@@ -22,8 +22,11 @@ Benders' decomposition, whose components are `BendersBFunction`; however, any
 `C05Function` can be minimized.
 
 Its master problem is a `MasterProblemBlock` (in the SMS++ core), which is
-solved by the `Solver` registered to it, usually one of the `:MILPSolver` of
-the [MILPSolver](https://gitlab.com/smspp/milpsolver) module. This allows for
+solved by the `Solver` registered to it, i.e., the `BDMinQuadSolver` of the
+[BDMinQuadSolver](https://gitlab.com/smspp/bdminquadsolver) module (for the
+primal proximal and doubly stabilized master with no easy component) or one
+of the `:MILPSolver` of the [MILPSolver](https://gitlab.com/smspp/milpsolver)
+module. This allows for
 four stabilizations: (i) the proximal one, whose master is a convex quadratic
 program, (ii) the level one, (iii) the doubly stabilized one of [5], which
 combines the two, and (iv) the trust region in the infinity norm, whose master
@@ -112,6 +115,9 @@ SMS++ lists. What follows is about building it yourself.
 - The [SMS++ core library](https://gitlab.com/smspp/smspp) and its requirements.
 
 - The [MILPSolver](https://gitlab.com/smspp/milpsolver) SMS++ module.
+
+- The [BDMinQuadSolver](https://gitlab.com/smspp/bdminquadsolver) SMS++
+  module.
 
 - Optionally, [Torch](https://pytorch.org/get-started/locally/) (the
   PyTorch C++ API), which is required by (and only by) BundleSolverML: with

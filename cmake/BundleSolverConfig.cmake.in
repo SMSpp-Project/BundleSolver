@@ -18,6 +18,7 @@ include(CMakeFindDependencyMacro)
 
 # ----- Requirements -------------------------------------------------------- #
 find_dependency(MILPSolver)
+find_dependency(BDMinQuadSolver)
 
 if (@Torch_FOUND@)
     find_dependency(Torch HINTS @Torch_DIR@)

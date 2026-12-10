@@ -40,6 +40,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `BundleSolver` requires the module BDMinQuadSolver, so that every program
+  with the bundle finds `BDMinQuadSolver` in the factory, as the `Solver` of
+  a `MasterProblemBlock` in its primal proximal or doubly stabilized form
+  with no easy component; the `:MILPSolver` stay for every other master
+
 - the master problems of the tests are given to the barrier after
   `intIPMFallback` 100000 simplex iterations, with `BarConvTol` 1e-12: on
   large data the simplex of the QP may otherwise stall for millions of
