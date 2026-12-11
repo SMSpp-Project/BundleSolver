@@ -109,6 +109,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `BundleSolver` keeps t at `dbltEmpty` while some hard component has no
+  subgradient, as `dbltEmpty` says, and not only while no component has
+  anything in the bundle: with a vertical linearization of one component
+  and no item of others, t went back to its value, and with a nonzero
+  0-th component (the right-hand sides of the rows that
+  `LagrangianDualSolver` relaxes) the master moved the point by t times
+  it, far from the domain of the components not yet evaluated; the
+  Lagrangian dual of the PyPSA-Eur instance of `batch-pypsa` of UCBlock
+  with the balance rows in the `UCBlock` never reached a point where every
+  component is finite, and its master stopped on numerical difficulties;
+  a master that is empty at that t is believed only if it is also empty
+  with t at its value, since with the vertical linearizations of a centre
+  far from the domain a small t makes it so badly scaled that its `Solver`
+  may say it is empty when it is not
+
 - `BundleSolver::integer_master()` takes a `kCutOff` of the master for a
   step only at a point that reaches the improvement cutoff: one of a
   `dblUpCutOff` given to its `Solver`, at a point that is not better than

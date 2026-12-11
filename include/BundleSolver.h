@@ -1748,17 +1748,22 @@ public:
   *                    inttSPar1], which multiplies t by exp( - beta c ).
   *
   * - dbltEmpty [0]: the t of the master problem while the bundle is empty,
-  *                  i.e., some hard component has no subgradient yet; t
-  *   goes back to its value as soon as the bundle has something. With 0, t
+  *                  i.e., some hard component has no subgradient yet (a
+  *   vertical linearization, which only cuts its domain, does not count);
+  *   t goes back to its value as soon as each of them has one. With 0, t
   *   is dbltMinor, and the first master gives the point of the domain
   *   closest to the starting one (which is the starting one itself if it
   *   is feasible and the 0-th component, if any, is null); a positive value
   *   is used as t up to dbltMaior, also below dbltMinor, which bounds t
-  *   only once the bundle has something, and a negative one leaves t as it
-  *   is, so that the first step is a step of the current t.
+  *   only once every hard component has a subgradient, and a negative one
+  *   leaves t as it is, so that the first step is a step of the current t.
   *   The latter can be better when the starting point is known to be poor,
   *   but evaluating it first is what one wants when it is a good one, as
   *   in a reoptimization that has lost most of the bundle.
+  *   With the vertical linearizations of a starting point far from the
+  *   domain, a small t makes the master so badly scaled that its Solver may
+  *   say it is empty when it is not: an empty master is therefore solved
+  *   again with the value of t before it is believed.
   *
   * - dblIntFeasTol [0]: with integer Variable [see intIntVars], the
   *                      integrality tolerance given to the Solver of the
