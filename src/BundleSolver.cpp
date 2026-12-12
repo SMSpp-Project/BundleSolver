@@ -1169,6 +1169,15 @@ int BundleSolver::compute( bool changedvars )
    }
   }
 
+ if( f_log && ( LogVerb >= 1 ) ) {
+  const auto flags = f_log->flags();
+  const auto precision = f_log->precision();
+  *f_log << std::defaultfloat << std::setprecision(17)
+         << "BUNDLESTAT calls " << SCalls << " iterations " << ParIter
+         << " evaluations " << tot_NrEvls << " seconds " << get_elapsed_time()
+         << " evaluation_wall_seconds " << tot_time << std::endl;
+  f_log->flags(flags);f_log->precision(precision);
+ }
  unlock();  // unlock the mutex
 
  return( Result );
@@ -3713,13 +3722,17 @@ void BundleSolver::FormD_once( void )
 
  // change/set t as required- - - - - - - - - - - - - - - - - - - - - - - - -
 
- // Special treatment of the "empty Master Problem" case: there are no
- // subgradients, so this is only a feasibility problem, which should give
- // a feasible point as close as possible to the starting one. This is
- // "free" with some stabilizing terms (e.g. the quadratic one), but not
- // necessarily so with others (e.g. the trust region). In order to "stay
- // as close as possible", t is temporarily decreased to its minimum value.
- // As soon as there is something in the bundle, the current value of t is
+ // Special treatment of the "empty Master Problem" case: some hard
+ // component has no subgradient, so that the master knows nothing of its
+ // value but a lower bound, possibly fictitious [see sync_fictitious_LB()].
+ // This is a feasibility problem, which should give a feasible point as
+ // close as possible to the starting one, as the quadratic stabilizing term
+ // gives only if the 0-th component is null: with a linear one (e.g., the
+ // right-hand sides of the rows a Lagrangian relaxation relaxes) a large t
+ // moves the point along it, which can take it far from the domain of the
+ // components still unknown. In order to "stay as close as possible", t is
+ // temporarily decreased to its minimum value [see dbltEmpty]. As soon as
+ // every hard component has a subgradient, the current value of t is
  // restored (Prevt is used to hold it).
 
  // the last master was solved without the trust region, or with one
@@ -3735,8 +3748,6 @@ void BundleSolver::FormD_once( void )
   tHasChgd = true;
   }
 
- // bundle-is-empty check: "no subgradient cut has been added yet to any
- // hard component". Reads is_bundle_empty() from MasterPB.
  // the rule is about the master problem having no subgradient to work with,
  // which cannot happen when every component is easy: the master then carries
  // the exact model of each of them. It is the problem itself only without the
@@ -3747,8 +3758,17 @@ void BundleSolver::FormD_once( void )
   tHasChgd = true;
   }
 
- const bool empty_bundle = ( NrEasy < NrFi ) &&
-                           ( MasterPB ? MasterPB->is_bundle_empty() : true );
+ // the bundle is empty if some hard component has no diagonal item, a
+ // vertical one being a piece of its domain and not of its model
+ bool empty_bundle = ( NrEasy < NrFi ) && ( ! MasterPB );
+ if( ( NrEasy < NrFi ) && MasterPB )
+  for( Index k = 0 ; k < NrFi ; ++k )
+   if( ( ! ( NrEasy && IsEasy[ k ] ) ) &&
+       ( MasterPB->get_diagonal_count( hard_k( k ) ) == 0 ) ) {
+    empty_bundle = true;
+    break;
+    }
+
  if( empty_bundle ) {
   // the t of an empty bundle [see dbltEmpty], none if it is negative
   const VarValue te = tEmpty < 0 ? t : tEmpty == 0 ? tMinor
@@ -4169,8 +4189,13 @@ void BundleSolver::FormD_once( void )
   // problem, the stabilizing term vanishing against their data, which a
   // master Solver may well declare empty or unbounded when it is not: the
   // verdict is the easy components' answer only if the master solved again
-  // with t where it was before the empty bundle (Prevt) still gives it
-  if( easy_answer && ( primal_empty || primal_unbounded ) &&
+  // with t where it was before the empty bundle (Prevt) still gives it. The
+  // same holds for an empty master with vertical linearizations: with a
+  // centre far from the domain they cut, the step to reach it is large with
+  // respect to tMinor, and a master Solver may say the master is empty when
+  // only its scaling is bad
+  if( ( ( easy_answer && ( primal_empty || primal_unbounded ) ) ||
+        ( primal_empty && may_be_empty() && ( ! mp_failed ) ) ) &&
       ( ! t_restored ) && ( ! std::isnan( Prevt ) ) ) {
    t_restored = true;
    t = Prevt;
@@ -5050,9 +5075,17 @@ int BundleSolver::integer_master( double tm )
                                    ? double( max_error() )
                                    : Inf< double >() );
 
+ // a kCutOff at a point that reaches the improvement cutoff is a point
+ // better than the centre, a step; one at the bound, or at a point, of a
+ // dblUpCutOff of the Solver of the master is returned as it is, with or
+ // without a point [see MasterProblemBlock::solve_master()]
  auto rc = MasterPB->solve_master();
- if( rc == Solver::kCutOff )  // a point better than the centre: a step
-  rc = Solver::kOK;
+ if( rc == Solver::kCutOff ) {
+  const auto slv = MasterPB->get_registered_solvers().front();
+  if( slv->has_var_solution() &&
+      ( slv->get_ub() <= slv->get_dbl_par( Solver::dblLwCutOff ) ) )
+   rc = Solver::kOK;
+  }
 
  if( ( rc == Solver::kOK ) || ( rc == Solver::kLowPrecision ) ) {
   vStar.back() = MasterPB->get_FiBLambda();
@@ -8859,10 +8892,10 @@ bool BundleSolver::IsOptimal( double eps ) const
   return( false );               // no way one can detect optimality
 
  // while the bundle is empty t is temporarily set by dbltEmpty [see
- // FormD()], and Prevt holds the value to be restored as soon as there is
- // something in the bundle. With tMinor the step is null, hence z* and Sigma
- // are zero because of the stabilization and not because the point is
- // optimal: reading them as optimality certifies whatever point the
+ // FormD()], and Prevt holds the value to be restored as soon as every
+ // hard component has a subgradient. With tMinor the step is null, hence z*
+ // and Sigma are zero because of the stabilization and not because the
+ // point is optimal: reading them as optimality certifies whatever point the
  // algorithm happens to be at, which is how an unbounded problem got
  // declared solved once a previous call had emptied the bundle. The same
  // holds when t was at tMinor already, so that Prevt has not been set
