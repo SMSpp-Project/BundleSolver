@@ -1305,7 +1305,7 @@ public:
   *   GUROBI does) re-optimizes from it after each change of t; it is read
   *   when the Master Problem is formed.
   *
-  * - intMetricUpd [0]: the largest number of updates of the diagonal metric
+  * - intMetricUpd [30]: the largest number of updates of the diagonal metric
   *   of the stabilizing term [see set_metric()] that the method does by
   *   itself, at the serious steps; 0 means none, i.e., the metric is the
   *   one given by set_metric() (if any). The metric w minimizes the product
@@ -1333,7 +1333,9 @@ public:
   *   largest one counts as 0, i.e., the coordinate keeps its weight: it
   *   is the numerical noise of a component of which the bundle has seen
   *   few subgradients, and \f$ m / G_i^2 \f$ would make the master
-  *   ill-conditioned. Only the proximal stabilization has it. */
+  *   ill-conditioned. Only the proximal stabilization has it, and not
+  *   the fixed curvature of the dual MP [see intMPFixQuad]: with the
+  *   others the parameter is ignored. */
 
  void set_par( idx_type par , int value ) override;
 
@@ -2580,7 +2582,7 @@ public:
      0 ,  // intXtrLife (default value is the age of the other items)
      0 ,  // intXtrOnNS (default value is extra items at every evaluation)
      0 ,  // intMPFixQuad (default value is t in the quadratic term)
-     0    // intMetricUpd (default value is no update of the metric)
+    30    // intMetricUpd (default value is 30 updates of the metric)
      };
 
   if( ( par >= intLastParCDAS ) && ( par < intLastBndSlvPar ) )

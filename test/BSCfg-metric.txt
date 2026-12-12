@@ -15,7 +15,7 @@ ComputeConfig # exact type of the ComputeConfig object
 1  # f_diff == 0 ==> all non-provided parameters are set to the default value
    # f_diff == 1 ==> all non-provided parameters are not changed
 
-6  # number of integer parameters
+7  # number of integer parameters
 
 # now all the integer parameters
 intMaxIter    500     # max number of iterations for each call
@@ -24,6 +24,7 @@ intBPar2      100     # max bundle size per component
 intMPPrimal     1     # the primal master
 intMPStbl       0     # 0 = proximal
 inttSPar1      12     # t-strategy
+intMetricUpd    0     # the metric given, not updated
 
 2  # number of double parameters
 

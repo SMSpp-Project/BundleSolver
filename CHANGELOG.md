@@ -81,6 +81,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `intMetricUpd` of `BundleSolver` is 30 by default, i.e., the method
+  updates the diagonal metric of the stabilizing term by itself at up to 30
+  serious steps, with `dblMetricStep` 0.5: on the Lagrangian dual of the
+  fixed-charge network design problem it is what, with the structural
+  scaling of `LagrangianDualSolver`, solves the most instances. It is
+  ignored with a stabilization other than the proximal one, and with the
+  fixed curvature of the dual master problem (`intMPFixQuad`); 0 gives the
+  previous behaviour. `BSCfg-metric.txt` of the tests sets it to 0, so that
+  `test_metric_e2e` still compares the metric given with the scaled
+  variables
+
 - the master problems of the tests are given to the barrier after
   `intIPMFallback` 100000 simplex iterations, with `BarConvTol` 1e-12: on
   large data the simplex of the QP may otherwise stall for millions of

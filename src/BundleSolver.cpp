@@ -7011,6 +7011,13 @@ void BundleSolver::GotoLambda1( void )
 
 void BundleSolver::update_metric( void )
 {
+ // only the proximal stabilization has a metric, and not with the fixed
+ // curvature of the dual MP [see MasterProblemBlock::set_metric()]: with
+ // the others, intMetricUpd is ignored
+ if( ( MasterPB->get_stabilization() != MasterProblemBlock::kProximal ) ||
+     ( MPFixQuad && ( ! MasterPB->is_primal() ) ) )
+  return;
+
  // the starting point, the first time the centre is there
  if( f_metric_x0.size() != NumVar ) {
   f_metric_x0.assign( Lambda.begin() , Lambda.end() );
