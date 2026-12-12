@@ -5527,8 +5527,21 @@ void BundleSolver::FormLambda1( double Tau )
                          ( t_master == 0.0 ) || ( Tau == t_master ) ||
                          ( ! std::isfinite( t_master ) ) )
                        ? 1.0 : ( Tau / t_master );
-  for( Index i = 0 ; i < NumVar ; ++i )
-   Lambda1[ i ] = Lambda[ i ] + scale * ( i < d.size() ? d[ i ] : 0.0 );
+  // a point within the rounding of Lambda[ i ] + step, i.e., not farther
+  // than 4 eps ( |Lambda[ i ]| + |step| ) from a finite bound, is the point
+  // of the master on that bound, and it is put exactly there
+  const double eps4 = 4 * std::numeric_limits< double >::epsilon();
+  for( Index i = 0 ; i < NumVar ; ++i ) {
+   const double step = scale * ( i < d.size() ? d[ i ] : 0.0 );
+   Lambda1[ i ] = Lambda[ i ] + step;
+   const double tol = eps4 * ( std::abs( Lambda[ i ] ) + std::abs( step ) );
+   const auto & bounds = box_of( i );
+   if( std::abs( Lambda1[ i ] - bounds.first ) <= tol )
+    Lambda1[ i ] = bounds.first;
+   else
+    if( std::abs( Lambda1[ i ] - bounds.second ) <= tol )
+     Lambda1[ i ] = bounds.second;
+   }
   }
 
  PrepareLambda1();
