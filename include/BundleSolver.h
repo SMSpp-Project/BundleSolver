@@ -1335,7 +1335,12 @@ public:
   *   few subgradients, and \f$ m / G_i^2 \f$ would make the master
   *   ill-conditioned. Only the proximal stabilization has it, and not
   *   the fixed curvature of the dual MP [see intMPFixQuad]: with the
-  *   others the parameter is ignored. */
+  *   others the parameter is ignored. See
+  *
+  *     A. Frangioni, E. Gorgone, D. Meoli "A General Scaling Scheme for
+  *     Lagrangian Relaxation in Structured Optimization Problems" preprint,
+  *     2026
+  */
 
  void set_par( idx_type par , int value ) override;
 
@@ -2499,6 +2504,11 @@ public:
   * of t is \f$ ( \sum_i w_i ( z^*_i )^2 )^{1/2} \f$, and so is the norm
   * of the subgradient it is compared with [see intWZNorm]; the Lipschitz
   * constants of the components are still those of the Euclidean norm.
+  * See
+  *
+  *    A. Frangioni, E. Gorgone, D. Meoli "A General Scaling Scheme for
+  *    Lagrangian Relaxation in Structured Optimization Problems" preprint,
+  *    2026
   *
   * \p w must either be empty, which is the Euclidean term and the default,
   * or have one entry for each Variable, all positive and finite; only the
