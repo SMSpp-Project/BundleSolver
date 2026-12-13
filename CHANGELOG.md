@@ -14,9 +14,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `MasterProblemBlock::set_metric()`], i.e., the method in the variables
   lambda_i / sqrt( w_i ) with the bundle written in the original ones, so
   that w can change between two calls of compute() with the bundle kept;
-  || z* || of the stopping test and of the heuristics of t, and the norm
-  of the subgradient it is compared with, are in the metric, while the
-  Lipschitz constants of the components stay Euclidean
+  || z* || of the heuristics of t is in the metric, while the stopping
+  tests and the Lipschitz constants of the components stay Euclidean
+
+- `vdblStopScale` of `BundleSolver`, the scales s_j of the Variable in the
+  stopping tests: the j-th ColVariable of the Block (static groups, then
+  dynamic ones) is s_j times the original one, and the tests of `dbltStar`
+  and `dblNZEps` measure z* in the original Variable, i.e., z*_j / s_j, in
+  the plain norm also when the stabilizing term has a metric, so that they
+  stop at the same accuracy whatever the metric and the scaling, and
+  `dbltStar` and `dblNZEps` keep the meaning they have without them;
+  `LagrangianDualSolver` sets it to the factors of its scaled rows
+
+- `intCertBound` of `BundleSolver`: with 1, the test of `dbltStar` alone
+  does not stop the method, which goes on until the test of `dblNZEps`
+  certifies the lower bound (upper bound, maximizing) that `get_lb()`
+  (`get_ub()`) gives, for a caller that uses the bound, as the Benders
+  decomposition does with its master; 0 by default, either test stops
 
 - `intMetricUpd` and `dblMetricWorth` of `BundleSolver`: with
   `intMetricUpd` k > 0, the method updates the diagonal metric of the
@@ -80,6 +94,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `partial_dual_test` checks it next to the positional format
 
 ### Changed
+
+- an unbounded cutting-plane master problem (no stabilization, or the
+  trust region with an infinite radius) moves into the bundle the
+  linearizations of the global pools that are not there, left by this
+  `BundleSolver` or by another one on the same Functions, and is solved
+  again, before `BundleSolver` gives up with `kError`: in the Kelley cases
+  of `PolyhedralFunctionBlock_test` the cuts left after a Modification
+  deleted some rows did not bound the model while those in the pool did
 
 - `intMetricUpd` of `BundleSolver` is 30 by default, i.e., the method
   updates the diagonal metric of the stabilizing term by itself at up to 30

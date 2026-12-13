@@ -2165,6 +2165,12 @@ void BundleSolver::set_par( idx_type par , int value )
                    "BundleSolver::set_par: MetricUpd must be >= 0" ) );
    MetricUpd = value;
    break;
+  case( intCertBound ):
+   if( ( value < 0 ) || ( value > 1 ) )
+    throw( std::invalid_argument(
+                   "BundleSolver::set_par: CertBound must be 0 or 1" ) );
+   CertBound = value;
+   break;
   default: CDASolver::set_par( par , value );
   }
  }  // end( BundleSolver::set_par( int ) )
@@ -2406,6 +2412,29 @@ void BundleSolver::set_par( idx_type par , std::vector< int > && value )
 
 /*--------------------------------------------------------------------------*/
 
+void BundleSolver::set_par( idx_type par , std::vector< double > && value )
+{
+ if( par != vdblStopScale ) {
+  CDASolver::set_par( par , std::move( value ) );
+  return;
+  }
+
+ for( const auto si : value )
+  if( ( ! ( si > 0 ) ) || ( ! std::isfinite( si ) ) )
+   throw( std::invalid_argument( "BundleSolver::set_par: the scales of "
+                                 "vdblStopScale must be positive and "
+                                 "finite" ) );
+ if( value == f_stop_scale )
+  return;
+
+ f_stop_scale = std::move( value );
+ f_stop_scale_ok = false;
+ NrmZFctr = INFshift;  // the subgradient it is computed on is scaled too
+
+ }  // end( BundleSolver::set_par( std::vector< double > ) )
+
+/*--------------------------------------------------------------------------*/
+
 void BundleSolver::set_par( idx_type par ,
                             std::vector< std::string > && value )
 {
@@ -2447,11 +2476,6 @@ void BundleSolver::set_metric( std::vector< double > w )
  if( MasterPB )
   MasterPB->set_metric( w );
  f_metric = std::move( w );
-
- // the norm of the subgradient that || z* || is compared with is in the
- // metric too [see compute_NrmZFctr()]
- if( WZNorm & ~3 )
-  NrmZFctr = INFshift;
 
  }  // end( BundleSolver::set_metric )
 
@@ -2785,6 +2809,7 @@ int BundleSolver::get_int_par( idx_type par ) const
   case( intXtrOnNS ):   return( XtrOnNS );
   case( intMPFixQuad ): return( MPFixQuad );
   case( intMetricUpd ): return( MetricUpd );
+  case( intCertBound ): return( CertBound );
   default:              return( CDASolver::get_int_par( par ) );
   }
  }  // end( BundleSolver::get_int_par )
@@ -2856,6 +2881,18 @@ const std::vector< int > & BundleSolver::get_vint_par( idx_type par ) const
  return( CDASolver::get_vint_par( par ) );
 
  }  // end( BundleSolver::get_vint_par )
+
+/*--------------------------------------------------------------------------*/
+
+const std::vector< double > & BundleSolver::get_vdbl_par( idx_type par )
+ const
+{
+ if( par == vdblStopScale )
+  return( f_stop_scale );
+
+ return( CDASolver::get_vdbl_par( par ) );
+
+ }  // end( BundleSolver::get_vdbl_par )
 
 /*--------------------------------------------------------------------------*/
 
@@ -3675,7 +3712,7 @@ void BundleSolver::recover_level_master( const char * reason )
  f_aggregate_valid = false;
  Zvalid.assign( NrFi , false );
  vStar.assign( NrFi + 1 , INFshift );
- Sigma = DSTS = DST = NrmZ = EpsU = INFshift;
+ Sigma = DSTS = DST = NrmZ = EpsU = DSTSs = NrmZs = INFshift;
  if( level_gap_closed() ) {
   Result = kOK;
   return;
@@ -4218,9 +4255,16 @@ void BundleSolver::FormD_once( void )
 
   // the cutting-plane master, i.e., with no stabilization or with the
   // trust region at an infinite t, is unbounded when the cuts do not bound
-  // the model, which deleting items cannot cure
+  // the model, which deleting items cannot cure, while the linearizations
+  // of the global pools that are not in the bundle (left there by this
+  // Solver or by others) may: they are tried first
   if( primal_unbounded && ( ! easy_answer ) && ( ! mp_failed ) &&
       ( trust_region_radius() == INFshift ) ) {
+   if( const auto nl = load_global_pools() ) {
+    BLOG( 2 , std::endl << "Bundle::FormD: unbounded cutting-plane MP, "
+                        << nl << " items of the global pools loaded" );
+    continue;
+    }
    BLOG( 1 , std::endl << "Bundle::FormD: unbounded cutting-plane MP" );
    Result = kError;
    return;
@@ -4492,6 +4536,9 @@ void BundleSolver::FormD_once( void )
  if( NrEasy == NrFi )
   NrmZ = NrmD = NrmDInf = 0;
 
+ // the same quantities for the stopping tests [see dbltStar]
+ stop_quantities();
+
  // if still needed, compute the scaling factor for z*
  if( NrmZFctr == INFshift )
   compute_NrmZFctr();
@@ -4537,7 +4584,7 @@ void BundleSolver::FormD_once( void )
  if( ( ( MPStbl != MasterProblemBlock::kLevel ) || initial_level_probe ) &&
      RifeqFi && f_aggregate_valid &&
      ( UpFiLmb.back() < INFshift ) && ( vStar.back() < INFshift ) &&
-     ( NrmZFctr < INFshift ) && ( NrmZ <= NrmZFctr * NZEps ) &&
+     ( NrmZFctr < INFshift ) && ( NrmZs <= NrmZFctr * NZEps ) &&
      accurate_level_aggregate ) {
   const auto lb = UpFiLmb.back() + std::min( vStar.back() , VarValue( 0 ) );
   if( ( f_cutoff_LB <= -INFshift ) || ( lb - max_error() > f_cutoff_LB ) ) {
@@ -7131,14 +7178,114 @@ void BundleSolver::update_metric( void )
  MasterPB->set_metric( nw );
  f_metric = std::move( nw );
  ++f_metric_nupd;
- if( WZNorm & ~3 )
-  NrmZFctr = INFshift;  // the norm of the subgradient is in the metric
 
  if( f_log && ( LogVerb > 0 ) )
   *f_log << std::endl << " metric updated (" << f_metric_nupd
          << "), largest change " << std::exp( spread ) << std::endl;
 
  }  // end( BundleSolver::update_metric )
+
+/*--------------------------------------------------------------------------*/
+
+const std::vector< double > & BundleSolver::stop_scale( void )
+{
+ if( f_stop_scale_ok && ( f_stop_scale.empty() ||
+                          ( v_stop_scale.size() == NumVar ) ) )
+  return( v_stop_scale );
+
+ f_stop_scale_ok = true;
+ v_stop_scale.clear();
+ if( f_stop_scale.empty() || ( ! f_Block ) )
+  return( v_stop_scale );
+
+ // the ColVariable of the static groups and then of the dynamic ones, in
+ // their storage order, take the scales in turn
+ // (Lambda2Idx is not kept when the components have all the Variable)
+ std::unordered_map< const ColVariable * , Index > pos;
+ pos.reserve( LamVcblr.size() );
+ for( Index i = 0 ; i < LamVcblr.size() ; ++i )
+  pos.emplace( LamVcblr[ i ] , i );
+ v_stop_scale.assign( NumVar , 1 );
+ Index j = 0;
+ const auto take = [ & ]( Variable & var ) {
+  if( j >= f_stop_scale.size() )
+   return;
+  const auto cv = dynamic_cast< ColVariable * >( & var );
+  if( ! cv )
+   return;
+  if( const auto it = pos.find( cv ) ; ( it != pos.end() ) &&
+                                       ( it->second < NumVar ) )
+   v_stop_scale[ it->second ] = f_stop_scale[ j ];
+  ++j;
+  };
+ for( const auto & group : f_Block->get_static_variable_groups() )
+  if( group )
+   group->for_each( std::function< void( Variable & ) >( take ) );
+ for( const auto & group : f_Block->get_dynamic_variable_groups() )
+  if( group )
+   group->for_each( std::function< void( Variable & ) >( take ) );
+
+ return( v_stop_scale );
+
+ }  // end( BundleSolver::stop_scale )
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::stop_quantities( void )
+{
+ const auto & sc = stop_scale();
+ if( ( ! MasterPB ) || ( NrEasy == NrFi ) ||
+     ( sc.empty() && MasterPB->get_metric().empty() ) ) {
+  DSTSs = DSTS;  // the norm of the stopping tests is that of the steps
+  NrmZs = NrmZ;
+  return;
+  }
+
+ // z* divided by the scales, in the plain norm: D*_{t*}( z* ) is that of
+ // the stabilizing term with no metric, i.e., ( t* / 2 ) || z ||_2^2, or
+ // t* || z ||_1 with the trust region
+ auto z = MasterPB->get_z_vector();
+ if( z.size() == sc.size() )
+  for( Index i = 0 ; i < z.size() ; ++i )
+   z[ i ] /= sc[ i ];
+
+ const double ts = std::abs( tStar );
+ if( ( MPStbl == MasterProblemBlock::kTrustRegion ) ||
+     ( MPStbl == MasterProblemBlock::kNone ) ) {
+  const double n1 = ::norm( z , 1 );
+  DSTSs = n1 > 0 ? ts * n1 : 0;
+  }
+ else {
+  const double n2 = ::norm( z , 2 );
+  DSTSs = ts / 2 * n2 * n2;
+  }
+ NrmZs = ::norm( z , WZNorm & 3 );
+
+ }  // end( BundleSolver::stop_quantities )
+
+/*--------------------------------------------------------------------------*/
+
+Index BundleSolver::load_global_pools( void )
+{
+ Index n = 0;
+ for( Index k = 0 ; k < NrFi ; ++k ) {
+  if( NrEasy && IsEasy[ k ] )
+   continue;
+  for( Index i = 0 ; i < vBPar2[ k ] ; ++i ) {
+   if( ( NrItems[ k ] >= vBPar2[ k ] ) ||
+       ( NrItems[ NrFi ] >= vBPar2.back() ) )
+    break;  // no more space for the component
+   if( ( InvItemVcblr[ k ][ i ] < vBPar2.back() ) ||  // in the bundle
+       ( ! v_c05f[ k ]->is_linearization_there( i ) ) )
+    continue;
+   add_to_bundle( k , i );
+   ++n;
+   }
+  }
+
+ return( n );
+
+ }  // end( BundleSolver::load_global_pools )
 
 /*--------------------------------------------------------------------------*/
 
@@ -7320,7 +7467,7 @@ void BundleSolver::Log1( void )
  if( ( tStar > 0 ) || ( NrmZFctr == INFshift ) )
   *f_log << " ~ D*_1( z* ) = " << read_DStart( 1 );
  else
-  *f_log << " ~ || z* || = " << NrmZ / NrmZFctr;
+  *f_log << " ~ || z* || = " << NrmZs / NrmZFctr;
 
  *f_log << " ~ Sigma = " << Sigma << std::endl << "           ";
 
@@ -7450,16 +7597,12 @@ void BundleSolver::compute_NrmZFctr( void )
    }
   }
 
- // in the metric of the stabilizing term, as NrmZ is [see set_metric()]
- const auto w = get_metric();
- if( ( ! w.empty() ) && ( ( WZNorm & 3 ) == 2 ) ) {
-  double s = 0;
+ // in the original Variable, as NrmZs is [see vdblStopScale]
+ const auto & sc = stop_scale();
+ if( ! sc.empty() )
   for( Index i = 0 ; i < NumVar ; ++i )
-   s += w[ i ] * tg[ i ] * tg[ i ];
-  NrmZFctr = std::sqrt( s );
-  }
- else
-  NrmZFctr = ::norm( tg , WZNorm & 3 );
+   tg[ i ] /= sc[ i ];
+ NrmZFctr = ::norm( tg , WZNorm & 3 );
 
  }  // end( compute_NrmZFctr )
 
@@ -8932,11 +9075,13 @@ bool BundleSolver::IsOptimal( double eps ) const
      ( UpFiLmb.back() - f_box_LB <= err ) )
   return( true );
 
- if( ( tStar > 0 ) && ( DSTS + Sigma <= err ) )
+ // the test of dbltStar, unless the bound has to be certified, which only
+ // that of dblNZEps does [see intCertBound]
+ if( ( tStar > 0 ) && ( ! CertBound ) && ( DSTSs + Sigma <= err ) )
   return( true );
 
  return( ( Sigma <= err ) &&
-         ( NrmZFctr < INFshift ) && ( NrmZ <= NrmZFctr * NZEps ) );
+         ( NrmZFctr < INFshift ) && ( NrmZs <= NrmZFctr * NZEps ) );
 
  }  // end( BundleSolver::IsOptimal )
 
