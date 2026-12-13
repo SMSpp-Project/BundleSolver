@@ -109,6 +109,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A `C05FunctionMod` of type `GlobalPoolRemoved` with `shift()` NaN, which
+  removes linearizations of a component whose value is no longer known
+  anywhere, empties the bundle of that component, as one with `which()`
+  empty does, and no longer leaves it with its other linearizations and an
+  unknown value at the stability centre: the first finite trial point then
+  became the centre whatever its value, and in the Lagrangian dual of the
+  LPs of `MMCFMaxMinSolver` (the costs zeroed, the pairs frozen one level
+  after the other, `intRstAlg` 2) the centre jumped far from the optimum,
+  the method stopped on `kLowPrecision` (or "optimal" too high) and the
+  next LP was infeasible; the other components keep their bundle
+
 - `BundleSolver` keeps t at `dbltEmpty` while some hard component has no
   subgradient, as `dbltEmpty` says, and not only while no component has
   anything in the bundle: with a vertical linearization of one component
