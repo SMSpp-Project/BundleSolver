@@ -14,17 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `MasterProblemBlock::set_metric()`], i.e., the method in the variables
   lambda_i / sqrt( w_i ) with the bundle written in the original ones, so
   that w can change between two calls of compute() with the bundle kept;
-  || z* || of the heuristics of t is in the metric, while the stopping
-  tests and the Lipschitz constants of the components stay Euclidean
-
-- `vdblStopScale` of `BundleSolver`, the scales s_j of the Variable in the
-  stopping tests: the j-th ColVariable of the Block (static groups, then
-  dynamic ones) is s_j times the original one, and the tests of `dbltStar`
-  and `dblNZEps` measure z* in the original Variable, i.e., z*_j / s_j, in
-  the plain norm also when the stabilizing term has a metric, so that they
-  stop at the same accuracy whatever the metric and the scaling, and
-  `dbltStar` and `dblNZEps` keep the meaning they have without them;
-  `LagrangianDualSolver` sets it to the factors of its scaled rows
+  || z* || of the stopping test and of the heuristics of t, and the norm
+  of the subgradient it is compared with, are in the metric, while the
+  Lipschitz constants of the components stay Euclidean
 
 - `intCertBound` of `BundleSolver`: with 1, the test of `dbltStar` alone
   does not stop the method, which goes on until the test of `dblNZEps`

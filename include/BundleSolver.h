@@ -537,23 +537,6 @@ public:
   };  // end( vint_par_type_BndSlv )
 
 /*--------------------------------------------------------------------------*/
- /// public enum for the vector-of-double parameters
- /** Public enum describing the different algorithmic parameters of
-  * vector-of-double type that BundleSolver has in addition to these of
-  * CDASolver. The value vdblLastBndSlvPar is provided so that the list can
-  * be easily further extended by derived classes. */
-
- enum vdbl_par_type_BndSlv {
-  vdblStopScale = vdblLastParCDAS ,
-  ///< the scales of the Variable in the stopping tests [see set_par()]
-
-  vdblLastBndSlvPar ///< first allowed new vector-of-double parameter
-                    /**< Convenience value for easily allow derived classes
-                     * to extend the set of vector-of-double parameters. */
-
-  };  // end( vdbl_par_type_BndSlv )
-
-/*--------------------------------------------------------------------------*/
  /// public enum for the vector-of-string parameters
  /** Public enum describing the different parameters of vector-of-string type
   * that BundleSolver has in addition to these of CDASolver. The
@@ -1365,10 +1348,11 @@ public:
   *   to stop: the method goes on until that of dblNZEps holds too, i.e.,
   *   until the lower bound (upper bound, for a maximization) that
   *   get_lb() (get_ub()) gives is certified, or another stop (MaxIter,
-  *   MaxTime, ...) comes first. It is for a caller that uses the bound, as
-  *   a Benders master does, since a stop on the test of dbltStar only says
-  *   that the value is accurate, and leaves the bound at -INF (+INF) if
-  *   z* is not "almost 0" then. With 0 either test stops.
+  *   MaxTime, ...) comes first; hence dblNZEps must be positive. It is for
+  *   a caller that uses the bound, as a Benders master does, since a stop
+  *   on the test of dbltStar only says that the value is accurate, and
+  *   leaves the bound at -INF (+INF) if z* is not "almost 0" then. With 0
+  *   either test stops.
   */
 
  void set_par( idx_type par , int value ) override;
@@ -1522,15 +1506,6 @@ public:
   *   always easy to ensure that the second stopping condition never "wrongly
   *   fires" by just setting dblNZEps == 0 (although this will make it very
   *   difficult to ever generate a valid global upper bound).
-  *
-  *   In both tests, z* (and the subgradient of the scaling factor of
-  *   intWZNorm) is measured in the original Variable [see vdblStopScale],
-  *   and the Euclidean norm is the plain one also when the stabilizing
-  *   term has a metric [see set_metric()]: the tests then measure the same
-  *   accuracy whatever the metric and the scale of the Variable, so that
-  *   dbltStar and dblNZEps keep the meaning they have without them. The
-  *   t-strategies use instead the norm of the metric, the one of the
-  *   steps.
   *
   * - dblMinNrEvls [0]: min number/fraction of non-easy C05Function evaluated
   *                     at each iteration. The solver can stop computing
@@ -1956,26 +1931,6 @@ public:
   *   with vstrNoEasy [see]. */
 
  void set_par( idx_type par , std::vector< int > && value ) override;
-
-/*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
- /// move in the vector-of-double parameters of BundleSolver
- /** Move in the given vector-of-double parameters specific of
-  * BundleSolver:
-  *
-  * - vdblStopScale [empty]: the scales \f$ s_j > 0 \f$ of the Variable in
-  *   the stopping tests [see dbltStar]: the j-th ColVariable of the Block,
-  *   counted along its static groups of Variable and then along its
-  *   dynamic ones (and not those of its sub-Blocks), is \f$ s_j \f$
-  *   times the "original" one, i.e., \f$ \lambda_j = s_j \mu_j \f$
-  *   with \f$ \mu_j \f$ the Variable of the Block, so that the j-th
-  *   entry of a subgradient in the original Variable is that of z*
-  *   divided by \f$ s_j \f$. The Variable that the vector does not reach,
-  *   and all of them if it is empty, have scale 1. A
-  *   LagrangianDualSolver that scales the relaxed constraints sets it to
-  *   the factors of their rows [see LagrangianDualSolver::intRowScaling],
-  *   so that the stopping tests do not depend on the scaling. */
-
- void set_par( idx_type par , std::vector< double > && value ) override;
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
  /// move in the vector-of-string parameters of BundleSolver
@@ -2557,12 +2512,11 @@ public:
   * this is the method in the variables \f$ \lambda_i / \sqrt{ w_i } \f$,
   * but the bundle is written in the original ones and does not depend on
   * w, which can therefore change between two calls of compute(), or at a
-  * serious step, with the bundle kept as it is. The norm of the heuristics
-  * of t follows: \f$ \| z^* \| \f$ is \f$ ( \sum_i w_i ( z^*_i )^2
-  * )^{1/2} \f$ there, while the stopping tests keep the Euclidean norm,
-  * so that they measure the same accuracy whatever w is [see dbltStar];
-  * the Lipschitz constants of the components are those of the Euclidean
-  * norm too.
+  * serious step, with the bundle kept as it is. The norms of the method
+  * follow: \f$ \| z^* \| \f$ of the stopping test and of the heuristics
+  * of t is \f$ ( \sum_i w_i ( z^*_i )^2 )^{1/2} \f$, and so is the norm
+  * of the subgradient it is compared with [see intWZNorm]; the Lipschitz
+  * constants of the components are still those of the Euclidean norm.
   * See
   *
   *    A. Frangioni, E. Gorgone, D. Meoli "A General Scaling Scheme for
@@ -2610,12 +2564,6 @@ public:
 
  [[nodiscard]] idx_type get_num_vint_par( void ) const override {
   return( idx_type( vintLastBndSlvPar ) );
-  }
-
-/*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
-
- [[nodiscard]] idx_type get_num_vdbl_par( void ) const override {
-  return( idx_type( vdblLastBndSlvPar ) );
   }
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
@@ -2766,11 +2714,6 @@ public:
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
 
- [[nodiscard]] const std::vector< double > & get_vdbl_par( idx_type par )
-  const override;
-
-/*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
-
  [[nodiscard]] const std::vector< std::string > & get_vstr_par(
                                                idx_type par ) const override;
 
@@ -2888,16 +2831,6 @@ public:
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
 
- [[nodiscard]] idx_type vdbl_par_str2idx( const std::string & name )
-  const override {
-  if( name == "vdblStopScale" )
-   return( vdblStopScale );
-
-  return( CDASolver::vdbl_par_str2idx( name ) );
-  }
-
-/*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
-
  [[nodiscard]] idx_type vstr_par_str2idx( const std::string & name )
   const override {
   static const std::map< std::string , idx_type > vstr_pars_map = {
@@ -2977,17 +2910,6 @@ public:
    return( __psname );
 
   return( CDASolver::vint_par_idx2str( idx ) );
-  }
-
-/*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
-
- [[nodiscard]] const std::string & vdbl_par_idx2str( idx_type idx )
-  const override {
-  static const std::string __psname = "vdblStopScale";
-  if( idx == vdblStopScale )
-   return( __psname );
-
-  return( CDASolver::vdbl_par_idx2str( idx ) );
   }
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
@@ -4742,14 +4664,6 @@ public:
 
  int f_metric_nupd = 0;  ///< the updates of the metric done so far
 
- /// the scales of the Variable of the Block [see vdblStopScale]
- std::vector< double > f_stop_scale;
-
- /// the same, in the order of Lambda, empty if all are 1 [see stop_scale()]
- std::vector< double > v_stop_scale;
-
- bool f_stop_scale_ok = false;  ///< whether v_stop_scale is up to date
-
  bool f_convex;          ///< true if all objectives are convex
 
  MasterProblemBlock * MasterPB;  ///< the Master Problem Block
@@ -4860,9 +4774,7 @@ public:
  double NrmD;            ///< Euclidean norm of the current direction d*
  double NrmDInf;         ///< infinity norm of the current direction d*
  double NrmZ;            ///< some norm of the aggregated subgradient z*
- double NrmZFctr;        ///< scaling factor to declare NrmZs "small"
- double DSTSs;           ///< DSTS in the original Variable [see dbltStar]
- double NrmZs;           ///< NrmZ in the original Variable [see dbltStar]
+ double NrmZFctr;        ///< scaling factor to declare NrmZ "small"
 
  // fields for events - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -4909,20 +4821,6 @@ public:
  * starting point. */
 
  void update_metric( void );
-
-/*--------------------------------------------------------------------------*/
-/* Returns the scales of the Variable in the order of Lambda [see
- * vdblStopScale], empty if all of them are 1, mapping them first if the
- * parameter or the Variable have changed. */
-
- const std::vector< double > & stop_scale( void );
-
-/*--------------------------------------------------------------------------*/
-/* Computes DSTSs and NrmZs, the quantities of the stopping tests, in the
- * original Variable and in the plain norm [see dbltStar]: they are DSTS
- * and NrmZ when there is no scale and no metric. */
-
- void stop_quantities( void );
 
 /*--------------------------------------------------------------------------*/
 /* Moves into the bundle the linearizations of the global pools that are
