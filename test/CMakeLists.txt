@@ -104,8 +104,9 @@ if (TARGET SMS++::MILPSolver)
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
     # the test reads BSPar-int.txt, BSPar-int-prox.txt, BSPar-relax.txt,
-    # BSPar-par.txt, BSCfg-int.txt, BSCfg-int-prox.txt, BSCfg-par.txt and
-    # MPBCfg-int.txt from the working directory
+    # BSPar-par.txt, BSPar-int-upcut.txt, BSCfg-int.txt, BSCfg-int-prox.txt,
+    # BSCfg-par.txt, MPBCfg-int.txt, MPBCfg-int-upcut.txt,
+    # MPBCfg-int-upcut-lp.txt and MILPCfg-int.txt from the working directory
     add_test(NAME integer_test
              COMMAND integer_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})

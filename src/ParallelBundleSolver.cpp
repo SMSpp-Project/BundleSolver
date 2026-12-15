@@ -175,7 +175,9 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
 
  // if there is nothing to parallelize here, call the base class version - - -
  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
- if( ( NrFi == 1 ) || ( MaxThread == 0 ) )
+ // with at most one "hard" component (none at all if every one is "easy",
+ // when no evaluation would ever end) the base version is the one to run
+ if( ( NrFi - NrEasy <= 1 ) || ( MaxThread == 0 ) )
   return( BundleSolver::InnerLoop( extrastep , all ) );
 
  // every component in the order of the sequential version [see the header]
