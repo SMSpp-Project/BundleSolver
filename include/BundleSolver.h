@@ -1021,12 +1021,16 @@ public:
   *     of a hard component (intBPar3, intBPar4 and intBPar6), e.g., the
   *     schedules of a pool of eps-optimal ones that the inner Solver gives
   *     with intMaxSol > 1 [see Solver::new_var_solution() and the parameter
-  *     intLPMaxSz of LagBFunction]. This is for an inner Block
-  *     whose formulation is a restriction of its problem, grown along the
-  *     way, which makes the Master Problem the one of the stabilized
-  *     structured Dantzig-Wolfe decomposition (cf. A. Frangioni, B. Gendron
-  *     "A Stabilized Structured Dantzig-Wolfe Decomposition Method"
-  *     Mathematical Programming 140(1), 45-76, 2013).
+  *     intLPMaxSz of LagBFunction]; before them, the inner Block is also
+  *     given the last solution of the Master Problem, a convex combination
+  *     of those of the inner Solver that may violate a dynamic Constraint
+  *     none of them violates (e.g., a perspective cut of a quadratic cost),
+  *     and asked to generate the Constraint it violates. This is for an
+  *     inner Block whose formulation is a restriction of its problem,
+  *     grown along the way, which makes the Master Problem the one of the
+  *     stabilized structured Dantzig-Wolfe decomposition (cf. A.
+  *     Frangioni, B. Gendron "A Stabilized Structured Dantzig-Wolfe
+  *     Decomposition Method" Mathematical Programming 140(1), 45-76, 2013).
   *
   *   - bit 6 (+64): a component whose inner Block has integer variables can
   *     be easy too, the Master Problem relaxing their integrality, which is

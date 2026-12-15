@@ -6134,6 +6134,14 @@ void BundleSolver::grow_easy( Index wFi , Index nsol )
  // then taken away, since the master reads that Objective as the one of
  // the component
  auto blck = lbf->get_inner_block();
+
+ // first, the dynamic Constraint are generated at the last solution of the
+ // master, a convex combination of those of the inner Solver that may
+ // violate some (e.g., a perspective cut of a quadratic cost) which none
+ // of them violates: the master would otherwise underestimate the
+ // component, its model going below the function
+ if( MasterPB && MasterPB->restore_easy_primal( easy_k( wFi ) ) )
+  blck->generate_dynamic_constraints();
  for( Index k = 0 ; k < std::max( nsol , Index( 1 ) ) ; ++k ) {
   if( k && ( ! lbf->compute_new_linearization( true ) ) )
    break;

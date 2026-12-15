@@ -18,7 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   their integrality; with bit 5 the inner Block also gets the following
   solutions that the inner Solver has, as many as the linearizations of a
   hard component (`intBPar3`, `intBPar4` and `intBPar6`), e.g., the
-  eps-optimal schedules of `ThermalUnitDPSolver` with `intMaxSol` above 1
+  eps-optimal schedules of `ThermalUnitDPSolver` with `intMaxSol` above 1;
+  before them, the inner Block is given the last solution of the Master
+  Problem and asked to generate the dynamic Constraint it violates, e.g.,
+  the perspective cuts of a quadratic cost that a convex combination of
+  schedules violates and none of the schedules does
 
 - an easy component whose coupling row changes all its entries has its
   terms written again in the Master Problem, and not only its constants
