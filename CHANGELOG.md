@@ -15,7 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its formulation what it lacks to describe it, as in the stabilized
   structured Dantzig-Wolfe decomposition; bit 6 (+64): a component whose
   inner Block has integer Variable can be easy, the Master Problem relaxing
-  their integrality
+  their integrality; with bit 5 the inner Block also gets the following
+  solutions that the inner Solver has, as many as the linearizations of a
+  hard component (`intBPar3`, `intBPar4` and `intBPar6`), e.g., the
+  eps-optimal schedules of `ThermalUnitDPSolver` with `intMaxSol` above 1
 
 - an easy component whose coupling row changes all its entries has its
   terms written again in the Master Problem, and not only its constants

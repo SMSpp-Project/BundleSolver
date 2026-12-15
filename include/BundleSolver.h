@@ -748,7 +748,9 @@ public:
   *   can easily counterbalance any improvement in Master Problem cost.
   *
   * - intBPar3 [1]: maximum number of new linearizations to be fetched from
-  *                 each (non-easy) C05Function at each function evaluation
+  *                 each (non-easy) C05Function at each function evaluation,
+  *                 and of solutions given to the inner Block of an easy one
+  *                 with bit 5 of intDoEasy
   *
   * - intBPar4 [1]: minimum number of new linearizations to be fetched from
   *                 each (non-easy) C05Function at each function evaluation
@@ -1014,7 +1016,12 @@ public:
   *     written in the inner Block, which is asked to add to its
   *     formulation what it lacks to describe it [see
   *     Block::generate_dynamic_variables() and
-  *     Block::generate_dynamic_constraints()]. This is for an inner Block
+  *     Block::generate_dynamic_constraints()], and so are the following
+  *     solutions that the inner Solver has, as many as the linearizations
+  *     of a hard component (intBPar3, intBPar4 and intBPar6), e.g., the
+  *     schedules of a pool of eps-optimal ones that the inner Solver gives
+  *     with intMaxSol > 1 [see Solver::new_var_solution() and the parameter
+  *     intLPMaxSz of LagBFunction]. This is for an inner Block
   *     whose formulation is a restriction of its problem, grown along the
   *     way, which makes the Master Problem the one of the stabilized
   *     structured Dantzig-Wolfe decomposition (cf. A. Frangioni, B. Gendron
@@ -3661,9 +3668,10 @@ public:
 /*--------------------------------------------------------------------------*/
  /* Gives the inner Block of the easy component wFi, just evaluated, the
   * solution of its inner Solver, for it to add to its formulation what it
-  * lacks to describe it [see intDoEasy], and cleans up its Objective. */
+  * lacks to describe it [see intDoEasy], and the following ones that the
+  * inner Solver has, up to nsol in all, and cleans up its Objective. */
 
- void grow_easy( Index wFi );
+ void grow_easy( Index wFi , Index nsol );
 
 /*--------------------------------------------------------------------------*/
  /* Writes again the terms of the easy component h in the coupling row of

@@ -6088,7 +6088,7 @@ void BundleSolver::refresh_easy_coupling( Index h , ColVariable * p )
 
 /*--------------------------------------------------------------------------*/
 
-void BundleSolver::grow_easy( Index wFi )
+void BundleSolver::grow_easy( Index wFi , Index nsol )
 {
  auto lbf = dynamic_cast< LagBFunction * >( v_c05f[ wFi ] );
  if( ! lbf )
@@ -6096,13 +6096,18 @@ void BundleSolver::grow_easy( Index wFi )
 
  // the solution of the inner Solver goes in the inner Block, which adds
  // to its formulation the Variable and the Constraint that are needed for
- // it, and the Lagrangian costs that the evaluation has written in its
- // Objective are taken away, since the master reads that Objective as the
- // one of the component
- lbf->solution_to_block();
+ // it, and so do the following ones, if the inner Solver has any; the
+ // Lagrangian costs that the evaluation has written in its Objective are
+ // then taken away, since the master reads that Objective as the one of
+ // the component
  auto blck = lbf->get_inner_block();
- blck->generate_dynamic_variables();
- blck->generate_dynamic_constraints();
+ for( Index k = 0 ; k < std::max( nsol , Index( 1 ) ) ; ++k ) {
+  if( k && ( ! lbf->compute_new_linearization( true ) ) )
+   break;
+  lbf->solution_to_block();
+  blck->generate_dynamic_variables();
+  blck->generate_dynamic_constraints();
+  }
 
  // the parts of the problem that have just got their Variable carry their
  // Lagrangian terms into those Variable, which the master gets at once in
@@ -6432,16 +6437,16 @@ bool BundleSolver::GetGi( Index wFi )
 {
  // an easy component has no linearizations: its inner Block is given the
  // solution to add what its formulation lacks to describe it [see intDoEasy]
+ // with intXtrOnNS, more than BPar4 items only after a null step
+ const Index nFtch = ( XtrOnNS && ( ! LastNS ) ) ? BPar4 : aBP3;
+
  if( NrEasy && IsEasy[ wFi ] ) {
-  grow_easy( wFi );
+  grow_easy( wFi , nFtch );
   return( true );
   }
 
  bool insrtd = false;  // keep track if anything new at all was inserted
  auto fwFi = v_c05f[ wFi ];
-
- // with intXtrOnNS, more than BPar4 items only after a null step
- const Index nFtch = ( XtrOnNS && ( ! LastNS ) ) ? BPar4 : aBP3;
 
  for( Index Ftchd = 0 ; Ftchd < nFtch ; ++Ftchd ) {
   bool diagonal = true;
