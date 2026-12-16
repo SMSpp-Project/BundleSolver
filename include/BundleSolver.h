@@ -1308,7 +1308,7 @@ public:
   *   GUROBI does) re-optimizes from it after each change of t; it is read
   *   when the Master Problem is formed.
   *
-  * - intMetricUpd [30]: the largest number of updates of the diagonal metric
+  * - intMetricUpd [0]: the largest number of updates of the diagonal metric
   *   of the stabilizing term [see set_metric()] that the method does by
   *   itself, at the serious steps; 0 means none, i.e., the metric is the
   *   one given by set_metric() (if any). The metric w minimizes the product
@@ -1338,7 +1338,10 @@ public:
   *   few subgradients, and \f$ m / G_i^2 \f$ would make the master
   *   ill-conditioned. Only the proximal stabilization has it, and not
   *   the fixed curvature of the dual MP [see intMPFixQuad]: with the
-  *   others the parameter is ignored. See
+  *   others the parameter is ignored. It is off by default: with the bundle
+  *   kept across changing problems it can stall, and with the test of
+  *   dbltStar in the norm of the metric it can miss a stop at tight
+  *   accuracy. See
   *
   *     A. Frangioni, E. Gorgone, D. Meoli "A General Scaling Scheme for
   *     Lagrangian Relaxation in Structured Optimization Problems" preprint,
@@ -2605,7 +2608,7 @@ public:
      0 ,  // intXtrLife (default value is the age of the other items)
      0 ,  // intXtrOnNS (default value is extra items at every evaluation)
      0 ,  // intMPFixQuad (default value is t in the quadratic term)
-    30 ,  // intMetricUpd (default value is 30 updates of the metric)
+     0 ,  // intMetricUpd (default value is 0, the metric not updated)
      0    // intCertBound (default value is either test stops)
      };
 

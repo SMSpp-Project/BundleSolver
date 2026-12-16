@@ -40,7 +40,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   way to the candidate on a logarithmic scale, which damps the noise of
   the estimates; a G_i below 1e-9 times the largest one counts as 0, i.e.,
   that weight is kept, since it is the numerical noise of a component of
-  which the bundle has seen few subgradients
+  which the bundle has seen few subgradients; `intMetricUpd` is 0 by
+  default, as with the bundle kept across changing problems the metric can
+  stall the method, and with the test of `dbltStar` in its norm it can miss
+  a stop at tight accuracy
 
 - `strMetricFile` of `BundleSolver`, a text file with the number of
   Variable and a weight for each, given as the diagonal metric of the
@@ -94,17 +97,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   again, before `BundleSolver` gives up with `kError`: in the Kelley cases
   of `PolyhedralFunctionBlock_test` the cuts left after a Modification
   deleted some rows did not bound the model while those in the pool did
-
-- `intMetricUpd` of `BundleSolver` is 30 by default, i.e., the method
-  updates the diagonal metric of the stabilizing term by itself at up to 30
-  serious steps, with `dblMetricStep` 0.5: on the Lagrangian dual of the
-  fixed-charge network design problem it is what, with the structural
-  scaling of `LagrangianDualSolver`, solves the most instances. It is
-  ignored with a stabilization other than the proximal one, and with the
-  fixed curvature of the dual master problem (`intMPFixQuad`); 0 gives the
-  previous behaviour. `BSCfg-metric.txt` of the tests sets it to 0, so that
-  `test_metric_e2e` still compares the metric given with the scaled
-  variables
 
 - the master problems of the tests are given to the barrier after
   `intIPMFallback` 100000 simplex iterations, with `BarConvTol` 1e-12: on
