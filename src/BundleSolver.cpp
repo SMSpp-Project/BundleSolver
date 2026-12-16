@@ -1937,6 +1937,10 @@ void BundleSolver::set_Block( Block * block )
  // correctly generate it.
  MasterPB->register_Solver( std::string( MPBSolverCfg ) );
 
+ // the Solver of the master is born here, after set_log() may have been
+ // called: it gets the log now [see set_log()]
+ MasterPB->forward_log( f_log );
+
  // the master hosts the Block only now: its Solver locks the master when it
  // is registered, sub-Block included, and the Block is locked here; it then
  // loads the problem again at its first compute() [see
@@ -9513,7 +9517,8 @@ void BundleSolver::process_outstanding_Modification( void )
  // - check if some global pool has been "hard" reset, i.e., all the
  //   linearization in there have been deleted; this is brought about by
  //   a C05FunctionMod with type() == GlobalPoolRemoved and which().empty()
- //   or by any FunctionMod that does *not* imply strong quasi-additivity
+ //   (or shift() == NaN, i.e., the value is no longer known) or by any
+ //   FunctionMod that does *not* imply strong quasi-additivity
  //   (i.e., that it is not a *C05*FunctionMod*)
  // - if a *FunctionMod* changing linearizations happens before a reset of the
  //   global pool (meaning it is found afterwards in the reverse order) it
@@ -9690,16 +9695,22 @@ void BundleSolver::process_outstanding_Modification( void )
     }  // end( if( ttmod == C05FunctionModSbst ) )
 
    // a C05FunctionMod of type GlobalPoolRemoved with which.empty() resets
-   // all the component. NothingChanged by definition does nothing (save
-   // for the shift(), that has been dealt with already) ... except
-   // possibly doing a lot, i.e., signalling the switch from convex to
-   // concave, or vice-versa, which is not allowed; all other cases
-   // will have to be dealt with later
+   // all the component. so does one with shift() == NaN, which removes
+   // linearizations of a Function whose value is no longer known anywhere,
+   // the stability centre included: the model kept without them would be
+   // compared with an unknown value at the centre, so that the first finite
+   // trial point would become the centre whatever its value; the component
+   // restarts from an empty model instead, the linearizations still in its
+   // global pool being no longer tracked and overwritten as their names are
+   // used again. NothingChanged by definition does nothing (save for the
+   // shift(), that has been dealt with already) ... except possibly doing a
+   // lot, i.e., signalling the switch from convex to concave, or vice-versa,
+   // which is not allowed; all other cases will have to be dealt with later
    if( const auto ttmod =
        memo_pointer_cast< C05FunctionMod >( tmod ) ) {
     switch( ttmod->type() ) {
      case( C05FunctionMod::GlobalPoolRemoved ):
-      if( ttmod->which().empty() ) {
+      if( ttmod->which().empty() || std::isnan( tmod->shift() ) ) {
        reset[ wFi ] = true;
        ++cntreset;
        to_delete = true;
@@ -9885,8 +9896,8 @@ void BundleSolver::process_outstanding_Modification( void )
     if( reset[ k ] ) {       // reset[ k ] ==> ! IsEasy[ k ]
      // if BundleSolver "plays nice" with other Solvers, it keeps track of
      // linearizations in the global pool even if they are not in the bundle
-     // to avoid overriding them; but there is no longer anything in the
-     // global pool, so reset any such information; do this first because
+     // to avoid overriding them; but nothing in the global pool is tracked
+     // any longer, so reset any such information; do this first because
      // MaxItem[ k ] is zeroed during the next loop
      if( ( BPar7 & 3 ) < 3 )
       std::fill( std::next( InvItemVcblr[ k ].begin() , MaxItem[ k ] ) ,
