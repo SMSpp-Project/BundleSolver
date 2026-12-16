@@ -1924,6 +1924,10 @@ void BundleSolver::set_Block( Block * block )
  // correctly generate it.
  MasterPB->register_Solver( std::string( MPBSolverCfg ) );
 
+ // the Solver of the master is born here, after set_log() may have been
+ // called: it gets the log now [see set_log()]
+ MasterPB->forward_log( f_log );
+
  // the master hosts the Block only now: its Solver locks the master when it
  // is registered, sub-Block included, and the Block is locked here; it then
  // loads the problem again at its first compute() [see

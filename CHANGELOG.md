@@ -109,6 +109,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- the Solver of the Master Problem gets the log of `BundleSolver` also when
+  `set_log()` comes before the Master Problem is built, as it does when
+  the Solver is configured before its Block is set: before, it had none,
+  and its `intLogVerb` printed nothing
+
 - A `C05FunctionMod` of type `GlobalPoolRemoved` with `shift()` NaN, which
   removes linearizations of a component whose value is no longer known
   anywhere, empties the bundle of that component, as one with `which()`
