@@ -427,6 +427,16 @@ class BundleSolverML : public BundleSolver
   *   reload the Block), but it is a hint that the training driver can read to
   *   set its re-solve loop; the default is 1, i.e. a single solve;
   *
+  * - intMLIterFirst, intMLIterLast: only the iterations of compute()
+  *   numbered from intMLIterFirst to intMLIterLast (defaults 0 and
+  *   Inf< int >(), i.e., all) are recorded for training;
+  *
+  * - intMLWindow: the recorded iterations are split in consecutive windows
+  *   of intMLWindow iterations (default Inf< int >(), i.e., one window),
+  *   each giving one Adam step of Backward(); a recurrent core keeps its
+  *   state across the windows but the gradient does not cross them
+  *   (truncated back-propagation through time);
+  *
   * - intMLModel: the recurrent core of the network, 0 = none (a
   *   feed-forward network, the default), 1 = RNN, 2 = GRU, 3 = LSTM; the
   *   state of the core is cleared at the beginning of each compute(), and

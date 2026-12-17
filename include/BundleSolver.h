@@ -66,7 +66,7 @@
  * BoxConstraint). These can be passed to the Master Problem of the bundle
  * algorithm as "easy components", see
  *
- *   A. Frangioni, E. Gorgone "Generalized Bundle Methods for Sum-Functions
+ *   A. Frangioni, E. Gorgone "Bundle Methods for Sum-Functions
  *   with "Easy" Components: Applications to Multicommodity Network Design"
  *   Mathematical Programming 145(1), 133 – 161, 2014
  *
@@ -256,7 +256,7 @@ namespace SMSpp_di_unipi_it
  * OneVarConstraint). These can be passed to the Master Problem of the bundle
  * algorithm as "easy components", see
  *
- *   A. Frangioni, E. Gorgone "Generalized Bundle Methods for Sum-Functions
+ *   A. Frangioni, E. Gorgone "Bundle Methods for Sum-Functions
  *   with "Easy" Components: Applications to Multicommodity Network Design"
  *   Mathematical Programming 145(1), 133–161, 2014
  *
@@ -753,42 +753,49 @@ public:
   * - intBPar4 [1]: minimum number of new linearizations to be fetched from
   *                 each (non-easy) C05Function at each function evaluation
   *
-  * - intBPar6 [0]: together with the double parameters dblBPar3, dblBPar4
-  *                 and dblBPar5, controls how the actual number of
-  *   linearization that are requested to the C05Function evolves as the
-  *   algorithm proceeds; note that what varies in practice is the maximum
-  *   number, as it is always legal for the C05Function to refuse giving
-  *   other items, although the BundleSolver will complain and
-  *   stop if less than BPar4 are given. In BundleSolver,
-  *   the number
+  * - intBPar6 [0]: together with dblBPar5, controls how the number aBP3
+  *                 of linearizations requested to each (non-easy)
+  *   C05Function at each evaluation evolves as the algorithm proceeds,
+  *   between intBPar4 and intBPar3 (what varies in practice is the
+  *   maximum number, as it is always legal for the C05Function to refuse
+  *   giving other items, although BundleSolver complains and stops if
+  *   fewer than intBPar4 are given). The rules use the estimate
+  *   \f[
+  *     \epsilon_U = \frac{ \sigma + D^*_{t^*}( z^* ) }
+  *                       { \max\{ |f(\bar{x})| , 1 \} }
+  *   \f]
+  *   of the relative gap of the stability center \f$\bar{x}\f$, where
+  *   \f$\sigma = \sum_i f_{i,B}^*( z_i^* ) + \sigma_L( w )\f$ and
+  *   \f$z^* = - \sum_i z_i^*\f$ is the optimal solution of the
+  *   stabilized Dual Master Problem; IsOptimal() returns true if
+  *   \f$\epsilon_U \leq\f$ RelAcc, hence \f$\rho = \f$ RelAcc /
+  *   \f$\epsilon_U < 1\f$ and \f$\rho\f$ typically increases as the
+  *   algorithm proceeds. With \f$b = \f$ intBPar4 if dblBPar5 > 0 and
+  *   \f$b = \f$ intBPar3 otherwise, and \f$\beta = \f$ dblBPar5:
   *
-  *      EpsU = ( Sigma + D_{tStar}*( z* ) ) / max( | FiVal | , 1 ) ,
+  *    0: aBP3 = intBPar3, never changed;
   *
-  *   where Sigma = Sum_i Fi[ i ]_{B,Lambda}*( z[ i ]* ) + sigma_L( w ) and
-  *   z* = - Sum_i z[ i ]* is the optimal solution of the stabilized Dual
-  *   Master Problem, and FiVal = Sum_i Fi[ i ]( Lambda ) is the function
-  *   value in the current point, is used as an estimate of the relative
-  *   gap between the current and the optimal solution; that is, IsOptimal()
-  *   returns true if EpsU <= RelAcc. Thus, the number RelAcc / EpsU is
-  *   always smaller than one, and typically increases as the algorithm
-  *   proceeds. Depending on the value of intBPar6, the following formulae
-  *   for the actual value of BPar3, aBP3, are used:
+  *    1: aBP3 starts at \f$b\f$ and is increased by 1 every
+  *       \f$\beta\f$ iterations if \f$\beta > 0\f$, decreased by 1
+  *       every \f$-\beta\f$ iterations if \f$\beta < 0\f$;
   *
-  *    0: aBP3 is set to BPar3 and never changed;
+  *    2: aBP3 \f$= b + [ \beta \rho ]\f$;
   *
-  *    1: if BPar5 > 0 then aBP3 is initialized to BPar4 and increased
-  *        every BPar5 iterations, while if BPar5 <= 0 then aBP3 is
-  *        initialized to BPar3 and decreased every - BPar5 iterations;
+  *    3: aBP3 \f$= b + [ \beta \sqrt{\rho} ]\f$;
   *
-  *    2: aBP3 is set to
-  *       ( BPar5 > 0 ? BPar4 : BPar3 ) + BPar5 * ( RelAcc / EpsU )
+  *    4: aBP3 \f$= b + [ \beta / \log_{10}( 1 / \rho ) ]\f$,
   *
-  *    3: aBP3 is set to
-  *       ( BPar5 > 0 ? BPar4 : BPar3 ) + BPar5 / sqrt( EpsU / RelAcc )
+  *   with \f$[ \cdot ]\f$ the truncation to an integer.
   *
-  *    4: aBP3 is set to
-  *       ( BPar5 > 0 ? BPar4 : BPar3 ) + BPar5 / log10( EpsU / RelAcc )
-  *
+  *   In all cases aBP3 is then clipped to [ intBPar4 , intBPar3 ], and
+  *   nothing changes if dblBPar5 == 0. Rules 2-4 are only applied when
+  *   a finite upper estimate of the function value at the current point
+  *   is available. These are heuristic rules of BundleSolver, with no
+  *   source in the literature: with dblBPar5 > 0 the number grows from
+  *   intBPar4 towards intBPar3 as the gap closes (few linearizations
+  *   early, when the model is far from the function anyway, more near
+  *   the optimum), with dblBPar5 < 0 it shrinks from intBPar3.
+
   * - intBPar7 [3]: This parameter, coded bit-wise, controls if
   *                 BundleSolver "tries to play nice" with any
   *   other Solver that may concurrently be using the same C05Function. The
@@ -841,7 +848,8 @@ public:
   *       Solver should complain if the weaker constraint is removed
   *       provided that the better one is added), still the old
   *       linearization is kept in the global pool (but not in the bundle)
-  *       unless it is strictly necessary to do so.
+  *       unless it is strictly necessary to do so. Note that this
+  *       setting is not implemented yet, and 2 is currently handled as 1.
   *
   *   = 3 means that BundleSolver will immediately delete from
   *       the global pool any linearization that it removes from the
@@ -904,12 +912,13 @@ public:
   *              v < tSPar2 * EpsU * | FiVal |
   *
   *    11 (+12): the "balancing" long-term t-strategy is used, where the two
-  *              terms D*_t( -z* ) and Sigma* are kept of "roughly the same
-  *              size": if D*_1( -z* ) <= tSPar2 * Sigma* then t increases
-  *              are inhibited (increasing t causes a decrease of D*_1( -z* )
-  *              that is already small), if tSPar2 * D*_1( -z* ) >= Sigma*
-  *              then t decreases are inhibited (decreasing t causes an
-  *              increase of D*_1( -z* ) that is already big)
+  *              terms D*_t*( -z* ) and Sigma* are kept of "roughly the same
+  *              size": if D*_t*( -z* ) <= tSPar2 * Sigma* then t increases
+  *              are inhibited at a SS (increasing t causes a decrease of
+  *              D*_t*( -z* ) that is already small), if tSPar2 * D*_t*( -z* )
+  *              >= | Sigma* | then t decreases are inhibited at a NS
+  *              (decreasing t causes an increase of D*_t*( -z* ) that is
+  *              already big)
   *
   *   These three long-term t-strategies are mutually exclusive. The following
   *   2 bits (bit 4 and 5) of inttSPar1 can instead be used to specify
@@ -917,9 +926,10 @@ public:
   *   following values:
   *
   *    bit 4: 1 (+16) if the "endgame" t-strategy is used, where if
-  *           D*_t*( -z* ) = ( | t* | / 2 ) || z* ||^2 is "small" (~ 1/10 of
-  *           the current absolute epsilon) t is decreased no matter what the
-  *           other strategies dictated.
+  *           D*_t*( -z* ) = ( | t* | / 2 ) || z* ||^2 is "small" (below 1/10
+  *           of the epsilon of the stopping test, see dblRelAcc and
+  *           dblAbsAcc) t is decreased no matter what the other strategies
+  *           dictated.
   *           The rationale is that we are "towards the end" of the
   *           optimization and here t needs decrease. However, note that
   *           having D*_t*( -z* ) "small" is no guarantee that we actually
@@ -930,11 +940,43 @@ public:
   *
   *   The following 2 bits (bits 6 and 7) dictate which of the available
   *   heuristics are used to select t during a SS, if this is activated (see
-  *   the bit 0). There are four heuristics available. The first three are
-  *   based on a quadratic interpolation of the function based on known data,
-  *   differing about which three of the four data points available (function
-  *   values and derivatives in 0 and t) are used, while the fourth one is
-  *   the so-called reversal form of the poorman's quasi-Newton update.
+  *   the bit 0). There are four heuristics available. With
+  *   \f$d^* = - t z^*\f$ the step, g the new subgradient at
+  *   \f$\bar{x} + d^*\f$, \f$\alpha\f$ its linearization error at
+  *   \f$\bar{x}\f$ and \f$\Delta f = f( \bar{x} + d^* ) - f( \bar{x} )\f$
+  *   (its lower estimate when not all components have been evaluated),
+  *   the first three fit a quadratic \f$m( \tau )\f$ to some of the data
+  *   \f$m'( 0 ) = -\| z^* \|^2\f$, \f$m( t ) = \Delta f\f$ and
+  *   \f$m'( t ) = \langle g , d^* \rangle / t\f$, together with a value at
+  *   0, and return its minimizer:
+  *   \f[
+  *     t_1 = \frac{ t^2 \| z^* \|^2 }
+  *                { 2 ( \Delta f + t \| z^* \|^2 + \sigma^* ) } , \quad
+  *     t_2 = t \, \frac{ 2 \alpha - \langle g , d^* \rangle }{ 2 \alpha } ,
+  *     \quad
+  *     t_3 = \frac{ t \| z^* \|^2 }
+  *                { \langle g , d^* \rangle / t + \| z^* \|^2 }
+  *   \f]
+  *   (Heuristic1 uses \f$m( 0 ) = -\sigma^*\f$, \f$m'( 0 )\f$ and
+  *   \f$m( t )\f$, Heuristic2 \f$m( 0 ) = 0\f$, \f$m( t )\f$, in the form
+  *   \f$\langle g , d^* \rangle - \alpha\f$, and \f$m'( t )\f$, Heuristic3
+  *   the two derivatives only, which fix the minimizer; when
+  *   the quadratic is not convex the result is dbltMaior or dbltMinor by
+  *   the sign of its slope); these are our construction, the derivation
+  *   is in BundleSolver.cpp. The fourth is the reversal form of the
+  *   poorman's quasi-Newton update
+  *   \f[
+  *     t_4 = t + \frac{ \langle g - z^* , d^* \rangle }
+  *                    { \| g - z^* \|^2 }
+  *   \f]
+  *   [C. Lemarechal, C. Sagastizabal, "Variable Metric Bundle Methods:
+  *   from Conceptual to Implementable Forms", Math. Program. 76(3), 1997;
+  *   P.A. Rey, C. Sagastizabal, "Dynamical Adjustment of the
+  *   Prox-Parameter in Bundle Methods", Optimization 51(2), 2002], meant
+  *   for a SS. The proposed t then goes through the long-term
+  *   t-strategies and the factors dblmxIncr, dblmnIncr, dblmxDecr,
+  *   dblmnDecr; no heuristic is used with the level and trust-region
+  *   stabilizations, nor at a SS with the doubly stabilized one.
   *   The setting of the bits is:
   *
   *     00 (+  0):  Heuristic1 is used
@@ -956,7 +998,14 @@ public:
   *   exp( - dbltSPar4 c ), with c the cosine of the angle between the new
   *   subgradient g and the step d from the stability center to the trial
   *   point, i.e., t increases if < g , d > < 0 (the step was too short)
-  *   and decreases if < g , d > > 0 (it was too long).
+  *   and decreases if < g , d > > 0 (it was too long). This is our
+  *   construction: by convexity \f$f( \bar{x} + d ) - f( \bar{x} ) \leq
+  *   \langle g , d \rangle\f$, and along the path \f$d( t )\f$ of the
+  *   proximal master the derivative of \f$f( \bar{x} + d( t ) )\f$ is
+  *   about \f$\langle g , d \rangle / t\f$, so the sign of the cosine
+  *   tells whether a larger or a smaller t would have done better, and
+  *   the factor is within \f$[ e^{-\beta} , e^{\beta} ]\f$, with
+  *   \f$\beta\f$ = dbltSPar4.
   *
   * - intMaxNrEvls [2]: max number of function evaluations for each
   *                (non-easy) C05Function for each iteration; multiple
@@ -1130,9 +1179,68 @@ public:
   *              note that the values of these bits is only significant if
   *              at least one among the bits 0, 1 and 2 is 1.
   *
-  * - intMPStbl [0]: type of stabilization to be used for the Master Problem.
-  *                  Please see [MasterProblemBlock.h:207] for the currently
-  *                  implemented stabilization type.
+  *   The cutoffs are those of the incremental bundle method [W. van
+  *   Ackooij, A. Frangioni, "Incremental Bundle Methods Using Upper
+  *   Models", SIAM J. Optim. 28(1), 2018]. With \f$\bar{\tau}\f$ and
+  *   \f$\underline{\tau}\f$ the upper and lower targets of dblm2 and
+  *   dblm1, \f$\bar{f}( x )\f$ and \f$\underline{f}( x )\f$ the current
+  *   upper and lower estimates of the total value at the trial point x
+  *   (\f$\bar{f}_k\f$, \f$\underline{f}_k\f$ those of component k),
+  *   \f$v^* = \sum_k v_k^*\f$ the predicted decrease and
+  *   \f$\Delta^* = D^*_t( z^* ) + \sigma^*\f$, component k gets
+  *   \f[
+  *     \bar{u}_k = \max\{ \, \bar{\tau} - ( \bar{f}( x ) - \bar{f}_k( x ) )
+  *                 \, , \, \bar{f}_k( \bar{x} ) + v_k^*
+  *                 - m_2 \beta_k v^* \, \}
+  *   \f]
+  *   \f[
+  *     \underline{u}_k = \min\{ \, \underline{\tau}
+  *                 - ( \underline{f}( x ) - \underline{f}_k( x ) )
+  *                 \, , \, \bar{f}_k( \bar{x} ) + v_k^*
+  *                 + | m_1 | \beta_k \Delta^* \, \}
+  *   \f]
+  *   (the first term only if the current estimate is finite), set as
+  *   dblUpCutOff / dblLwCutOff of the component scaled by its weight
+  *   (with sign and roles exchanged for concave components). The second
+  *   term splits the required decrease among the components by
+  *   \f$\beta_k\f$, so that the SS test holds if every component meets
+  *   its share (and symmetrically for the NS test), the first is what
+  *   component k alone has to reach given the current estimates of the
+  *   others, and the component may stop as soon as it crosses either
+  *   cutoff. No cutoff is set
+  *   if either test holds already, or if some component has no
+  *   linearization yet. The accuracy of bit 2 is
+  *   \f$( \bar{u}_k - \underline{u}_k ) / \max\{ 1 ,
+  *   |\bar{f}_k( \bar{x} )| \}\f$, the one of bit 3 is (slightly
+  *   above) \f$\epsilon_U\f$ of intBPar6; it is never below dblRelAcc.
+  *
+  * - intMPStbl [0]: type of stabilization of the Master Problem, i.e.,
+  *                  the value of MasterProblemBlock::stabilization_type
+  *   [see MasterProblemBlock.h]:
+  *
+  *    0: proximal, the term \f$ \frac{1}{2t} \| x - \bar{x} \|_2^2 \f$
+  *       of the generalized bundle method [A. Frangioni, "Generalized
+  *       Bundle Methods", SIAM J. Optim. 13(1), 2002];
+  *
+  *    1: level, the constraint \f$ f_B( x ) \leq f_{lev} \f$ with the
+  *       target \f$ f_{lev} \f$ moved by dblLStabM, dblLStabDlt,
+  *       dblLStabIncr and dblLStabSmall [C. Lemarechal, A. Nemirovskii,
+  *       Yu. Nesterov, "New Variants of Bundle Methods", Math. Program.
+  *       69, 1995];
+  *
+  *    2: doubly stabilized, proximal and level together [W. de Oliveira,
+  *       M. Solodov, "A Doubly Stabilized Bundle Method for Nonsmooth
+  *       Convex Optimization", Math. Program. 156, 2016];
+  *
+  *    3: none, the cutting-plane master of Kelley [J.E. Kelley, "The
+  *       Cutting-Plane Method for Solving Convex Programs", J. SIAM 8(4),
+  *       1960];
+  *
+  *    4: trust region, the box
+  *       \f$ \| x - \bar{x} \|_\infty \leq t \f$ in place of the
+  *       proximal term, a special case of the stabilizing terms of the
+  *       generalized bundle method [Frangioni, 2002].
+  *
   *   In doubly-stabilized mode (2), each serious step sets
   *   t_new = t * (1 + level multiplier), subject to dbltMinor/dbltMaior.
   *   This overrides serious-step t heuristics, the intMnSSC gate for t,
@@ -1190,14 +1298,30 @@ public:
   *                    form, while 1 selects the iterate form, where the
   *                    primal variables are the absolute point x and the
   *                    constants of the primal cuts are raw [see
-  *                    MasterProblemBlock::set_v2_form()].
+  *                    MasterProblemBlock::set_v2_form()]. A cut with
+  *   subgradient \f$g_i\f$ and linearization error \f$\alpha_i\f$ at
+  *   the stability center \f$\bar{x}\f$ reads
+  *   \f$v \geq \langle g_i , d \rangle - \alpha_i\f$ in the variable
+  *   \f$d = x - \bar{x}\f$ in the displacement form (constants close to
+  *   0 at the cuts that matter, re-shifted at each move of the center),
+  *   and \f$v \geq \langle g_i , x \rangle + f( \bar{x} ) - \alpha_i
+  *   - \langle g_i , \bar{x} \rangle\f$ in the variable x in the iterate
+  *   form, whose constants do not depend on \f$\bar{x}\f$. The two
+  *   problems are the same.
   *
   * - intMPHScaling [1]: bit-wise numerical scaling of the
   *                     PolyhedralFunctionBlock representing each hard
   *                     component in the Master Problem:
   *                     bit 0 enables local row scaling, bit 1 enables global
   *                     epigraph scaling. Hence 0 = none, 1 = local only,
-  *                     2 = global only, 3 = both. The default is the local
+  *                     2 = global only, 3 = both. Local scaling multiplies
+  *   the row \f$\langle a_i , x \rangle + b_i\f$ of each cut by
+  *   \f$1 / \sqrt{ \max\{ 1 , \| a_i \|_\infty , | b_i | \} }\f$,
+  *   global scaling the epigraph variable by one factor given by the same
+  *   formula on the median of these measures over the rows (recomputed
+  *   only when the median moves by more than two orders of magnitude)
+  *   [see PolyhedralFunctionBlock]; both are our construction, and leave
+  *   the problem unchanged. The default is the local
   *   row scaling, which costs nothing where it is not needed (the times of
   *   the instances that are well conditioned change by less than the noise)
   *   and rescues the instances whose rows differ by orders of magnitude,
@@ -1246,7 +1370,12 @@ public:
   *   lambda ), lambda being the multiplier of the level row, i.e., of the
   *   proximal parameters the level steps have implicitly used; from there on
   *   the method is proximal, with the usual rules for t. With 0 the doubly
-  *   stabilized method is used throughout.
+  *   stabilized method is used throughout. The values
+  *   \f$t ( 1 + \lambda )\f$ are those the doubly stabilized method
+  *   gives to t at a serious step [W. de Oliveira, M. Solodov, Math.
+  *   Program. 156, 2016, Algorithm 2.4], i.e., the proximal parameters
+  *   that the level row has chosen; the geometric mean and the switch are
+  *   our construction.
   *
   * - intIntVars [0]: with 0 every Variable of the C05Function is treated as
   *   continuous, even when ColVariable::is_integer() says otherwise, so that
@@ -1291,7 +1420,10 @@ public:
   * - intMPFixQuad [0]: with 1, the dual Master Problem with the proximal
   *   stabilization keeps its quadratic term fixed and has t in the
   *   coefficients of z in its rows instead [see
-  *   MasterProblemBlock::set_fixed_curvature()]: the same problem, but a
+  *   MasterProblemBlock::set_fixed_curvature()]: with
+  *   \f$z' = \sqrt{t} \, z\f$ the term \f$( t / 2 ) \| z \|_2^2\f$
+  *   becomes \f$( 1 / 2 ) \| z' \|_2^2\f$, and \f$z_j\f$ appears as
+  *   \f$z'_j / \sqrt{t}\f$ in the rows. It is the same problem, but a
   *   Solver that drops the basis when the quadratic term changes (as
   *   GUROBI does) re-optimizes from it after each change of t; it is read
   *   when the Master Problem is formed. */
@@ -1541,7 +1673,7 @@ public:
   *                    after a NS the new value of t must be >= t * dblmxDecr
   *   (t is the previous value). It must be dblmxDecr <= dblmnDecr < 1.
   *
-  * - dblmnDecr [0.66]: maximum decreasing t-factor: each time t is decreased
+  * - dblmnDecr [0.66]: minimum decreasing t-factor: each time t is decreased
   *                     after a NS the new value of t must be <= t * dblmnDecr
   *   (t is the previous value). It must be dblmxDecr <= dblmnDecr < 1.
   *
@@ -1687,6 +1819,24 @@ public:
   *   The consecutive-SS counter is reset when this significant level update is
   *   performed.
   *
+  *   Pure level stabilization also escapes stagnation, with or without a
+  *   lower bound: after \f$\max\{ 3 , \f$ intMnNSC \f$\}\f$ steps,
+  *   with no sizable change of Fi in between, in which the master
+  *   direction is tiny
+  *   (\f$D^*_1( z^* ) \leq\f$ dblLStabSmall
+  *   \f$\cdot \max\{ D^*_t( z^* ) + \sigma^* , \epsilon \}\f$, with
+  *   \f$\epsilon\f$ the absolute accuracy, while
+  *   \f$D^*_t( z^* ) + \sigma^* > \epsilon\f$) and so is the change of
+  *   Fi, then
+  *
+  *        Delta <- dblLStabIncr^2 * Delta ,
+  *
+  *   at least dblLStabDlt * max( | Fi | , 1 ) without a reliable lower
+  *   bound, and within [ dblLStabDlt * gap , ( 1 - dblLStabM ) * gap ]
+  *   with one, gap being the distance from Fi to the bound. One ordinary
+  *   increase is immediately undone by the NS rule on the cycling cases
+  *   that motivate the rule, hence the square; this is our construction.
+  *
   * - dblLStabSmall [1e-2]: threshold used with dblLStabIncr while no reliable
   *   lower bound is known. The Delta increase above is performed only if the
   *   relative model-error ratio
@@ -1780,7 +1930,12 @@ public:
   *   are moved to the stability centre at each move of it, with a positive
   *   value they are moved only when the centre is farther than that from
   *   the point they were last moved to (in the infinity norm), the rest of
-  *   the shift being carried by the coefficients of z. Only the dual Master
+  *   the shift being carried by the coefficients of z: with
+  *   \f$x_{ref}\f$ that point, the cuts are written at \f$x_{ref}\f$ and
+  *   z has the linear term \f$s \, \langle \bar{x} - x_{ref} , z
+  *   \rangle\f$ (s = -1 for a convex function, 1 for a concave one),
+  *   and \f$x_{ref}\f$ is set to \f$\bar{x}\f$ when
+  *   \f$\| \bar{x} - x_{ref} \|_\infty >\f$ dblMPXRefTol. Only the dual Master
   *   Problem has it, the primal one ignoring the value, and the Master
   *   Problem is the same for any value, which only trades the cost of a move
   *   of the centre against the size of the constants of the cuts; under
@@ -2512,7 +2667,7 @@ public:
    10 ,     // dblmxIncr
    1.5 ,    // dblmnIncr
    0.1 ,    // dblmxDecr
-   0.66 ,   // dblmmDecr
+   0.66 ,   // dblmnDecr
    1e+6 ,   // dbltMaior
    1e-6,    // dbltMinor
    1 ,      // dbltInit

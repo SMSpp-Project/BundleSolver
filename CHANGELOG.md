@@ -40,6 +40,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- the Doxygen of `intTrgtMng` gives the cutoffs of each component in
+  formula, those of the incremental bundle method of van Ackooij and
+  Frangioni (2018), and the accuracies of bits 2 and 3
+
+- the Doxygen of `inttSPar1` gives the t of Heuristic1-4 in formula, the
+  first three as our construction and the fourth with its sources
+  (Lemarechal and Sagastizabal 1997, Rey and Sagastizabal 2002), and the
+  argument of Heuristic5 (`dbltSPar4`); the title of Rey and Sagastizabal
+  2002 in `BundleSolver.cpp` is the right one
+
+- the Doxygen of `intMPStbl` lists its values 0-4 with the source of each
+  stabilization, that of `intTDisc` says where t (1 + lambda) comes from,
+  and that of `dblLStabIncr` gives the stagnation rule of the pure level
+  stabilization, which multiplies Delta by `dblLStabIncr` squared
+
+- the Doxygen of `intMPV2Form`, `intMPHScaling`, `intMPFixQuad` and
+  `dblMPXRefTol` gives the cuts, the scaling factors and the changes of
+  variable in formula, and that of `BundleSolverML` documents
+  `intMLIterFirst`, `intMLIterLast` and `intMLWindow`
+
 - the master problems of the tests are given to the barrier after
   `intIPMFallback` 100000 simplex iterations, with `BarConvTol` 1e-12: on
   large data the simplex of the QP may otherwise stall for millions of
@@ -108,6 +128,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cmake/FindCPLEX.cmake` and `cmake/FindGUROBI.cmake`, which nothing used
 
 ### Fixed
+
+- the Doxygen of `intBPar6` names `dblBPar5`, the only parameter it works
+  with, instead of the nonexistent `dblBPar3` and `dblBPar4`, and gives its
+  rules in formula with the clipping to [`intBPar4`, `intBPar3`]; that of
+  `intMPStbl` points to `MasterProblemBlock::stabilization_type` instead of
+  a stale line number, and `dblmnDecr` is the minimum decreasing t-factor,
+  not the maximum
+
+- the title of Frangioni and Gorgone (2014) in `BundleSolver.h` and in the
+  README is the published one, "Bundle Methods for Sum-Functions with
+  'Easy' Components"
 
 - the Solver of the Master Problem gets the log of `BundleSolver` also when
   `set_log()` comes before the Master Problem is built, as it does when

@@ -7513,7 +7513,7 @@ double BundleSolver::Heuristic3( void )
  * A more refined version of the same is proposed in
  *
  *  P.A. Rey and C. Sagastizabal. Dynamical adjustment of the prox-parameter
- *  in variable metric bundle methods. Optimization, 51(2):423-447, 2002
+ *  in bundle methods. Optimization, 51(2):423-447, 2002
  *
  * It should be noted that this heuristic is explicitly developed for being
  * used at SS only.
