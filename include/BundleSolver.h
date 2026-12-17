@@ -904,12 +904,16 @@ public:
   *
   *    01 (+ 4): the "soft" long-term t-strategy is used: the value EpsU is
   *              maintained (cf. intBPar6) which estimates the current
-  *              relative error, and decreases of t are inhibited whenever
-  *              v < tSPar2 * EpsU * | FiVal |
+  *              relative error, and decreases of t at a NS are inhibited
+  *              whenever | v* | <= tSPar2 * EpsU * eps, with eps the
+  *              accuracy of the stopping test (see dblRelAcc and dblAbsAcc)
   *
-  *    10 (+ 8): the "hard" long-term t-strategy is used: the value EpsU is
-  *              maintained as above, and t is increased whenever
-  *              v < tSPar2 * EpsU * | FiVal |
+  *    10 (+ 8): the "hard" long-term t-strategy is used: decreases of t at
+  *              a NS are inhibited as above, and furthermore, whenever
+  *              | v* | <= tSPar2 * EpsU * max( | FiVal | , 1 ), before the
+  *              trial point is formed t is set (but not above dbltStar) to
+  *              the value at which the sensitivity analysis of the master
+  *              problem predicts | v* | to reach that threshold
   *
   *    11 (+12): the "balancing" long-term t-strategy is used, where the two
   *              terms D*_t*( -z* ) and Sigma* are kept of "roughly the same

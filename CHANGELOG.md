@@ -129,6 +129,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- the Doxygen of `inttSPar1` says that the soft and hard t-strategies inhibit
+  the decreases of t at a null step when |v*| <= tSPar2 EpsU eps, eps the
+  accuracy of the stopping test, and that the hard one also sets t by the
+  sensitivity analysis of the master problem
+
 - the Doxygen of `intBPar6` names `dblBPar5`, the only parameter it works
   with, instead of the nonexistent `dblBPar3` and `dblBPar4`, and gives its
   rules in formula with the clipping to [`intBPar4`, `intBPar3`]; that of
