@@ -203,6 +203,7 @@ static constexpr Index kBLTTS = 12;   // "balancing" long-term t-strategy
 static constexpr Index kEGTTS = 16;   // "endgame" long-term t-strategy
 static constexpr Index tSPHMsk1 = 192;  // mask for heuristics: bits 6 and 7
 static constexpr Index tSPHMsk2 = 768;  // mask for heuristics: bits 7 and 8
+static constexpr Index kKwlTS = 2048;   // Kiwiel's proximity control at a NS
 
 static constexpr unsigned char RstAlg = 1;  // don't reset algorithmic params
 static constexpr unsigned char RstCrr = 2;  // don't reset current point to
@@ -2337,6 +2338,12 @@ void BundleSolver::set_par( idx_type par , double value )
                "BundleSolver::set_par: tSPar4 must be >= 0" ) );
    tSPar4 = value;
    break;
+  case( dbltSPar5 ):
+   if( std::isnan( value ) || ( value < 0 ) )
+    throw( std::invalid_argument(
+               "BundleSolver::set_par: tSPar5 must be >= 0" ) );
+   tSPar5 = value;
+   break;
   case( dbltEmpty ):
    tEmpty = value;
    break;
@@ -2773,6 +2780,7 @@ double BundleSolver::get_dbl_par( idx_type par ) const
   case( dblIntFeasTol ): return( IntFeasTol );
   case( dblMPXRefTol ):  return( MPXRefTol );
   case( dbltSPar4 ):     return( tSPar4 );
+  case( dbltSPar5 ):     return( tSPar5 );
   case( dbltEmpty ):     return( tEmpty );
   default:               return( CDASolver::get_dbl_par( par ) );
   }
@@ -3624,7 +3632,7 @@ void BundleSolver::recover_level_master( const char * reason )
  f_aggregate_valid = false;
  Zvalid.assign( NrFi , false );
  vStar.assign( NrFi + 1 , INFshift );
- Sigma = DSTS = DST = NrmZ = EpsU = INFshift;
+ Sigma = DSTS = DST = NrmZ = NrmZ2 = EpsU = INFshift;
  if( level_gap_closed() ) {
   Result = kOK;
   return;
@@ -4396,33 +4404,38 @@ void BundleSolver::FormD_once( void )
  NrmD = sqrt( NrmD );
 
  // Reuse ||d*|| for the Euclidean norm when the stabilization provides a
- // scalar relation to MPB's aggregate, including the box/domain normals.
- NrmZ = 0;
+ // scalar relation to MPB's aggregate, including the box/domain normals;
+ // NrmZ2 is the Euclidean norm, which the t heuristics read, and NrmZ the
+ // one of intWZNorm, which the stopping test reads
+ NrmZ = NrmZ2 = 0;
  if( MasterPB ) {
   double step_scale = 0.0;
-  if( ( WZNorm & 3 ) == 2 ) {
-   if( MasterPB->uses_pure_level_aggregation() )
-    step_scale = MasterPB->get_level_multiplier();  // d* = -omega z*
-   else if( MPStbl == MasterProblemBlock::kProximal ||
-            MPStbl == MasterProblemBlock::kDoublyStabilized ||
-            MPStbl == MasterProblemBlock::kLevel ) {
-    // This includes the initial level probe. The primal getter returns
-    // -d*/t here; the dual getter also divides the raw aggregate by the
-    // mass of the rows [see MasterProblemBlock::aggregate_mass()].
-    step_scale = MasterPB->get_t();
-    if( ! UsesPrimalMaster() )
-     step_scale *= MasterPB->aggregate_mass();
-    }
+  if( MasterPB->uses_pure_level_aggregation() )
+   step_scale = MasterPB->get_level_multiplier();  // d* = -omega z*
+  else if( MPStbl == MasterProblemBlock::kProximal ||
+           MPStbl == MasterProblemBlock::kDoublyStabilized ||
+           MPStbl == MasterProblemBlock::kLevel ) {
+   // This includes the initial level probe. The primal getter returns
+   // -d*/t here; the dual getter also divides the raw aggregate by the
+   // mass of the rows [see MasterProblemBlock::aggregate_mass()].
+   step_scale = MasterPB->get_t();
+   if( ! UsesPrimalMaster() )
+    step_scale *= MasterPB->aggregate_mass();
    }
 
-  if( step_scale > 0.0 && std::isfinite( step_scale ) )
-   NrmZ = NrmD / step_scale;
-  else {
+  const bool scalar = ( step_scale > 0.0 ) && std::isfinite( step_scale );
+  if( scalar )
+   NrmZ2 = NrmD / step_scale;
+  if( ( ! scalar ) || ( ( WZNorm & 3 ) != 2 ) ) {
    // Other norms/stabilizations, or an unusable scalar denominator:
    // retain get_z_vector()'s handling of the aggregate and zero mass.
    auto tZ = MasterPB->get_z_vector();
-   NrmZ = ::norm( tZ , WZNorm & 3 );
+   if( ! scalar )
+    NrmZ2 = ::norm( tZ , 2 );
+   NrmZ = ( ( WZNorm & 3 ) == 2 ) ? NrmZ2 : ::norm( tZ , WZNorm & 3 );
    }
+  else
+   NrmZ = NrmZ2;
   }
 
  // with no hard component there is no aggregate to take the norm of, and
@@ -4430,7 +4443,7 @@ void BundleSolver::FormD_once( void )
  // zero: the master problem is the problem, and the essential subgradient at
  // its optimum is zero
  if( NrEasy == NrFi )
-  NrmZ = NrmD = NrmDInf = 0;
+  NrmZ = NrmZ2 = NrmD = NrmDInf = 0;
 
  // if still needed, compute the scaling factor for z*
  if( NrmZFctr == INFshift )
@@ -4837,8 +4850,12 @@ int BundleSolver::continuous_step( Index cnt , bool doubly_stabilized ,
    BLOG( 1 , "Up1(" << - LwFiLmb1.back() << ") <= UpTrgt(" << - LwTrgt
              << ")" );
 
+  // Kiwiel's proximity control replaces the heuristic at a NS
+  const bool kiwiel = ( ! UsesPureLevelStabilization() ) &&
+                      ( ! trust_region ) && ( tSPar1 & kKwlTS );
+
   if( ( ! UsesPureLevelStabilization() ) && ( ! trust_region ) &&
-      ( tSPar1 & 2 ) ) {
+      ( tSPar1 & 2 ) && ( ! kiwiel ) ) {
    tt = Heuristic( tSPar1 >> 8 );
    BLOG( 1 , " ~ Ht = " << shrt << tt );
    }
@@ -4877,11 +4894,29 @@ int BundleSolver::continuous_step( Index cnt , bool doubly_stabilized ,
      BLOG( 1 , " ~ large D*_t( 1 )" );
      tm = t;
      }
-    else {
-     tm = t * mxDecr;  // maximum significant decrease
-     tp = t * mnDecr;  // minimum significant decrease
-     CNSCntr = 0;      // a significant decrease happened, reset counter
-     }
+    else
+     if( kiwiel ) {
+      // t decreases only if the new linearizations have error in the
+      // stability center larger than tSPar5 times the predicted decrease;
+      // a closed gate keeps the counter, so that the next NS tries again
+      BLOG( 1 , " ~ alpha = " << shrt << Alfa1 << " ~ -v* = "
+                << - vStar.back() );
+      if( ( vStar.back() < INFshift ) &&
+          ( Alfa1 > - tSPar5 * vStar.back() ) ) {
+       tt = KiwielT();
+       BLOG( 1 , " ~ Kt = " << shrt << tt );
+       tm = t * mxDecr;  // maximum significant decrease
+       tp = t;           // never an increase
+       CNSCntr = 0;      // a decrease happened, reset counter
+       }
+      else
+       tp = tm = t;
+      }
+     else {
+      tm = t * mxDecr;  // maximum significant decrease
+      tp = t * mnDecr;  // minimum significant decrease
+      CNSCntr = 0;      // a significant decrease happened, reset counter
+      }
    }
 
 
@@ -6502,6 +6537,10 @@ bool BundleSolver::GetGi( Index wFi )
   // ever lifts the diagonal gate.
   double eps = 0;
 
+  // the linearization error in Lambda of the new subgradient, which Alfa1
+  // sums over the representative ones
+  double AlfaRep = 0;
+
   // compute ScPr1k and Alfa1k- - - - - - - - - - - - - - - - - - - - - - - -
 
   Index cp = InINF;
@@ -6529,6 +6568,7 @@ bool BundleSolver::GetGi( Index wFi )
    // from -INF to something finite), as the theory requires the lower target
    // is *not* changed
    update_LwFiLambd( wFi , FikLmb );
+   AlfaRep = UpRifFi[ wFi ] - FikLmb;
 
    // compute the linearization error in Lambda1
    if( f_sparse_lambda ) {
@@ -6713,7 +6753,7 @@ bool BundleSolver::GetGi( Index wFi )
     if( is_rep ) {
      whisG1[ wFi ] = cp;
      if( NeedsAlfa1() )
-      Alfa1 += Alfa1k;
+      Alfa1 += AlfaRep;
      if( NeedsScPr1() )
       ScPr1 += ScPr1k;
      if( NeedsG1() )
@@ -6779,7 +6819,7 @@ bool BundleSolver::GetGi( Index wFi )
    if( is_rep ) {
     whisG1[ wFi ] = wh;
     if( NeedsAlfa1() )
-     Alfa1 += Alfa1k;
+     Alfa1 += AlfaRep;
     if( NeedsScPr1() )
      ScPr1 += ScPr1k;
     if( NeedsG1() )
@@ -7315,7 +7355,7 @@ bool BundleSolver::FindNext( void )
  *
  * - q( 0 ) = 0
  *
- * - q'( 0 ) = < - z* , z* > = - NrmZ^2
+ * - q'( 0 ) = < - z* , z* > = - NrmZ2^2
  *
  * Note, however, that z* is a Sigma*-subgradient in \bar{x}, and therefore
  * the value of the linearization there is rather -Sigma*; thus, we could
@@ -7368,22 +7408,22 @@ double BundleSolver::Heuristic( Index whch )
  *
  *    m( 0 )  = c = - Sigma*
  *    m( t )  = a t^2 + b t + c = DeltaFi
- *    m'( 0 ) = [ 2 a 0 ] + b = - NrmZ^2
+ *    m'( 0 ) = [ 2 a 0 ] + b = - NrmZ2^2
  *
- * which yields c = - Sigma*, b = - NrmZ^2,
- * a = ( DeltaFi + NrmZ^2 t + Sigma*  ) / t^2.
+ * which yields c = - Sigma*, b = - NrmZ2^2,
+ * a = ( DeltaFi + NrmZ2^2 t + Sigma*  ) / t^2.
  * Note that z* is a Sigma*-subgradient in \bar{x}, and therefore
  *
  *    f( \bar{x} + d* ) >= f( \bar{x} ) + < d* , z* > - Sigma*
  *                       = f( \bar{x} ) - t < z* , z* > - Sigma*
- *    ==> DeltaFi = f( \bar{x} + d* ) - f( \bar{x} ) >= - NrmZ^2 t - Sigma*
- *    ==> a = DeltaFi + NrmZ^2 t + Sigma* >= 0
+ *    ==> DeltaFi = f( \bar{x} + d* ) - f( \bar{x} ) >= - NrmZ2^2 t - Sigma*
+ *    ==> a = DeltaFi + NrmZ2^2 t + Sigma* >= 0
  *
  * which guarantees that m() is convex and therefore the minimum of m() is
  *
- *   v* = - ( - NrmZ^2 ) / ( 2 ( DeltaFi + NrmZ^2 t + Sigma* ) / t^2 )
- *      =   NrmZ^2 / ( 2 ( DeltaFi + NrmZ^2 t + Sigma* ) / t^2 )
- *      =   t^2 NrmZ^2 / ( 2 ( DeltaFi + NrmZ^2 t + Sigma* ) )
+ *   v* = - ( - NrmZ2^2 ) / ( 2 ( DeltaFi + NrmZ2^2 t + Sigma* ) / t^2 )
+ *      =   NrmZ2^2 / ( 2 ( DeltaFi + NrmZ2^2 t + Sigma* ) / t^2 )
+ *      =   t^2 NrmZ2^2 / ( 2 ( DeltaFi + NrmZ2^2 t + Sigma* ) )
  *
  * Note that, conveniently, v* >= 0 always holds. This corresponds to the
  * fact that m'( 0 ) = b < 0, i.e., m() is surely decreasing in 0.
@@ -7404,11 +7444,14 @@ double BundleSolver::Heuristic( Index whch )
 double BundleSolver::Heuristic1( void )
 {
  auto DF = DeltaFi < INFshift ? DeltaFi : LwFiLmb1.back() - UpRifFi.back();
- auto NZ2 = NrmZ * NrmZ;
- if( DF + NZ2 * t + Sigma > 1e-16 )  // this should always be >=
-  return( t * t * NZ2 / ( 2 * ( DF + NZ2 * t + Sigma ) ) );
+ auto NZ2 = NrmZ2 * NrmZ2;
+ // a > 0 up to the rounding of the sum of its terms
+ const auto a = DF + NZ2 * t + Sigma;
+ if( a > std::numeric_limits< double >::epsilon() *
+         ( std::abs( DF ) + NZ2 * t + std::abs( Sigma ) ) )
+  return( t * t * NZ2 / ( 2 * a ) );
  else                 // a == 0, all depends on the sign of b
-  /* there is no "if" here, NrmZ >= 0 by definition, a fortiori NZ2
+  /* there is no "if" here, NrmZ2 >= 0 by definition, a fortiori NZ2
   if( - NZ2 <= 0 )    // b < 0  */
    return( tMaior );  // ==> tMaior
   /* there is no "else" here, - NZ2 > 0 cannot happen
@@ -7438,17 +7481,21 @@ double BundleSolver::Heuristic1( void )
  * Since this formula does not really use DeltaFi, it being undefined is not
  * an issue here. However, this formula has a somewhat similar issue with NS
  * (and SS alike) in that not all components may have been evaluated, and
- * therefore only a "partial" g may be available. ScPr1 and Alfa1 are
- * computed for all non-"easy" components using the "representative
- * subgradients" out of the previous iterations, *provided they have not by
- * chance been deleted* (which should not happen unless the bundle is very
- * very small). Yet, "easy" components are left out. There may be some way
- * put of this, e.g. by using z*_i in place of g_i for the "easy" components,
- * but this is nontrivial and therefore avoided for now. */
+ * therefore only a "partial" g may be available. ScPr1 is computed for all
+ * non-"easy" components using the "representative subgradients" out of the
+ * previous iterations, *provided they have not by chance been deleted*
+ * (which should not happen unless the bundle is very very small), while
+ * Alfa1 is the sum of the linearization errors in \bar{x} of the
+ * representative subgradients of the components evaluated in the current
+ * iteration, since that of an older one would need its scalar product with
+ * \bar{x}. "Easy" components are left out. There may be some way out of
+ * this, e.g. by using z*_i in place of g_i for the "easy" components, but
+ * this is nontrivial and therefore avoided for now. */
 
 double BundleSolver::Heuristic2( void )
 {
- if( Alfa1 > 1e-16 )            // it is always >= 0, but it may be ==
+ // it is always >= 0, but it may be == up to the rounding of ScPr1
+ if( Alfa1 > std::numeric_limits< double >::epsilon() * std::abs( ScPr1 ) )
   return( t * ( 2 * Alfa1 - ScPr1 ) / ( 2 * Alfa1 ) );
  else                           // a == 0,  all depends on the sign of b
   if( ScPr1 - 2 * Alfa1 <= 0 )  // b < 0
@@ -7460,21 +7507,21 @@ double BundleSolver::Heuristic2( void )
 /*--------------------------------------------------------------------------*/
 /* With the notation above, in the third case we rather impose
  *
- *    m'( 0 ) = [ 2 a 0 ] + b = - NrmZ^2
+ *    m'( 0 ) = [ 2 a 0 ] + b = - NrmZ2^2
  *    m( t )  = a t^2 + b t + c = < something >
  *    m'( t ) = 2 a t + b = ScPr1 / t
  *
- * which yields b = - NrmZ^2, a  = ( ScPr1 / t + NrmZ^2 ) / ( 2 t ), and c
+ * which yields b = - NrmZ2^2, a  = ( ScPr1 / t + NrmZ2^2 ) / ( 2 t ), and c
  * ... something depending on which value we choose for m( t ), but we
  * don't care about because c does not appear in the computation of v*.
  * If m() is convex, i.e.
  *
- *    ScPr1 / t + NrmZ^2 > 0
+ *    ScPr1 / t + NrmZ2^2 > 0
  *
  * yields
  *
- *   v* = - [ - NrmZ^2 ] / [ 2 ( ScPr1 / t + NrmZ^2 ) / ( 2 t ) ]
- *      = t NrmZ^2 / ( ScPr1 / t + NrmZ^2 )
+ *   v* = - [ - NrmZ2^2 ] / [ 2 ( ScPr1 / t + NrmZ2^2 ) / ( 2 t ) ]
+ *      = t NrmZ2^2 / ( ScPr1 / t + NrmZ2^2 )
  *
  * Note that, if m() is convex, then v* >= 0 holds because, as usual, we have
  * fixed m'( 0 ) = b < 0 and therefore m() is decreasing in 0.
@@ -7486,7 +7533,7 @@ double BundleSolver::Heuristic2( void )
  * Note also that the possible fourth case
  *
  *    m( 0 )  = c = 0 [ or - Sigma* ]
- *    m'( 0 ) = [ 2 a 0 ] + b = - NrmZ^2
+ *    m'( 0 ) = [ 2 a 0 ] + b = - NrmZ2^2
  *    m'( t ) = 2 a t + b = ScPr1 / t
  *
  * only changes c w.r.t. the current one, hence it does not change v*, and
@@ -7494,11 +7541,13 @@ double BundleSolver::Heuristic2( void )
 
 double BundleSolver::Heuristic3( void )
 {
- auto NZ2 = NrmZ * NrmZ;
- if( ScPr1 / t + NZ2 > 1e-16 )
+ auto NZ2 = NrmZ2 * NrmZ2;
+ // a > 0 up to the rounding of the sum of its terms
+ if( ScPr1 / t + NZ2 > std::numeric_limits< double >::epsilon() *
+                       ( std::abs( ScPr1 ) / t + NZ2 ) )
   return( t * NZ2 / ( ScPr1 / t + NZ2 ) );
  else                 // a == 0, all depends on the sign of b
-  /* there is no "if" here, NrmZ >= 0 by definition, a fortiori NZ2
+  /* there is no "if" here, NrmZ2 >= 0 by definition, a fortiori NZ2
   if( - NZ2 <= 0 )    // b < 0  */
    return( tMaior );  // ==> tMaior
   /* there is no "else" here, - NZ2 > 0 cannot happen
@@ -7557,7 +7606,7 @@ double BundleSolver::Heuristic3( void )
 
 double BundleSolver::Heuristic4( void )
 {
- auto NZ2 = NrmZ * NrmZ;
+ auto NZ2 = NrmZ2 * NrmZ2;
  if( G1Norm == INFshift )
   G1Norm = norm( G1 , 2 );
  return( t + ( ScPr1 + t * NZ2 ) / ( G1Norm + 2 * ScPr1 / t + NZ2 ) );
@@ -7593,6 +7642,31 @@ double BundleSolver::Heuristic5( void )
 
  const double c = std::min( std::max( gd / ( G1Norm * nd ) , -1.0 ) , 1.0 );
  return( t * std::exp( - tSPar4 * c ) );
+ }
+
+/*--------------------------------------------------------------------------*/
+/* Kiwiel's interpolation: along the step, q( 0 ) = 0, q'( 0 ) = v* and
+ * q( 1 ) = DeltaFi (in the scale tau = v / t of the step) give the
+ * quadratic whose minimizer is tau* = - v* / ( 2 ( DeltaFi - v* ) ), and
+ * the proposed t is t tau*. At a NS DeltaFi > m v* with m < 1 / 2, hence
+ * tau* < 1; in the proximal case - v* = t || z* ||^2 + Sigma*, so that
+ * the formula differs from that of Heuristic1 by Sigma* in the numerator.
+ * DeltaFi is replaced by its lower estimate when it is not defined, as in
+ * Heuristic1. */
+
+double BundleSolver::KiwielT( void )
+{
+ const auto v = vStar.back();
+ if( ( v >= 0 ) || ( v <= - INFshift ) || ( v >= INFshift ) )
+  return( t );
+
+ auto DF = DeltaFi < INFshift ? DeltaFi : LwFiLmb1.back() - UpRifFi.back();
+ const auto den = DF - v;
+ if( den <= std::numeric_limits< double >::epsilon() *
+            ( std::abs( DF ) + std::abs( v ) ) )
+  return( t );
+
+ return( t * ( - v ) / ( 2 * den ) );
  }
 
 /*--------------------------------------------------------------------------*/
@@ -8078,9 +8152,10 @@ Index BundleSolver::FindAPlace( Index wFi )
 
 bool BundleSolver::NeedsAlfa1( void )
 {
- // Alfa1 is only used in Heuristic2
+ // Alfa1 is only used in Heuristic2 and in Kiwiel's control at a NS
  return( ( ( ( tSPar1 & 1 ) && ( ( tSPar1 & tSPHMsk1 ) == 64 ) ) ) ||
-         ( ( ( tSPar1 & 2 ) && ( ( tSPar1 & tSPHMsk2 ) == 256 ) ) ) );
+         ( ( ( tSPar1 & 2 ) && ( ( tSPar1 & tSPHMsk2 ) == 256 ) ) ) ||
+         ( tSPar1 & kKwlTS ) );
  }
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
@@ -8106,27 +8181,11 @@ bool BundleSolver::NeedsG1( void )
 
 void BundleSolver::UpdateHeuristicInfo( void )
 {
- // if required, update the "aggregated" Alfa1 and ScPr1, that are used in
- // the t heuristics, using the "representatives" of all components that
- // have not been compute()-d in the latest InnerLoop()
-
- if( NeedsAlfa1() && NeedsG1() ) {
-  for( Index k = 0 ; k < NrFi ; ++k )
-   if( ( ! CurrNrEvls[ k ] ) && ( whisG1[ k ] < InINF ) ) {
-    Alfa1 += read_alpha_global( whisG1[ k ] );
-    ScPr1 += read_Gid_global( whisG1[ k ] );
-    }
-
-  return;
-  }
-
- if( NeedsAlfa1() ) {
-  for( Index k = 0 ; k < NrFi ; ++k )
-   if( ( ! CurrNrEvls[ k ] ) && ( whisG1[ k ] < InINF ) )
-    Alfa1 += read_alpha_global( whisG1[ k ] );
-
-  return;
-  }
+ // if required, update the "aggregated" ScPr1, that is used in the t
+ // heuristics, using the "representatives" of all components that have not
+ // been compute()-d in the latest InnerLoop(); Alfa1 is left with the
+ // components that have, as the error in Lambda of an older linearization
+ // is not known without its scalar product with Lambda
 
  if( NeedsG1() )
   for( Index k = 0 ; k < NrFi ; ++k )

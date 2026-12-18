@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- bit 11 (+2048) of `inttSPar1`, which at a null step decreases t by
+  Kiwiel's proximity control (1990): only if the linearization errors at
+  the stability center of the new subgradients exceed `dbltSPar5` times
+  the predicted decrease -v*, and then to the minimizer of the quadratic
+  through f at the center, the slope v* and f at the trial point, within
+  [t `dblmxDecr`, t]; `dbltSPar5`, 1 by default, is the factor of the
+  test (10 in Kiwiel's paper). With the bit off, the default, nothing
+  changes
+
 - `test/osbdo/makefile`, which builds the four OSBDO testers
   `osbdo_{mcf,sc,ics,fl}_test`
 
@@ -128,6 +137,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cmake/FindCPLEX.cmake` and `cmake/FindGUROBI.cmake`, which nothing used
 
 ### Fixed
+
+- the t heuristics 1, 3 and 4 read the Euclidean norm of z*, which their
+  formulas need, whatever `intWZNorm`, which chooses the norm of the
+  stopping test only, and heuristics 1 to 3 test the convexity of their
+  quadratic against a threshold relative to the magnitude of its terms
+  instead of the absolute 1e-16
+
+- the alpha of heuristic 2 is the linearization error of the new
+  subgradient in the stability center, as its formula needs, instead of
+  that in the trial point (about 0 with an exact oracle), and the
+  components not evaluated in the iteration no longer add to it the raw
+  constant of their linearization in the master problem
 
 - the Doxygen of `inttSPar1` says that the soft and hard t-strategies inhibit
   the decreases of t at a null step when |v*| <= tSPar2 EpsU eps, eps the

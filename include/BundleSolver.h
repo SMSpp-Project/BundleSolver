@@ -479,6 +479,7 @@ public:
   dbltEmpty ,     ///< t of the master problem while the bundle is empty
   dblIntFeasTol , ///< integrality tolerance of the integer master
   dblMPXRefTol ,  ///< tolerance of the lazy reference of the master
+  dbltSPar5 ,     ///< factor of the gate of Kiwiel's control at a NS
 
   dblLastBndSlvPar ///< first allowed new double parameter for derived classes
                    /**< Convenience value for easily allow derived classes
@@ -589,8 +590,8 @@ public:
   CmptdinL( false ) , UpFiBest( INFshift ) , UpFiLmb1def( 0 ) ,
   LwFiLmb1def( 0 ) , UpFiLmbdef( 0 ) , LwFiLmbdef( 0 ) , Fi0Lmb( 0 ) ,
   Fi0Lmb1( 0 ) , DST( 0 ) , NrmD( 0 ) , NrmDInf( 0 ) , NrmZ( 0 ) ,
-  NrmZFctr( 1 ) , c_start() , aBP3( 0 ) , LevelNRCntr( 0 ) , NRtMax( 0 ) ,
-  LevelStagCntr( 0 )
+  NrmZ2( 0 ) , NrmZFctr( 1 ) , c_start() , aBP3( 0 ) , LevelNRCntr( 0 ) ,
+  NRtMax( 0 ) , LevelStagCntr( 0 )
  {
   // ensure all parameters are properly given their default value
   MaxIter = CDASolver::get_dflt_int_par( intMaxIter );
@@ -655,6 +656,7 @@ public:
   IncrCost = get_dflt_dbl_par( dblIncrCost );
   IntRad = get_dflt_dbl_par( dblIntRad );
   tSPar4 = get_dflt_dbl_par( dbltSPar4 );
+  tSPar5 = get_dflt_dbl_par( dbltSPar5 );
   tEmpty = get_dflt_dbl_par( dbltEmpty );
   IntFeasTol = get_dflt_dbl_par( dblIntFeasTol );
   MPXRefTol = get_dflt_dbl_par( dblMPXRefTol );
@@ -1011,6 +1013,37 @@ public:
   *   tells whether a larger or a smaller t would have done better, and
   *   the factor is within \f$[ e^{-\beta} , e^{\beta} ]\f$, with
   *   \f$\beta\f$ = dbltSPar4.
+  *
+  *   Bit 11 (+2048), if set, replaces at a NS the heuristic of bits 8 and
+  *   9 and the factor dblmnDecr with the proximity control of
+  *   [K.C. Kiwiel, "Proximity Control in Bundle Methods for Convex
+  *   Nondifferentiable Minimization", Math. Program. 46, 1990]. When the
+  *   counter of intMnNSC and the long-term t-strategy allow a decrease, t
+  *   is decreased only if the new linearizations are far from the model,
+  *   i.e.,
+  *   \f[
+  *     \sum_{k \in E} \alpha_k > c \, ( - v^* ) ,
+  *   \f]
+  *   with E the components evaluated in the iteration, \f$\alpha_k\f$
+  *   the linearization error at \f$\bar{x}\f$ of the first new
+  *   subgradient of component k and c = dbltSPar5; otherwise the NS is due
+  *   to the model, not to the length of the step, and t is kept (and the
+  *   counter too, so that the next NS tests again). With some component
+  *   not evaluated the sum is a lower bound of the error of the whole new
+  *   linearization, and the test is stricter. The new t is the minimizer
+  *   of the quadratic in the fraction of the step with slope v* in 0 and
+  *   value \f$\Delta f\f$ in 1,
+  *   \f[
+  *     t_K = t \, \frac{ - v^* }{ 2 ( \Delta f - v^* ) } ,
+  *   \f]
+  *   taken in [ t dblmxDecr , t ] (Kiwiel's [ t / 10 , t ] with the
+  *   default dblmxDecr): t never increases at a NS, as the convergence
+  *   theory asks. Kiwiel's gate is \f$\alpha > \max\{ \varepsilon_v ,
+  *   - 10 v^* \}\f$, with \f$\varepsilon_v\f$ a running estimate of
+  *   the "variation" of f that depends on the scale of the variables,
+  *   which is left out here, and c is 1 by default. As the heuristics,
+  *   the control is not used with the level and trust-region
+  *   stabilizations.
   *
   * - intMaxNrEvls [2]: max number of function evaluations for each
   *                (non-easy) C05Function for each iteration; multiple
@@ -1906,6 +1939,12 @@ public:
   * - dbltSPar4 [0.3]: the factor beta >= 0 of Heuristic5 [see bit 10 of
   *                    inttSPar1], which multiplies t by exp( - beta c ).
   *
+  * - dbltSPar5 [1]: the factor c >= 0 of the gate of Kiwiel's proximity
+  *                  control at a NS [see bit 11 of inttSPar1], which
+  *   decreases t only if the new linearizations have error at the
+  *   stability center larger than c times the predicted decrease - v*;
+  *   Kiwiel (1990) uses 10.
+  *
   * - dbltEmpty [0]: the t of the master problem while the bundle is empty,
   *                  i.e., some hard component has no subgradient yet (a
   *   vertical linearization, which only cuts its domain, does not count);
@@ -2686,7 +2725,7 @@ public:
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
 
  [[nodiscard]] double get_dflt_dbl_par( idx_type par ) const override {
-  static const std::array< double , 27 > dflt_dbl_par = {
+  static const std::array< double , 28 > dflt_dbl_par = {
    0 ,      // dblNZEps
    1e+2 ,   // dbltStar
    0 ,      // dblMinNrEvls
@@ -2713,7 +2752,8 @@ public:
    0.3 ,    // dbltSPar4
    0 ,      // dbltEmpty (default value is dbltMinor)
    0 ,      // dblIntFeasTol
-   0        // dblMPXRefTol
+   0 ,      // dblMPXRefTol
+   1        // dbltSPar5
    };
 
   if( ( par >= dblLastParCDAS ) && ( par < dblLastBndSlvPar ) )
@@ -2855,7 +2895,8 @@ public:
    { "dbltSPar4" , BundleSolver::dbltSPar4 } ,
    { "dbltEmpty" , BundleSolver::dbltEmpty } ,
    { "dblIntFeasTol" , BundleSolver::dblIntFeasTol } ,
-   { "dblMPXRefTol" , BundleSolver::dblMPXRefTol }
+   { "dblMPXRefTol" , BundleSolver::dblMPXRefTol } ,
+   { "dbltSPar5" , BundleSolver::dbltSPar5 }
    };
 
   const auto it = dbl_pars_map.find( name );
@@ -2933,13 +2974,14 @@ public:
 
  [[nodiscard]] const std::string & dbl_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 27 > dbl_pars_str = {
+  static const std::array< std::string , 28 > dbl_pars_str = {
    "dblNZEps" , "dbltStar" , "dblMinNrEvls" , "dblBPar5" , "dblm1" ,
    "dblm2" , "dblm3" , "dblmxIncr" , "dblmnIncr" , "dblmxDecr" ,
    "dblmnDecr" , "dbltMaior" , "dbltMinor" , "dbltInit" , "dbltSPar2" ,
    "dbltSPar3" , "dblLStabM" , "dblLStabDlt" , "dblLStabIncr" ,
    "dblLStabSmall" , "dblCmpAggr" , "dblIncrCost" , "dblIntRad" ,
-   "dbltSPar4" , "dbltEmpty" , "dblIntFeasTol" , "dblMPXRefTol" };
+   "dbltSPar4" , "dbltEmpty" , "dblIntFeasTol" , "dblMPXRefTol" ,
+   "dbltSPar5" };
 
  if( ( idx >= dblLastParCDAS ) && ( idx < dblLastBndSlvPar ) )
    return( dbl_pars_str[ idx - dblLastParCDAS ] );
@@ -4156,6 +4198,17 @@ public:
  double Heuristic5( void );
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
+/** The t proposed at a NS by Kiwiel's proximity control [see bit 11 of
+ * inttSPar1]: the minimizer t tau* of the quadratic in the fraction tau of
+ * the step with value 0 and slope v* in 0 and value DeltaFi in 1, i.e.,
+ * \f[
+ *   t \, \tau^* = t \, \frac{ - v^* }{ 2 ( \Delta f - v^* ) } ;
+ * \f]
+ * t itself if v* is not finite and negative. */
+
+ double KiwielT( void );
+
+/*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
 /** The heuristics make use of data about the newly obtained aggregate
  * subgradient in the tentative point (G1), such as its linearization error
  * (Alfa1) and its scalar product with the direction (ScPr1). Since this is
@@ -4230,6 +4283,7 @@ public:
  double tSPar2;     ///< double parameter for long-term t-strategy
  double tSPar3;     ///< double parameter for small heuristic t changes
  double tSPar4;     ///< double parameter of the cosine t-heuristic
+ double tSPar5;     ///< factor of the gate of Kiwiel's control at a NS
  double tEmpty;     ///< t of the master problem while the bundle is empty
 
  int DoEasy;        ///< how "easy" components are managed [see intDoEasy]
@@ -4353,15 +4407,17 @@ public:
  *         not be ideal but there is not much else we can do.
  * NOTE 4: A component k s.t. whisG1[ k ] < InINF && CurrNrEvls[ k ] == 0
  *         has not been compute()-d in the latest InnerLoop and therefore
- *         its contribution to ScPr1 and Alfa1 (see below) must be added
- *         separately, as it has not inside InnerLoop(). */
+ *         its contribution to ScPr1 (see below) must be added separately,
+ *         as it has not inside InnerLoop(); it gives none to Alfa1. */
 
  Vec_VarValue G1;  ///< the aggregate "representative subgradient"
  VarValue G1Norm;  ///< norm( G1 , 2 )
 
  VarValue ScPr1;   ///< ideally, ScalarProduct( dir , G1 )
- VarValue Alfa1;   /**< ideally, the linearization error of G1 w.r.t. the
-                    * current point Lambda. */
+ VarValue Alfa1;   /**< the sum of the linearization errors in the
+                    * stability center Lambda of the representative
+                    * subgradients of the components evaluated in the
+                    * current iteration. */
 
  Vec_VarValue LowerBound;  ///< Lower Bound over (each component of) Fi
  VarValue f_global_LB;     ///< an algorithmically discovered global LB
@@ -4819,6 +4875,7 @@ public:
  double NrmD;            ///< Euclidean norm of the current direction d*
  double NrmDInf;         ///< infinity norm of the current direction d*
  double NrmZ;            ///< some norm of the aggregated subgradient z*
+ double NrmZ2;           ///< Euclidean norm of z*, read by the t heuristics
  double NrmZFctr;        ///< scaling factor to declare NrmZ "small"
 
  // fields for events - - - - - - - - - - - - - - - - - - - - - - - - - - - -
