@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `intPoolSep` and `dblPoolSepTol` of `BundleSolver`, the separation from
+  the global pools before the oracles are called: at each trial point the
+  largest linearization of each hard component among those removed from
+  the bundle and kept in its pool enters the bundle if it exceeds the model
+  value by more than `dblPoolSepTol` times the margin of the null step,
+  shared among the components, and it gives the lower estimate of the
+  component; with bit 1 the null step is declared with no oracle call when
+  these rows prove it (or a vertical one has entered), and with bit 2 a
+  group is valued by the pools of its members; with `intPoolSep` != 0 the
+  linearizations removed from the bundle stay in the pool, `intBPar7` 2
+  and 3 acting as 0; 0, the default, does nothing
+
 - `test/osbdo/makefile`, which builds the four OSBDO testers
   `osbdo_{mcf,sc,ics,fl}_test`
 
