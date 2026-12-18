@@ -7292,18 +7292,18 @@ bool BundleSolver::full_subgradient( std::vector< VarValue > & tg ,
   // the name of the linearization in the global pool of k
   Index i = 0;
   if( diag ) {
-   // the diagonal item in the bundle with the smallest error
+   // the diagonal item in the bundle with the smallest error, among those
+   // the global pool of k still has; if none, the last linearization of k
    i = InINF;
    VarValue ba = INFshift;
    for( Index j = 0 ; j < InvItemVcblr[ k ].size() ; ++j ) {
     const auto p = InvItemVcblr[ k ][ j ];
-    if( ( p >= vBPar2.back() ) || ( ! is_subgradient_global( p ) ) )
+    if( ( p >= vBPar2.back() ) || ( ! is_subgradient_global( p ) ) ||
+        ( ! v_c05f[ k ]->is_linearization_there( j ) ) )
      continue;
     if( const auto a = read_alpha_global( p ) ; ( i == InINF ) || ( a < ba ) )
      { ba = a; i = j; }
     }
-   if( i == InINF )
-    return( false );
    }
   else
    while( InvItemVcblr[ k ][ i ] == InINF )
