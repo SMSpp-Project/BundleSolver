@@ -44,8 +44,8 @@
  *   integer ones treated as such (intIntVars == 0, the default), unless
  *   they are kept integer with intIntVars == 1 [see intIntVars];
  *
- * - has no Constraint, except possibly BoxConstraint (upper and/or lower
- *   bounds on the ColVariable), and any Constraint the Solver of the primal
+ * - has no Constraint, except possibly BoxConstraint (any bounds L <= U on
+ *   the ColVariable), and any Constraint the Solver of the primal
  *   Master Problem (intMPPrimal == 1) can read, possibly on Variable of the
  *   Block other than the ColVariable of the components, since the primal
  *   Master Problem hosts the Block [see host_Block()]; with the dual one,
@@ -55,9 +55,11 @@
  * - either its Objective is a FRealObjective containing a C05Function, and
  *   it has no sub-Block;
  *
- * - or its Objective is a is a FRealObjective containing a LinearFunction,
- *   and each of its sub-Block has no Constraint and Variable, and its
- *   Objective is a FRealObjective containing a C05Function.
+ * - or its Objective is a FRealObjective containing a LinearFunction or a
+ *   DQuadFunction (or is empty), the "0-th component" of the sum, and each
+ *   of its sub-Block has no Constraint and Variable, and its Objective is a
+ *   FRealObjective containing a C05Function [see the comments to the class
+ *   for the details].
  *
  * A special treatment is given to the case where some of the C05Function
  * actually are LagBFunction whose inner Block only contains ColVariable, whose
@@ -220,8 +222,8 @@ namespace SMSpp_di_unipi_it
  *
  * - only has "continuous" ColVariable (is_integer() == false), or has the
  *   integer ones treated as such unless intIntVars == 1 [see intIntVars],
- *   that are either unconstrained below (lower bound == - INF) or
- *   non-negative (lower bound == 0);
+ *   whose own sign constraint, if any, is non-negativity (any other bound
+ *   being given by a Constraint, see below);
  *
  * - has no Constraint, except possibly NNConstraint (bounds >= 0) or
  *   BoxConstraint (any bounds L <= U, which together with those of the
@@ -716,9 +718,9 @@ public:
   *                  Bundle methods are "almost" monotone ones, they typically
   *   produce only one solution, which is the stability center at termination.
   *   However, this is "almost" true: in fact, that solution may not be the
-  *   best one ever found. If intMaxSol > 1, also the best solution will be
-  *   kept and separately reported (assuming it is not the stability center
-  *   at termination).
+  *   best one ever found. If intMaxSol > 1, the best solution is kept, and
+  *   get_var_solution() writes it instead of the stability center when it
+  *   is strictly better than the latter.
   *
   * - intEverykIt [0]: after how many iterations call the
   *                    eEverykIteration events
@@ -777,8 +779,9 @@ public:
   *    0: aBP3 = intBPar3, never changed;
   *
   *    1: aBP3 starts at \f$b\f$ and is increased by 1 every
-  *       \f$\beta\f$ iterations if \f$\beta > 0\f$, decreased by 1
-  *       every \f$-\beta\f$ iterations if \f$\beta < 0\f$;
+  *       \f$\max\{ [ \beta ] , 1 \}\f$ iterations if \f$\beta > 0\f$,
+  *       decreased by 1 every \f$\max\{ [ -\beta ] , 1 \}\f$
+  *       iterations if \f$\beta < 0\f$;
   *
   *    2: aBP3 \f$= b + [ \beta \rho ]\f$;
   *
@@ -1216,8 +1219,9 @@ public:
   *   if either test holds already, or if some component has no
   *   linearization yet. The accuracy of bit 2 is
   *   \f$( \bar{u}_k - \underline{u}_k ) / \max\{ 1 ,
-  *   |\bar{f}_k( \bar{x} )| \}\f$, the one of bit 3 is (slightly
-  *   above) \f$\epsilon_U\f$ of intBPar6; it is never below dblRelAcc.
+  *   |\bar{f}_k( \bar{x} )| \}\f$, the one of bit 3 is
+  *   \f$\epsilon_U / 1.01\f$, with \f$\epsilon_U\f$ that of intBPar6;
+  *   it is never below dblRelAcc / 1.01.
   *
   * - intMPStbl [0]: type of stabilization of the Master Problem, i.e.,
   *                  the value of MasterProblemBlock::stabilization_type
@@ -1311,8 +1315,11 @@ public:
   *   0 at the cuts that matter, re-shifted at each move of the center),
   *   and \f$v \geq \langle g_i , x \rangle + f( \bar{x} ) - \alpha_i
   *   - \langle g_i , \bar{x} \rangle\f$ in the variable x in the iterate
-  *   form, whose constants do not depend on \f$\bar{x}\f$. The two
-  *   problems are the same.
+  *   form, whose constants in the primal master are the raw ones and do
+  *   not depend on \f$\bar{x}\f$, while the dual master stores them as
+  *   differences from \f$f( \bar{x} )\f$, shifted by the change of
+  *   \f$f( \bar{x} )\f$ at each move of the center. The two problems are
+  *   the same.
   *
   * - intMPHScaling [1]: bit-wise numerical scaling of the
   *                     PolyhedralFunctionBlock representing each hard
@@ -1641,7 +1648,9 @@ public:
   *   should be "just a bit below UpFi": whenever an upper bound on
   *   Fi( Lambda1 ) is found that is <= upper_target (which means that a
   *   "sizable decrease" has been achieved), a Serious Step can be safely
-  *   declared. Note that it must be | m1 | < 1 and | m1 | <= m2 < 1;
+  *   declared. Note that it must be | m1 | < 1 and | m1 | <= m2 < 1; the
+  *   latter is checked by compute(), which throws std::invalid_argument
+  *   otherwise, so that m1 and m2 can be set in any order;
   *   m1 = m2 = 0 is theoretically possible, but not practically advisable,
   *   for polyhedral functions provided that both function values and v*
   *   are computed without numerical errors (which is typically
@@ -1676,15 +1685,19 @@ public:
   *
   * - dblmnIncr [1.5]: minimum increasing t-factor: each time t is increased
   *                    after a SS the new value of t must be >= t * dblmnIncr
-  *   (t is the previous value). It must be dblmxIncr >= dblmnIncr > 1.
+  *   (t is the previous value). It must be dblmxIncr >= dblmnIncr > 1: a
+  *   value larger than the current dblmxIncr is taken to be dblmxIncr,
+  *   hence dblmxIncr has to be set first.
   *
   * - dblmxDecr [0.1]: maximum decreasing t-factor: each time t is decreased
   *                    after a NS the new value of t must be >= t * dblmxDecr
-  *   (t is the previous value). It must be dblmxDecr <= dblmnDecr < 1.
+  *   (t is the previous value). It must be 0 < dblmxDecr <= dblmnDecr <= 1.
   *
   * - dblmnDecr [0.66]: minimum decreasing t-factor: each time t is decreased
   *                     after a NS the new value of t must be <= t * dblmnDecr
-  *   (t is the previous value). It must be dblmxDecr <= dblmnDecr < 1.
+  *   (t is the previous value). It must be 0 < dblmxDecr <= dblmnDecr <= 1:
+  *   a value smaller than the current dblmxDecr is taken to be dblmxDecr,
+  *   hence dblmxDecr has to be set first.
   *
   * - dbltMaior [1e+6]: maximum value of t
   *
@@ -3719,6 +3732,27 @@ public:
  bool discard_inconsistent_level_bound( VarValue value );
 
  void record_level_lower_bound( VarValue lb );
+
+ /// removes the level row of the doubly stabilized master
+ /** The master becomes the proximal one until the level is installed
+  * again, which is nearer to the value at the centre by the factor
+  * dblLStabM of Delta; the cutoff as the global lower bound of the master
+  * goes as well, since the level clamped at it would have the same side
+  * as its row. */
+
+ void drop_ds_level( void );
+
+ /// true if the master proves that the level it said empty is not
+ /** The Solver of the master may say the level empty when it is not, and
+  * an empty level is taken as a lower bound on the function [see
+  * record_level_lower_bound()]: the master is solved without the level row
+  * (the proximal one under #kLevel, whose initial objective is restored),
+  * and if the model at its step is at most the level, plus the accuracy,
+  * the level is not empty. Then the master stays without it under
+  * #kDoublyStabilized [see drop_ds_level()], and the level row is back,
+  * and its objective under #kLevel, otherwise. */
+
+ bool level_refuted( void );
 
  /// One master attempt; FormD() repeats it after a bounded level restart.
  void FormD_once( void );

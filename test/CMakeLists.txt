@@ -81,6 +81,13 @@ add_executable(xref_tol_test test_xref_tol.cpp)
 target_link_libraries(xref_tol_test PRIVATE SMS++::BundleSolver)
 add_test(NAME xref_tol_test COMMAND xref_tol_test)
 
+# ----- the condition | m1 | <= m2 ------------------------------------------ #
+# dblm1 and dblm2 set in either order, the condition being checked by
+# compute()
+add_executable(m1_m2_test test_m1_m2.cpp)
+target_link_libraries(m1_m2_test PRIVATE SMS++::BundleSolver)
+add_test(NAME m1_m2_test COMMAND m1_m2_test)
+
 # ----- a BundleSolver moved from Block to Block ---------------------------- #
 # One BundleSolver carried across Block with different 0-th components, each
 # value against that of a BundleSolver attached to that Block only
@@ -214,6 +221,26 @@ if (TARGET SMS++::MILPSolver)
              COMMAND mp_recovery_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(mp_recovery_test PROPERTIES SKIP_RETURN_CODE 77)
+endif ()
+
+# ----- the aggregate of a full bundle [see BStrategy()] -------------------- #
+# A bundle of three items, aggregated at almost each iteration, with each
+# stabilization of both forms of the master, with and without a global lower
+# bound: a Solver of the master checks that its rows are below the function
+# and that the aggregated error is that of the aggregate, and each bound is
+# checked against the minimum of a linear program
+if (TARGET SMS++::MILPSolver)
+    add_executable(aggregation_test test_aggregation.cpp)
+    target_link_libraries(aggregation_test PRIVATE
+                          SMS++::BundleSolver
+                          SMS++::MILPSolver)
+    # it reads BSPar-agg.txt, BSPar-agg-lp.txt, BSCfg-agg.txt, BSCfg-cut.txt,
+    # MPBCfg-agg.txt and MILPCfg-int.txt from the working directory, and it
+    # is skipped without HiGHS
+    add_test(NAME aggregation_test
+             COMMAND aggregation_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(aggregation_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
 # the examples of OSBDO, see osbdo/README.md
