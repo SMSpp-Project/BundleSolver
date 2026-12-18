@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `aggregation_test`, whose bundles of three items per component are
+  aggregated at almost each iteration, with each stabilization of both forms
+  of the master and with and without a global lower bound: a Solver of the
+  master checks that its rows are below the function, that the aggregated
+  error of each component is that of its aggregate and that the predicted
+  decrease is the sum of those of the components
+
+- `m1_m2_test`, the condition | `dblm1` | <= `dblm2` with the two set in
+  either order
+
 - `test/osbdo/makefile`, which builds the four OSBDO testers
   `osbdo_{mcf,sc,ics,fl}_test`
 
@@ -128,6 +138,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cmake/FindCPLEX.cmake` and `cmake/FindGUROBI.cmake`, which nothing used
 
 ### Fixed
+
+- the aggregate row that `BStrategy()` writes into the master when a bundle
+  is full is divided by the mass of the rows once, as its constant is:
+  `MasterProblemBlock::get_aggregated_subgradient()` divides by it already,
+  so that a level row next to the proximal term or a global lower bound,
+  which make the mass other than 1, gave a row that was no linearization of
+  the function
+
+- when the bundle of a component is full and its only diagonal item in base
+  is the one with the largest linearization error, `BStrategy()` puts the
+  aggregate there and frees a vertical item in base, where it gave no place;
+  the position of the last aggregate is reused only if it is not the item
+  being freed, which then lost the aggregate; with the trust region a
+  vertical item out of base is freed only if no diagonal one out of base
+  can be, as `SimpleBStrat()` keeps them
+
+- the condition | `dblm1` | <= `dblm2` is checked by `compute()`, which
+  throws `std::invalid_argument` if it does not hold, instead of by
+  `set_par( dblm2 )` alone: `dblm1` set after `dblm2` was accepted above it,
+  and `dblm2` could not be set below the current | `dblm1` | before this was
+  lowered
+
+- `Heuristic4()` has || g ||^2 in the denominator of its formula, where it
+  had || g ||
+
+- `UpdtaBP3()` applies the rules 2-4 of `intBPar6` only with a finite upper
+  estimate of the function at the current point, as the Doxygen says,
+  computes the new number of items as a signed one before clipping it to
+  [`intBPar4`, `intBPar3`], so that a negative `dblBPar5` no longer gives a
+  negative `Index`, and with rule 1 counts the iterations by
+  max{ | `dblBPar5` | , 1 }, never by 0
+
+- `set_Block()` no longer has the branch of `intBPar2` 0, which `set_par()`
+  refuses
+
+- the comments and the Doxygen say what the code does: the file comment of
+  `BundleSolver.h` and the class one on the 0-th component and the bounds,
+  the accuracy of bit 3 of `intTrgtMng` (`EpsU` / 1.01, never below
+  `dblRelAcc` / 1.01), `dblmxDecr` and `dblmnDecr` in (0, 1] and the
+  order in which `dblmnIncr` and `dblmnDecr` are clipped, `intMaxSol`,
+  whose best point `get_var_solution()` writes instead of the centre,
+  `intMPV2Form` on the constants of the dual master in the iterate form,
+  the masks of the heuristics, the scaling of the aggregate in
+  `BStrategy()`, and `GotoLambda1()` and `GotoLambda()`, whose
+  `set_reference()` shifts the constants of the rows of the master
 
 - the Doxygen of `inttSPar1` says that the soft and hard t-strategies inhibit
   the decreases of t at a null step when |v*| <= tSPar2 EpsU eps, eps the

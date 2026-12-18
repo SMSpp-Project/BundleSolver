@@ -202,7 +202,7 @@ static constexpr Index kHLTTS =  8;   // "hard" long-term t-strategy
 static constexpr Index kBLTTS = 12;   // "balancing" long-term t-strategy
 static constexpr Index kEGTTS = 16;   // "endgame" long-term t-strategy
 static constexpr Index tSPHMsk1 = 192;  // mask for heuristics: bits 6 and 7
-static constexpr Index tSPHMsk2 = 768;  // mask for heuristics: bits 7 and 8
+static constexpr Index tSPHMsk2 = 768;  // mask for heuristics: bits 8 and 9
 
 static constexpr unsigned char RstAlg = 1;  // don't reset algorithmic params
 static constexpr unsigned char RstCrr = 2;  // don't reset current point to
@@ -522,6 +522,12 @@ int BundleSolver::compute( bool changedvars )
  if( Result == kStillRunning )  // ... or from the same
   throw( std::logic_error( "BundleSolver::compute() called within itself" )
          );
+
+ if( std::abs( m1 ) > m2 ) {  // outside the convergence theory
+  f_mutex.unlock();
+  throw( std::invalid_argument( "BundleSolver::compute: "
+                                "| m1 | must be <= m2" ) );
+  }
 
  // basic sanity checks - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -1775,20 +1781,12 @@ void BundleSolver::set_Block( Block * block )
 
   // manage the global pool size
   Index gps = v_c05f[ k ]->get_int_par( C05Function::intGPMaxSz );
-  if( BPar2 == 0 ) {  // use the current global pool size
-   if( gps < 2 )
-    throw( std::logic_error(
-               "BundleSolver::set_Block: "
-               "BPar2 == 0 but global pool is too small" ) );
-   vBPar2.back() += gps;
-   vBPar2[ k ] = gps;
-   }
-  else {              // force the global pool size to be *at least* BPar2
-   if( gps < BPar2 )
-    v_c05f[ k ]->set_par( C05Function::intGPMaxSz , int( BPar2 ) );
-   vBPar2.back() += BPar2;
-   vBPar2[ k ] = BPar2;
-   }
+  // force the global pool size to be *at least* BPar2 (>= 2 [see
+  // set_par()])
+  if( gps < BPar2 )
+   v_c05f[ k ]->set_par( C05Function::intGPMaxSz , int( BPar2 ) );
+  vBPar2.back() += BPar2;
+  vBPar2[ k ] = BPar2;
 
   InvItemVcblr[ k ].resize( vBPar2[ k ] , InINF );
   }
@@ -2208,10 +2206,12 @@ void BundleSolver::set_par( idx_type par , double value )
    m1 = value;
    break;
   case( dblm2 ):
-   if( ( value < std::abs( m1 ) ) || ( value >= 1 ) )
+   // | m1 | <= m2 is checked by compute(), so that the two can be set in
+   // any order
+   if( ( value < 0 ) || ( value >= 1 ) )
     throw( std::invalid_argument(
                "BundleSolver::set_par: "
-               "m2 must be in [ | m1 |, 1)" ) );
+               "m2 must be in [0, 1)" ) );
    m2 = value;
    break;
   case( dblm3 ):
@@ -2236,14 +2236,14 @@ void BundleSolver::set_par( idx_type par , double value )
    if( ( value <= 0 ) || ( value > 1 ) )
     throw( std::invalid_argument(
                "BundleSolver::set_par: "
-               "mxDecr must be in (0, 1)" ) );
+               "mxDecr must be in (0, 1]" ) );
    mxDecr = value;
    break;
   case( dblmnDecr ):
    if( ( value <= 0 ) || ( value > 1 ) )
     throw( std::invalid_argument(
                "BundleSolver::set_par: "
-               "mnDecr must be in (0, 1)" ) );
+               "mnDecr must be in (0, 1]" ) );
    mnDecr = std::max( value , mxDecr );
    break;
   case( dbltMaior ):
@@ -6904,11 +6904,11 @@ void BundleSolver::GotoLambda1( void )
  // change the current point in the Master Problem - - - - - - - - - - - - -
 
  if( MasterPB ) {
-  // atomic refresh of the master reference (x_bar + per-hard F_k(x_bar)):
-  // the cache fed here will eventually drive the on-demand translation of
-  // raw cut alphas to linearization errors inside MasterPB, removing the
-  // shift loop that follows. For now both sides run: the cache is poked
-  // and the legacy promoted alphas are still refreshed below
+  // the new reference of the master, x_bar and the F_k( x_bar ) of the
+  // hard components: set_reference() moves x_bar and shifts the stored
+  // constant of every row to the new reference, i.e., by
+  // F_k( x_bar_new ) - F_k( x_bar_old ) and, in the displacement form, by
+  // g_i ( x_bar_new - x_bar_old ) [see MasterProblemBlock::set_reference()]
   {
    std::vector< double > F_hard;
    F_hard.reserve( NrFi );
@@ -6919,18 +6919,8 @@ void BundleSolver::GotoLambda1( void )
     }
    MasterPB->set_reference( Lambda , F_hard );
    }
-  // set_x_bar is intentionally NOT called separately: set_reference
-  // already forwards x_bar to set_x_bar internally
-
-  // Every cut in the bundle stores its raw native constant alpha_raw_i
-  // (immutable post-insertion). The translation to the bundle-method
-  // linearization-error form is rebuilt on demand by
-  // MasterProblemBlock::get_aggregated_alpha from the cached
-  // F_k( x_bar ) installed by set_reference above and the cached
-  // x_bar. The reference change Lambda_old -> Lambda_new is therefore
-  // *fully* expressed by the set_reference call: no per-cut alpha
-  // refresh is needed (vertical cuts were already invariant under
-  // reference moves and stay that way)
+  // set_reference() also calls set_x_bar(), and nothing else has to be
+  // done here
   }
 
  #if CHECK_DS & 4
@@ -6949,12 +6939,10 @@ void BundleSolver::GotoLambda( void )
  UpRifFi = UpFiLmb;        // set UpFiLmb as the reference values
  RifeqFi = true;
 
- // refresh the master reference cache: only the per-component
- // F_k( x_bar ) values change (the stability centre x_bar itself is the
- // same as before, since GotoLambda is reached after a NS that does not
- // move the centre). Stored alpha_raw values are immutable, so no
- // per-cut shift is needed: the linearization-error form is rebuilt on
- // demand by MasterProblemBlock::get_aggregated_alpha
+ // only the F_k( x_bar ) of the hard components change, x_bar being the
+ // same: set_reference() shifts the stored constant of every diagonal row
+ // of component k by F_k( x_bar_new ) - F_k( x_bar_old ) [see
+ // MasterProblemBlock::set_reference()]
  if( MasterPB ) {
   std::vector< double > F_hard;
   F_hard.reserve( NrFi );
@@ -7560,7 +7548,9 @@ double BundleSolver::Heuristic4( void )
  auto NZ2 = NrmZ * NrmZ;
  if( G1Norm == INFshift )
   G1Norm = norm( G1 , 2 );
- return( t + ( ScPr1 + t * NZ2 ) / ( G1Norm + 2 * ScPr1 / t + NZ2 ) );
+ // G1Norm is || g ||, the formula has || g ||^2
+ return( t + ( ScPr1 + t * NZ2 ) /
+             ( G1Norm * G1Norm + 2 * ScPr1 / t + NZ2 ) );
  }
 
 /*--------------------------------------------------------------------------*/
@@ -7686,7 +7676,7 @@ void BundleSolver::InitMPB( void )
  // sum_k vBPar2[ k ]), so add_cut() sees slot indices that can reach
  // up to that total even though each component never owns more than
  // vBPar2[ k ] = BPar2 of them simultaneously. Routing BPar2 (or even
- // max_k vBPar2[ k ]) to MasterPB would under-allocate slot_to_local[]
+ // max_k vBPar2[ k ]) to MasterPB would under-allocate its slots
  // and trip "slot out of range" the first time a slot >= BPar2 is
  // legitimately allocated by FindAPlace
  const int max_bsize = vBPar2.empty()
@@ -7806,6 +7796,27 @@ Index BundleSolver::BStrategy( Index wFi )
  if( wh == InINF )         // InvItemVcblr[ wFi ] was empty: nothing to
   return( InINF );         // pick, signal the caller
 
+ // with the trust region the vertical items out of base are kept by
+ // SimpleBStrat(): one of them is freed only if no diagonal item out of base
+ // can be
+ if( ( OOBase[ wh ] > 0 ) && ( ! is_subgradient_global( wh ) ) &&
+     ( trust_region_radius() > 0 ) ) {
+  Index whd = InINF;
+  SIndex OOd = 0;
+  double Ad = -Inf< double >();
+  for( auto i : InvItemVcblr[ wFi ] )
+   if( is_subgradient_global( i ) && ( OOBase[ i ] > 0 ) ) {
+    const auto ai = read_alpha_global( i );
+    if( ( OOBase[ i ] > OOd ) || ( ( OOBase[ i ] == OOd ) && ( ai > Ad ) ) ) {
+     whd = i;
+     OOd = OOBase[ i ];
+     Ad = ai;
+     }
+    }
+  if( whd < InINF )
+   wh = whd;
+  }
+
  // among the items in base, a vertical one is not freed when a diagonal one
  // can be: the aggregate given back to the component is made of the
  // diagonal items alone, so the multiplier of a freed vertical item would be
@@ -7880,14 +7891,14 @@ Index BundleSolver::BStrategy( Index wFi )
      aggregate_mass <= aggregate_mass_eps )
   return( InINF );
 
- // the aggregate is made of the diagonal items alone, with the multipliers
- // they have in the master problem: these sum to one, save for the mass the
- // lower bounds take. The individual lower bound of a component takes some
- // and contributes nothing, its subgradient being the all-zero one, while
- // the global lower bound takes the share r, whence the scaling by 1 / ( 1 -
- // r ). A vertical item is stronger than a diagonal one, and an aggregate of
- // vertical items is vertical, hence it is only built when there is no
- // diagonal item in the base at all, which is the last resort
+ // the aggregate that goes into the global pool is made of the diagonal
+ // items alone, with the multipliers they have in the master problem
+ // divided by their sum, the diagonal mass lambda - gamma_k [see below]:
+ // the individual lower bound of the component takes gamma_k and
+ // contributes nothing, its subgradient being the all-zero one. A vertical
+ // item is stronger than a diagonal one, and an aggregate of vertical items
+ // is vertical, hence it is only built when there is no diagonal item in
+ // the base at all, which is the last resort
  LinearCombination diag;
  LinearCombination vert;
  diag.reserve( InvItemVcblr[ wFi ].size() );
@@ -7938,7 +7949,8 @@ Index BundleSolver::BStrategy( Index wFi )
   p.second /= norm;
 
  Index whZ = InINF;  // the position where Z[ wFi ] has to go
- if( ( whisZ[ wFi ] < InINF ) && is_subgradient_global( whisZ[ wFi ] ) )
+ if( ( whisZ[ wFi ] < InINF ) && ( whisZ[ wFi ] != wh ) &&
+     is_subgradient_global( whisZ[ wFi ] ) )
   whZ = whisZ[ wFi ];  // preferably re-use the last position
  else
   // pick the item in base with min theta different from wh
@@ -7948,6 +7960,24 @@ Index BundleSolver::BStrategy( Index wFi )
     whZ = InvItemVcblr[ wFi ][ p.first ];
     break;
     }
+
+ // wh is the only diagonal item in base: it receives the aggregate, and the
+ // vertical item in base with the largest alpha is freed instead
+ if( ( whZ == InINF ) && ( ! vertical_aggregate ) &&
+     is_subgradient_global( wh ) ) {
+  double Av = -Inf< double >();
+  for( auto i : InvItemVcblr[ wFi ] )
+   if( ( i != wh ) && ( OOBase[ i ] == 0 ) &&
+       ( ! is_subgradient_global( i ) ) ) {
+    const auto ai = read_alpha_global( i );
+    if( ( whZ == InINF ) || ( ai > Av ) ) {
+     whZ = i;
+     Av = ai;
+     }
+    }
+  if( whZ < InINF )
+   std::swap( wh , whZ );
+  }
 
  if( whZ == InINF )  // there is no removable item apart from wh
   return( InINF );   // nothing else to do except complaining very loudly
@@ -8002,14 +8032,12 @@ Index BundleSolver::BStrategy( Index wFi )
  // materialise the V2 aggregate cut:
  //   g* = (1/mass) sum_i theta_i g_i
  //   a* = (1/mass) (sum_i theta_i a_i + gamma LB)
- // In pure level, get_aggregated_subgradient() already returns g*.
+ // get_aggregated_subgradient() already returns g*, i.e., it divides by the
+ // mass
  std::vector< double > tZ_buf =
    MasterPB->get_aggregated_subgradient( hard_k( wFi ) );
  if( tZ_buf.empty() )
   tZ_buf.assign( NumVar , 0.0 );
- if( ! pure_level_aggregate )
-  for( auto & v : tZ_buf )
-   v /= aggregate_mass;
 
  const double Ai =
   MasterPB->get_raw_aggregated_alpha_with_LB( hard_k( wFi ) ) / aggregate_mass;
@@ -8612,36 +8640,40 @@ void BundleSolver::UpdtaBP3( void )
  if( BPar5 == 0 )
   return;
 
+ // the new value is computed as a signed one and only then clipped to
+ // [ intBPar4 , intBPar3 ], since with dblBPar5 < 0 it may be negative
+ double nBP3 = double( aBP3 );
+ const double base = BPar5 > 0 ? double( BPar4 ) : double( BPar3 );
+ const bool finite_up = ( UpFiLmb[ NrFi ] < INFshift );
+
  switch( BPar6 ) {
   case( 4 ):
-   if( UpFiLmb[ NrFi ] > -INFshift )
-    aBP3 = ( BPar5 > 0 ? BPar4 : BPar3 ) +
-           Index( BPar5 / std::log10( EpsU / RelAcc ) );
+   if( finite_up )
+    nBP3 = base + std::trunc( BPar5 / std::log10( EpsU / RelAcc ) );
    break;
   case( 3 ):
-   if( UpFiLmb[ NrFi ] > -INFshift )
-    aBP3 = ( BPar5 > 0 ? BPar4 : BPar3 ) +
-           Index( BPar5 / std::sqrt( EpsU / RelAcc ) );
+   if( finite_up )
+    nBP3 = base + std::trunc( BPar5 / std::sqrt( EpsU / RelAcc ) );
    break;
   case( 2 ):
-   if( UpFiLmb[ NrFi ] > -INFshift )
-    aBP3 = ( BPar5 > 0 ? BPar4 : BPar3 ) +
-           Index( BPar5 * ( RelAcc / EpsU ) );
+   if( finite_up )
+    nBP3 = base + std::trunc( BPar5 * ( RelAcc / EpsU ) );
    break;
-  case( 1 ):
-   if( ! ( ParIter % Index( std::abs( BPar5 ) ) ) ) {
-    if( BPar5 > 0 )
-     aBP3++;
-    else
-     aBP3--;
-    }
+  case( 1 ):  // every max{ | dblBPar5 | , 1 } iterations
+   if( ! ( ParIter % std::max( Index( std::abs( BPar5 ) ) , Index( 1 ) ) ) )
+    nBP3 += ( BPar5 > 0 ? 1 : -1 );
   }
 
- if( aBP3 > Index( BPar3 ) )
+ if( std::isnan( nBP3 ) )
+  return;
+
+ if( nBP3 > double( BPar3 ) )
   aBP3 = BPar3;
  else
-  if( aBP3 < BPar4 )
+  if( nBP3 < double( BPar4 ) )
    aBP3 = BPar4;
+  else
+   aBP3 = Index( nBP3 );
 
  }  // end( BundleSolver::UpdtaBP3 )
 
