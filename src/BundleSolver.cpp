@@ -26,6 +26,7 @@
 
 #include "BundleSolver.h"
 
+#include <numeric>
 #include <random>
 
 #include "LagBFunction.h"
@@ -645,6 +646,12 @@ int BundleSolver::compute( bool changedvars )
  // every call discovers t anew [see intTDisc]
  f_tdisc_done = false;
  v_tdisc.clear();
+
+ // no serious step yet in this call, and t_ref anew if so asked [see
+ // intTScale]
+ f_t_ss_max = 0;
+ if( ( TScale & 17 ) == 17 )
+  f_t_ref_due = true;
 
  // each call starts from an empty bundle and the algorithm reset as at the
  // first call if so asked, i.e., the problem is solved from scratch
@@ -1833,6 +1840,8 @@ void BundleSolver::set_Block( Block * block )
 
  t = tInit;
  Prevt = NaNshift;
+ f_t_ref_due = true;  // and its reference value [see intTScale]
+ f_t_abs = false;
 
  Lambda.resize( NumVar );    // the default starting point
  Lambda1.resize( NumVar );   // the tentative point
@@ -2150,6 +2159,19 @@ void BundleSolver::set_par( idx_type par , int value )
                      "BundleSolver::set_par: MPFixQuad must be 0 or 1" ) );
    MPFixQuad = value;
    break;
+  case( intTScale ):
+   if( ( value < 0 ) || ( value > 31 ) )
+    throw( std::invalid_argument(
+                     "BundleSolver::set_par: TScale must be in [0, 31]" ) );
+   if( TScale != value ) {
+    // the reference value is computed again at the next master problem,
+    // starting from 1, i.e., from the parameters as given
+    TScale = value;
+    f_t_ref = 1;
+    f_t_ref_due = true;
+    apply_t_scale();
+    }
+   break;
   default: CDASolver::set_par( par , value );
   }
  }  // end( BundleSolver::set_par( int ) )
@@ -2192,7 +2214,8 @@ void BundleSolver::set_par( idx_type par , double value )
    NZEps = value;
    break;
   case( dbltStar ):
-   tStar = value;
+   f_t_par[ 4 ] = value;
+   apply_t_scale();
    break;
   case( dblMinNrEvls ):
    MinNrEvls = std::max( double( -1 ) , value );
@@ -2250,21 +2273,24 @@ void BundleSolver::set_par( idx_type par , double value )
    if( value <= 0 )
     throw( std::invalid_argument(
                "BundleSolver::set_par: tMaior must be > 0" ) );
-   tMaior = value;
+   f_t_par[ 2 ] = value;
+   apply_t_scale();
    break;
   case( dbltMinor ):
-   if( ( value <= 0 ) || ( value > tMaior ) )
+   if( ( value <= 0 ) || ( value > f_t_par[ 2 ] ) )
     throw( std::invalid_argument(
                "BundleSolver::set_par: "
                "tMinor must be in (0, tMaior]" ) );
-   tMinor = value;
+   f_t_par[ 1 ] = value;
+   apply_t_scale();
    break;
   case( dbltInit ):
-   if( ( value < tMinor ) || ( value > tMaior ) )
+   if( ( value < f_t_par[ 1 ] ) || ( value > f_t_par[ 2 ] ) )
     throw( std::invalid_argument(
                "BundleSolver::set_par: "
                "tInit must be in [tMinor, tMaior]" ) );
-   tInit = value;
+   f_t_par[ 0 ] = value;
+   apply_t_scale();
    break;
   case( dbltSPar2 ):
    if( value <= 0 )
@@ -2338,7 +2364,8 @@ void BundleSolver::set_par( idx_type par , double value )
    tSPar4 = value;
    break;
   case( dbltEmpty ):
-   tEmpty = value;
+   f_t_par[ 3 ] = value;
+   apply_t_scale();
    break;
   default:
    CDASolver::set_par( par , value );
@@ -2732,6 +2759,7 @@ int BundleSolver::get_int_par( idx_type par ) const
   case( intXtrLife ):   return( XtrLife );
   case( intXtrOnNS ):   return( XtrOnNS );
   case( intMPFixQuad ): return( MPFixQuad );
+  case( intTScale ):    return( TScale );
   default:              return( CDASolver::get_int_par( par ) );
   }
  }  // end( BundleSolver::get_int_par )
@@ -2746,7 +2774,7 @@ double BundleSolver::get_dbl_par( idx_type par ) const
   case( dblAbsAcc ):    return( AbsAcc );
   case( dblEveryTTm ):  return( EveryTTm );
   case( dblNZEps ):     return( NZEps );
-  case( dbltStar ):     return( tStar );
+  case( dbltStar ):     return( f_t_par[ 4 ] );
   case( dblMinNrEvls ): return( MinNrEvls );
   case( dblBPar5 ):     return( BPar5 );
   case( dblm1 ):        return( m1 );
@@ -2756,9 +2784,9 @@ double BundleSolver::get_dbl_par( idx_type par ) const
   case( dblmnIncr ):    return( mnIncr );
   case( dblmxDecr ):    return( mxDecr );
   case( dblmnDecr ):    return( mnDecr );
-  case( dbltMaior ):    return( tMaior );
-  case( dbltMinor ):    return( tMinor );
-  case( dbltInit ):     return( tInit );
+  case( dbltMaior ):    return( f_t_par[ 2 ] );
+  case( dbltMinor ):    return( f_t_par[ 1 ] );
+  case( dbltInit ):     return( f_t_par[ 0 ] );
   case( dbltSPar2 ):    return( tSPar2 );
   case( dbltSPar3 ):    return( tSPar3 );
   case( dblLStabM ):     return( LStabM );
@@ -2773,7 +2801,7 @@ double BundleSolver::get_dbl_par( idx_type par ) const
   case( dblIntFeasTol ): return( IntFeasTol );
   case( dblMPXRefTol ):  return( MPXRefTol );
   case( dbltSPar4 ):     return( tSPar4 );
-  case( dbltEmpty ):     return( tEmpty );
+  case( dbltEmpty ):     return( f_t_par[ 3 ] );
   default:               return( CDASolver::get_dbl_par( par ) );
   }
  }  // end( BundleSolver::get_dbl_par )
@@ -2938,6 +2966,10 @@ void BundleSolver::guts_of_put_State( const BundleSolverState & state )
   t = state.t;
   tHasChgd = true;
   }
+ // the t of the State is absolute: the next reference value of t only sets
+ // the parameters [see intTScale]
+ f_t_ref_due = true;
+ f_t_abs = true;
 
  if( state.UpFiLmbdef ) {
   UpFiLmbdef = state.UpFiLmbdef;
@@ -3718,6 +3750,11 @@ void BundleSolver::FormD_once( void )
     break;
     }
 
+ // the reference value of t needs a diagonal linearization of every hard
+ // component and the value at the centre [see intTScale]
+ if( f_t_ref_due && ( ! empty_bundle ) && ( UpFiLmb.back() < INFshift ) )
+  update_t_ref();
+
  if( empty_bundle ) {
   // the t of an empty bundle [see dbltEmpty], none if it is negative
   const VarValue te = tEmpty < 0 ? t : tEmpty == 0 ? tMinor
@@ -4362,6 +4399,10 @@ void BundleSolver::FormD_once( void )
    }
  #endif
 
+ // t* relative to the t of the serious steps [see intTScale]
+ if( TScale & 8 )
+  tStar = f_t_par[ 4 ] * ( f_t_ss_max > 0 ? f_t_ss_max : t );
+
  DSTS = read_DStart( std::abs( tStar ) );  // D_{t*}( z* )
 
  // Sigma* + D*_{t*}( -z* ) is the "maximum expected increase" used in
@@ -4763,6 +4804,8 @@ int BundleSolver::continuous_step( Index cnt , bool doubly_stabilized ,
  VarValue tt = t , tm = t , tp = t;  // setup for the heuristic t
 
  if( SSDone ) {  // SS - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
+  f_t_ss_max = std::max( f_t_ss_max , double( t ) );
 
   BLOG( 1 , std::endl << " SS[" << CSSCntr << "]: DFi = " << shrt );
   if( f_convex ) {
@@ -7198,14 +7241,33 @@ void BundleSolver::compute_NrmZFctr( void )
  auto wf = ( WZNorm >> 2 );
  // if we need to sum but some component has no linearization, return:
  // NrmZFctr remains undefined
- if( wf > 1 )
+ // note that if ! f_convex one should change the sign, but the norm is
+ // invariant w.r.t. the sign
+ std::vector< VarValue > tg;
+ if( ! full_subgradient( tg , wf > 1 , false ) )
+  return;
+
+ if( ( wf <= 1 ) && ( ! f_lf ) && ( ! f_qf ) ) {
+  // there is no 0-th component and we just wanted its subgradient
+  NrmZFctr = 1;  // ... which is all-0, so use 1
+  return;
+  }
+
+ NrmZFctr = ::norm( tg , WZNorm & 3 );
+
+ }  // end( compute_NrmZFctr )
+
+/*--------------------------------------------------------------------------*/
+
+bool BundleSolver::full_subgradient( std::vector< VarValue > & tg ,
+                                     bool rows , bool diag )
+{
+ if( rows )
   for( Index k = 0 ; k < NrFi ; ++k )
    if( ( ( ! NrEasy ) || ( ! IsEasy[ k ] ) ) && ( NrItems[ k ] == 0 ) )
-    return;
+    return( false );
 
- // now we sum: note that if ! f_convex one should change the sign, but
- // the norm is invariant w.r.t. the sign
- std::vector< VarValue > tg( NumVar , 0 );
+ tg.assign( NumVar , 0 );
  if( f_lf ) {      // the linear 0-th component is there
   auto & cf = f_lf->get_v_var();
   for( Index i = 0 ; i < NumVar ; ++i )
@@ -7218,43 +7280,142 @@ void BundleSolver::compute_NrmZFctr( void )
     tg[ v_qf2global[ i ] ] = std::get< 1 >( tr[ i ] ) +
                     f_rho0[ i ] * std::get< 0 >( tr[ i ] )->get_value();
    }
- else              // there is no 0-th component
-  if( wf <= 1 ) {  // and we just wanted is subgradient
-   NrmZFctr = 1;   // ... which is all-0, so use 1
-   return;
+
+ if( ! rows )
+  return( true );
+
+ std::vector< VarValue > tg1( NumVar );
+ for( Index k = 0 ; k < NrFi ; ++k ) {
+  if( NrEasy && IsEasy[ k ] )
+   continue;
+
+  // the name of the linearization in the global pool of k
+  Index i = 0;
+  if( diag ) {
+   // the diagonal item in the bundle with the smallest error
+   i = InINF;
+   VarValue ba = INFshift;
+   for( Index j = 0 ; j < InvItemVcblr[ k ].size() ; ++j ) {
+    const auto p = InvItemVcblr[ k ][ j ];
+    if( ( p >= vBPar2.back() ) || ( ! is_subgradient_global( p ) ) )
+     continue;
+    if( const auto a = read_alpha_global( p ) ; ( i == InINF ) || ( a < ba ) )
+     { ba = a; i = j; }
+    }
+   if( i == InINF )
+    return( false );
    }
-
- if( wf > 1 ) {  // also need to sum a subgradient for each component
-  std::vector< VarValue > tg1( NumVar );
-
-  for( Index k = 0 ; k < NrFi ; ++k ) {
-   if( NrEasy && IsEasy[ k ] )
-    continue;
-
-   Index i = 0;
+  else
    while( InvItemVcblr[ k ][ i ] == InINF )
     ++i;
 
-   if( f_sparse_lambda ) {  // local coefficients, scattered to global
-    const Index loc_NV = v_c05f[ k ]->get_num_active_var();
-    lin_coeffs( k , tg1.data() ,
-                                                 Range( 0 , loc_NV ) , i );
-    const auto & m = v_local2global[ k ];
-    for( Index li = 0 ; li < loc_NV ; ++li )
-     tg[ m[ li ] ] += tg1[ li ];
-    }
-   else {
-    lin_coeffs( k , tg1.data() ,
-                                                 Range( 0 , NumVar ) , i );
-    std::transform( tg.begin() , tg.end() , tg1.begin() , tg.begin() ,
-                    std::plus< VarValue >() );
-    }
+  if( f_sparse_lambda ) {  // local coefficients, scattered to global
+   const Index loc_NV = v_c05f[ k ]->get_num_active_var();
+   lin_coeffs( k , tg1.data() , Range( 0 , loc_NV ) , i );
+   const auto & m = v_local2global[ k ];
+   for( Index li = 0 ; li < loc_NV ; ++li )
+    tg[ m[ li ] ] += tg1[ li ];
+   }
+  else {
+   lin_coeffs( k , tg1.data() , Range( 0 , NumVar ) , i );
+   std::transform( tg.begin() , tg.end() , tg1.begin() , tg.begin() ,
+                   std::plus< VarValue >() );
    }
   }
 
- NrmZFctr = ::norm( tg , WZNorm & 3 );
+ return( true );
 
- }  // end( compute_NrmZFctr )
+ }  // end( full_subgradient )
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::apply_t_scale( void )
+{
+ const double s = ( TScale & 1 ) ? f_t_ref : 1;
+ tInit = f_t_par[ 0 ] * s;
+ tMinor = f_t_par[ 1 ] * s;
+ tMaior = f_t_par[ 2 ] * s;
+ // 0 and the negative values of dbltEmpty are not values of t
+ tEmpty = f_t_par[ 3 ] > 0 ? f_t_par[ 3 ] * s : f_t_par[ 3 ];
+ tStar = f_t_par[ 4 ] * s;
+
+ }  // end( apply_t_scale )
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::update_t_ref( void )
+{
+ f_t_ref_due = false;
+ if( ! ( TScale & 1 ) )
+  return;
+
+ std::vector< VarValue > tg;
+ if( ! full_subgradient( tg , true , true ) ) {
+  f_t_ref_due = true;  // not yet: some component has no diagonal item
+  return;
+  }
+
+ const double ng2 = std::inner_product( tg.begin() , tg.end() , tg.begin() ,
+                                        double( 0 ) );
+ if( ( ! ( ng2 > 0 ) ) || ( ! std::isfinite( ng2 ) ) )
+  return;  // no scale to take: t_ref stays as it is
+
+ const double fx = UpFiLmb.back();
+ double tr = 0;
+ if( TScale & 2 ) {  // the step of Polyak, with a valid lower bound
+  const auto lb = reliable_level_LB();
+  if( ( lb > -INFshift ) && ( fx > lb ) )
+   tr = ( fx - lb ) / ng2;
+  }
+ if( ( ! ( tr > 0 ) ) && ( ! ( TScale & 4 ) ) ) {  // the size of the point
+  const double nx = std::sqrt( std::inner_product( Lambda.begin() ,
+                                                   Lambda.end() ,
+                                                   Lambda.begin() ,
+                                                   double( 0 ) ) );
+  tr = nx / std::sqrt( ng2 );
+  }
+ if( ! ( tr > 0 ) )  // the step of Polyak with 0 as the bound
+  tr = ( fx != 0 ? std::abs( fx ) : 1 ) / ng2;
+ // with the trust region t is a radius, i.e., a length: that of the step
+ // that t_ref gives along the full subgradient
+ if( MPStbl == MasterProblemBlock::kTrustRegion )
+  tr *= std::sqrt( ng2 );
+ if( ! std::isfinite( tr ) )
+  return;
+
+ const double r = tr / f_t_ref;
+ f_t_ref = tr;
+ apply_t_scale();
+
+ if( f_t_abs ) {  // t is absolute: within the new bounds
+  f_t_abs = false;
+  const auto clip = [ this ]( double v ) {
+   return( std::max( tMinor , std::min( tMaior , v ) ) );
+   };
+  if( const auto tc = clip( t ) ; t != tc ) {
+   t = tc;
+   tHasChgd = true;
+   }
+  if( ! std::isnan( Prevt ) )
+   Prevt = clip( Prevt );
+  }
+ else
+  if( r != 1 ) {  // t, and what has been taken from it, keep their scale
+   t *= r;
+   tHasChgd = true;
+   if( ! std::isnan( Prevt ) )
+    Prevt *= r;
+   if( f_tr_t0 > 0 )
+    f_tr_t0 *= r;
+   NRtMax *= r;
+   f_t_ss_max *= r;
+   for( auto & v : v_tdisc )
+    v *= r;
+   }
+
+ BLOG( 1 , " ~ t_ref = " << f_t_ref << ", t = " << t << std::endl );
+
+ }  // end( update_t_ref )
 
 /*--------------------------------------------------------------------------*/
 
@@ -8434,6 +8595,8 @@ void BundleSolver::ReSetAlg( unsigned char RstLvl )
    t = tInit;
    tHasChgd = true;
    }
+  f_t_ref_due = true;      // and its reference value [see intTScale]
+  f_t_abs = false;
 
   // reset the dynamic number of fetched items
   if( BPar6 && ( BPar5 > 0 ) )
@@ -9084,6 +9247,8 @@ void BundleSolver::reset_bundle( void )
  Prevt = NaNshift;
  if( MasterPB )
   MasterPB->set_t( t );
+ f_t_ref_due = true;  // and its reference value [see intTScale]
+ f_t_abs = false;
 
  }  // end( BundleSolver::reset_bundle )
 

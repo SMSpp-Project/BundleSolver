@@ -216,6 +216,22 @@ if (TARGET SMS++::MILPSolver)
     set_tests_properties(mp_recovery_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
+# ----- the parameters of t relative to a reference value ------------------ #
+# The same polyhedral function at a few scales of its value and of its
+# variables: with intTScale the iterations and the scaled value do not
+# change
+if (TARGET SMS++::MILPSolver)
+    add_executable(tscale_test test_tscale.cpp)
+    target_link_libraries(tscale_test PRIVATE
+                          SMS++::BundleSolver
+                          SMS++::MILPSolver)
+    # it reads BSPar-tscale.txt, BSCfg-cut.txt and MPBCfg.txt from the
+    # working directory
+    add_test(NAME tscale_test
+             COMMAND tscale_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+endif ()
+
 # the examples of OSBDO, see osbdo/README.md
 add_subdirectory(osbdo)
 
