@@ -1133,6 +1133,13 @@ int BundleSolver::compute( bool changedvars )
    Result = kError;
   }
 
+ // the dual solution, from the master without its lower bound rows - - - - -
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
+ if( ( Result == kOK ) || ( Result == kStopIter ) || ( Result == kStopTime )
+     || ( Result == kLowPrecision ) || ( Result == kCutOff ) )
+  recovery_master();
+
  // final printouts - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -2365,6 +2372,12 @@ void BundleSolver::set_par( idx_type par , double value )
                "BundleSolver::set_par: PoolSepTol must be >= 0" ) );
    PoolSepTol = value;
    break;
+  case( dblRecMPThr ):
+   if( std::isnan( value ) || ( value < 0 ) )
+    throw( std::invalid_argument(
+               "BundleSolver::set_par: RecMPThr must be >= 0" ) );
+   RecMPThr = value;
+   break;
   case( dbltSPar4 ):
    if( value < 0 )
     throw( std::invalid_argument(
@@ -2810,6 +2823,7 @@ double BundleSolver::get_dbl_par( idx_type par ) const
   case( dblIntFeasTol ): return( IntFeasTol );
   case( dblMPXRefTol ):  return( MPXRefTol );
   case( dblPoolSepTol ): return( PoolSepTol );
+  case( dblRecMPThr ):   return( RecMPThr );
   case( dbltSPar4 ):     return( tSPar4 );
   case( dbltEmpty ):     return( tEmpty );
   default:               return( CDASolver::get_dbl_par( par ) );
@@ -3633,6 +3647,94 @@ void BundleSolver::global_LB_row( void )
   MasterPB->set_global_LB( row );
   }
  }
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::recovery_master( void )
+{
+ // with integer Variable the master may have no multipliers
+ if( ( ! MasterPB ) || ( RecMPThr >= 1 ) || ( ! f_int_var.empty() ) )
+  return;
+
+ // the mass lambda of the rows of each component, by which the dual
+ // solution divides their multipliers, and the share rho of the mass of the
+ // master taken by the bound rows: r of the global one, gamma_k of that of
+ // the k-th component [see dblRecMPThr]
+ const bool glb = ( f_LB_row > -INFshift );
+ const double r = glb ? MasterPB->get_r() : 0;
+ const double lambda = MasterPB->uses_pure_level_aggregation()
+                       ? MasterPB->get_level_multiplier() - r
+                       : MasterPB->get_lambda();
+ auto share = []( double m , double mass ) {
+  return( mass > 0 ? m / mass : ( m > 0 ? 1.0 : 0.0 ) );
+  };
+
+ double rho = share( r , lambda + r );
+ for( Index k = 0 ; k < NrFi ; ++k ) {
+  if( NrEasy && IsEasy[ k ] )
+   continue;
+  // without its bound, a component with no diagonal item would leave the
+  // master unbounded, and it has no combination to give anyway
+  if( MasterPB->get_diagonal_count( hard_k( k ) ) == 0 )
+   return;
+  if( LowerBound[ k ] > -INFshift )
+   rho = std::max( rho , share( MasterPB->get_gamma( hard_k( k ) ) ,
+                                lambda ) );
+  }
+
+ if( rho <= RecMPThr )
+  return;
+
+ // || R* || / lambda, the residual of the combination that the dual
+ // solution gives, R* being the aggregate z* times the mass it is divided by
+ auto residual = [ this ]( void ) {
+  try {
+   const double l = MasterPB->uses_pure_level_aggregation()
+                    ? MasterPB->get_level_multiplier() - MasterPB->get_r()
+                    : MasterPB->get_lambda();
+   return( std::sqrt( MasterPB->get_dual_norm_squared() ) *
+           MasterPB->aggregate_mass() / l );
+   }
+  catch( const std::exception & ) {
+   return( NaNshift );
+   }
+  };
+ const double res0 = ( f_log && ( LogVerb > 0 ) ) ? residual() : NaNshift;
+
+ // the bound rows out, the master solved, the bound rows back: their
+ // Modification reach the Solver of the master at its next solve, while
+ // the Variable keep the solution of this one, of which the aggregates
+ // of the method, as after any solve, are not
+ if( glb )
+  MasterPB->set_global_LB( -INFshift );
+ for( Index k = 0 ; k < NrFi ; ++k )
+  if( ( ! ( NrEasy && IsEasy[ k ] ) ) && ( LowerBound[ k ] > -INFshift ) )
+   MasterPB->set_LB( hard_k( k ) , -INFshift );
+
+ const auto rc = MasterPB->solve_master();
+ const bool ok = ( rc == Solver::kOK ) || ( rc == Solver::kLowPrecision );
+ const double res1 = ( f_log && ( LogVerb > 0 ) && ok ) ? residual()
+                                                       : NaNshift;
+ if( ok ) {
+  Zvalid.assign( NrFi , false );
+  f_aggregate_valid = false;
+  }
+
+ if( glb )
+  MasterPB->set_global_LB( f_LB_row );
+ for( Index k = 0 ; k < NrFi ; ++k )
+  if( ( ! ( NrEasy && IsEasy[ k ] ) ) && ( LowerBound[ k ] > -INFshift ) )
+   MasterPB->set_LB( hard_k( k ) , LowerBound[ k ] );
+
+ // a failed solve leaves no multipliers: those of the method are given
+ // back by solving the master as it was
+ if( ! ok )
+  MasterPB->solve_master();
+
+ BLOG( 0 , "Recovery master: rho = " << def << rho << ", status " << rc
+       << ", ||R*|| / lambda = " << res0 << " -> " << res1 << std::endl );
+
+ }  // end( BundleSolver::recovery_master() )
 
 /*--------------------------------------------------------------------------*/
 
