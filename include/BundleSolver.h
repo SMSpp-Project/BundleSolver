@@ -419,6 +419,8 @@ public:
 
  intBoxLB ,        ///< which lower bound over the box of the variables
 
+ intPoolSep ,      ///< separation from the global pools before the oracle
+
  intLastBndSlvPar  ///< first allowed new int parameter for derived classes
                    /**< Convenience value for easily allow derived classes
                     * to extend the set of int algorithmic parameters. */
@@ -485,6 +487,7 @@ public:
   dbltEmpty ,     ///< t of the master problem while the bundle is empty
   dblIntFeasTol , ///< integrality tolerance of the integer master
   dblMPXRefTol ,  ///< tolerance of the lazy reference of the master
+  dblPoolSepTol , ///< share of the margin a recovered row has to exceed
 
   dblLastBndSlvPar ///< first allowed new double parameter for derived classes
                    /**< Convenience value for easily allow derived classes
@@ -658,6 +661,7 @@ public:
   MPFixQuad = get_dflt_int_par( intMPFixQuad );
   MPAlphaRef = get_dflt_int_par( intMPAlphaRef );
   BoxLB = get_dflt_int_par( intBoxLB );
+  PoolSep = get_dflt_int_par( intPoolSep );
   LastNS = false;
   CmpAggr = get_dflt_dbl_par( dblCmpAggr );
   IncrCost = get_dflt_dbl_par( dblIncrCost );
@@ -666,6 +670,7 @@ public:
   tEmpty = get_dflt_dbl_par( dbltEmpty );
   IntFeasTol = get_dflt_dbl_par( dblIntFeasTol );
   MPXRefTol = get_dflt_dbl_par( dblMPXRefTol );
+  PoolSepTol = get_dflt_dbl_par( dblPoolSepTol );
 
   v_events.resize( max_event_number() );
   }
@@ -891,6 +896,11 @@ public:
   *   attached to the same Block, which is why the default value is 0 (to
   *   pair with the default value of 3 for the first two bits, indicating
   *   exclusive ownership).
+  *
+  *   With intPoolSep != 0, the first two bits equal to 2 or 3 act as 0: the
+  *   separation from the global pools needs the linearizations removed
+  *   from the bundle, which are therefore kept in the pool until their slot
+  *   is needed.
   *
   * - intMnSSC [0]: minimum number of consecutive SS with the same t that
   *                 have to be performed before t is allowed to grow
@@ -1504,7 +1514,54 @@ public:
   *   The bound is a certified one: the center is optimal if its value is
   *   within \f$ \varepsilon \f$ of it [see IsOptimal()], and it is the
   *   global lower bound of the solver if larger. Only the proximal (not
-  *   pure level) and the trust region masters are covered. */
+  *   pure level) and the trust region masters are covered.
+  *
+  * - intPoolSep [0]: separation from the global pools before the oracles
+  *                   are called [see pool_separation()]. With 0 nothing is
+  *   done. Otherwise, at each trial point \f$x_+\f$ the rows of each hard
+  *   component k that are in its global pool but not in the bundle (those
+  *   that left it, kept there whatever intBPar7 says) are valued at
+  *   \f$x_+\f$: with \f$\ell_k = \max_i \{ \langle g_i , x_+ \rangle +
+  *   \alpha_i \}\f$ over the diagonal ones and \f$M_k\f$ the model value
+  *   of k at \f$x_+\f$ (its lower estimate there), the row attaining
+  *   \f$\ell_k\f$ enters the bundle if
+  *   \f[
+  *     \ell_k - M_k > \tau \mu / H \; ,
+  *   \f]
+  *   with \f$\tau\f$ = dblPoolSepTol, H the number of hard components and
+  *   \f$\mu\f$ the distance of the lower estimate of the function at
+  *   \f$x_+\f$ from the null-step target, and the lower estimate of k
+  *   becomes \f$\ell_k\f$; the most violated vertical row enters as well.
+  *   Every row of a pool is a valid linearization, computed by the oracle at
+  *   some earlier point, hence it is a lower oracle in the sense of de
+  *   Oliveira, Sagastizabal and Lemarechal (Math. Program. 148, 2014) and
+  *   the null-step test with these lower estimates is that of the
+  *   incremental method [see dblMinNrEvls]; the rows only enter the bundle,
+  *   so the optimal dual solution of the last Master Problem stays
+  *   feasible and the beta-strategy stays monotone (Frangioni, SIAM J.
+  *   Optim. 13, 2002, Definition 4.6). Bit 1 (+2) adds the null step
+  *   without oracles of Wolf, Fabian, Koberstein and Suhl (Eur. J. Oper.
+  *   Res. 239, 2014): if the rows that have entered prove the null step, or
+  *   a vertical one has entered, no component is evaluated at
+  *   \f$x_+\f$; this only happens when the incremental evaluation would
+  *   stop at its first evidence anyway (dblMinNrEvls is 0 and dblIncrCost
+  *   does not ask for more) and the linearization errors are those of the
+  *   true values. Bit 2 (+4) values a group of components [see
+  *   dblCmpAggr] by the pools of its members: with \f$h\f$ the members,
+  *   \f[
+  *     \ell_g = \sum_h \max \{ \max_n \{ \langle g_{h,n} , x_+ \rangle +
+  *               \alpha_{h,n} \} , LB_h \}
+  *   \f]
+  *   is the value of a linearization of the group (the sum of minorants of
+  *   the members), at least as large as each row of the group, which is
+  *   stored in the pool of the group and enters the bundle in place of
+  *   the largest row of the group [see
+  *   C05SumFunction::set_current_combination()]. The scan costs one dot
+  *   product per row of the pools, and the pools keep the linearizations
+  *   (e.g., a Solution each in a LagBFunction) that intBPar7 would delete.
+  *   The rows are read back from the pools by name, hence a component has to
+  *   give back, under a name, the linearization it stored there, whatever
+  *   was computed afterwards (as LagBFunction and BendersBFunction do). */
 
  void set_par( idx_type par , int value ) override;
 
@@ -2029,7 +2086,14 @@ public:
   *   of the centre against the size of the constants of the cuts; under
   *   the trust region, where z is fixed to 0, the dual one takes 0 whatever
   *   is given. It is given to the Master Problem when this is built, i.e.,
-  *   in set_Block(), and it must be >= 0. */
+  *   in set_Block(), and it must be >= 0.
+  *
+  * - dblPoolSepTol [0.5]: the share \f$\tau\f$ of the distance from the
+  *                        null-step target that the rows recovered from
+  *   the global pools [see intPoolSep] have to exceed, divided among the
+  *   hard components: those left out, the nearly inactive ones, add up to
+  *   at most \f$\tau\f$ times that distance. With 0 every violated row
+  *   enters. It must be >= 0. */
 
  void set_par( idx_type par , double value ) override;
 
@@ -2724,7 +2788,7 @@ public:
 /*--------------------------------------------------------------------------*/
 
  [[nodiscard]] int get_dflt_int_par( idx_type par ) const override {
-  static const std::array< int , 29 > dflt_int_par = {
+  static const std::array< int , 30 > dflt_int_par = {
     10 ,  // intBPar1
    100 ,  // intBPar2
      1 ,  // intBPar3
@@ -2755,7 +2819,8 @@ public:
      0 ,  // intXtrOnNS (default value is extra items at every evaluation)
      0 ,  // intMPFixQuad (default value is t in the quadratic term)
      0 ,  // intMPAlphaRef (default value is constants always shifted)
-     0    // intBoxLB (default value is the Hölder bound)
+     0 ,  // intBoxLB (default value is the Hölder bound)
+     0    // intPoolSep (default value is no separation from the pools)
      };
 
   if( ( par >= intLastParCDAS ) && ( par < intLastBndSlvPar ) )
@@ -2767,7 +2832,7 @@ public:
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
 
  [[nodiscard]] double get_dflt_dbl_par( idx_type par ) const override {
-  static const std::array< double , 27 > dflt_dbl_par = {
+  static const std::array< double , 28 > dflt_dbl_par = {
    0 ,      // dblNZEps
    1e+2 ,   // dbltStar
    0 ,      // dblMinNrEvls
@@ -2794,7 +2859,8 @@ public:
    0.3 ,    // dbltSPar4
    0 ,      // dbltEmpty (default value is dbltMinor)
    0 ,      // dblIntFeasTol
-   0        // dblMPXRefTol
+   0 ,      // dblMPXRefTol
+   0.5      // dblPoolSepTol
    };
 
   if( ( par >= dblLastParCDAS ) && ( par < dblLastBndSlvPar ) )
@@ -2897,7 +2963,8 @@ public:
    { "intXtrOnNS" , BundleSolver::intXtrOnNS } ,
    { "intMPFixQuad" , BundleSolver::intMPFixQuad } ,
    { "intMPAlphaRef" , BundleSolver::intMPAlphaRef } ,
-   { "intBoxLB" , BundleSolver::intBoxLB }
+   { "intBoxLB" , BundleSolver::intBoxLB } ,
+   { "intPoolSep" , BundleSolver::intPoolSep }
    };
 
   const auto it = int_pars_map.find( name );
@@ -2938,7 +3005,8 @@ public:
    { "dbltSPar4" , BundleSolver::dbltSPar4 } ,
    { "dbltEmpty" , BundleSolver::dbltEmpty } ,
    { "dblIntFeasTol" , BundleSolver::dblIntFeasTol } ,
-   { "dblMPXRefTol" , BundleSolver::dblMPXRefTol }
+   { "dblMPXRefTol" , BundleSolver::dblMPXRefTol } ,
+   { "dblPoolSepTol" , BundleSolver::dblPoolSepTol }
    };
 
   const auto it = dbl_pars_map.find( name );
@@ -2997,14 +3065,14 @@ public:
 
  [[nodiscard]] const std::string & int_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 29 > int_pars_str = {
+  static const std::array< std::string , 30 > int_pars_str = {
    "intBPar1" , "intBPar2" , "intBPar3" , "intBPar4" , "intBPar6" ,
    "intBPar7" , "intMnSSC" , "intMnNSC" , "inttSPar1" , "intMaxNrEvls" ,
    "intDoEasy" , "intWZNorm" , "intFrcLstSS" , "intTrgtMng" ,
    "intMPStbl" , "intMPPrimal" , "intRstAlg" , "intMPV2Form" ,
    "intMPHScaling" , "intMaxLevelNR" , "intCmpAggrSeed" , "intCmpAggrRule" ,
    "intTDisc" , "intIntVars" , "intXtrLife" , "intXtrOnNS" ,
-   "intMPFixQuad" , "intMPAlphaRef" , "intBoxLB" };
+   "intMPFixQuad" , "intMPAlphaRef" , "intBoxLB" , "intPoolSep" };
 
   if( ( idx >= intLastParCDAS ) && ( idx < intLastBndSlvPar ) )
    return( int_pars_str[ idx - intBPar1 ] );
@@ -3016,13 +3084,14 @@ public:
 
  [[nodiscard]] const std::string & dbl_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 27 > dbl_pars_str = {
+  static const std::array< std::string , 28 > dbl_pars_str = {
    "dblNZEps" , "dbltStar" , "dblMinNrEvls" , "dblBPar5" , "dblm1" ,
    "dblm2" , "dblm3" , "dblmxIncr" , "dblmnIncr" , "dblmxDecr" ,
    "dblmnDecr" , "dbltMaior" , "dbltMinor" , "dbltInit" , "dbltSPar2" ,
    "dbltSPar3" , "dblLStabM" , "dblLStabDlt" , "dblLStabIncr" ,
    "dblLStabSmall" , "dblCmpAggr" , "dblIncrCost" , "dblIntRad" ,
-   "dbltSPar4" , "dbltEmpty" , "dblIntFeasTol" , "dblMPXRefTol" };
+   "dbltSPar4" , "dbltEmpty" , "dblIntFeasTol" , "dblMPXRefTol" ,
+   "dblPoolSepTol" };
 
  if( ( idx >= dblLastParCDAS ) && ( idx < dblLastBndSlvPar ) )
    return( dbl_pars_str[ idx - dblLastParCDAS ] );
@@ -3914,6 +3983,41 @@ public:
  bool MP_changes( Index wFi , bool insrtd , bool got ) const;
 
 /*--------------------------------------------------------------------------*/
+ /* Separation from the global pools at the trial point [see intPoolSep],
+  * after PrepareLambda1() and before InnerLoop(): the rows of each hard
+  * component that are in its global pool and not in the bundle are valued
+  * at the trial point, and the largest diagonal one (with bit 2, for a
+  * group, the sum of the largest ones of its members) enters the bundle if
+  * it exceeds the model value of the component by more than
+  * dblPoolSepTol * mu / H, mu being the distance of the lower estimate of
+  * the function from the null-step target and H the number of hard
+  * components; the lower estimate of the component becomes its value. The
+  * most violated vertical one enters as well. Returns true if InnerLoop()
+  * is not to be called: with bit 1, when a vertical row has entered or the
+  * rows that have entered prove the null step. */
+
+ bool pool_separation( void );
+
+ /* The value at the current values of the active ColVariable of f of the
+  * linearization name in the global pool of f, in the convex-min sense of
+  * the solver and without the weight of the component. */
+
+ double pool_row_value( C05Function * f , Index name ,
+                        const std::vector< double > & x );
+
+ /* The values of the active ColVariable of f, in the order of f. */
+
+ static void active_values( C05Function * f , std::vector< double > & x );
+
+ /* What intBPar7 & 3 says of the global pool, save that with intPoolSep
+  * the removals are soft and the free slots are used first [see
+  * intBPar7]. */
+
+ int pool_mode( void ) const {
+  return( ( PoolSep && ( ( BPar7 & 3 ) >= 2 ) ) ? 0 : ( BPar7 & 3 ) );
+  }
+
+/*--------------------------------------------------------------------------*/
  /* Computes Fi[ wFi ]( Lambda1 ). In the "default mode", where getgi == true,
   * it also inserts the obtained linearizations in the bundle. If getgi ==
   * false instead this means that method is being called outside of the main
@@ -4543,6 +4647,7 @@ public:
  int XtrOnNS;          ///< extra items only after a NS [see intXtrOnNS]
 
  int MPFixQuad;        ///< t out of the quadratic term [see intMPFixQuad]
+ int PoolSep;          ///< separation from the pools [see intPoolSep]
 
  int MPAlphaRef;       ///< exact constants every that moves [see
                        ///< intMPAlphaRef]
@@ -4589,8 +4694,19 @@ public:
  double IntRad;      ///< radius of the local branching [see dblIntRad]
  double IntFeasTol;  ///< integrality tolerance [see dblIntFeasTol]
  double MPXRefTol;   ///< lazy reference of the master [see dblMPXRefTol]
+ double PoolSepTol;  ///< share of the margin [see dblPoolSepTol]
 
  double f_ev_ema = -1;  ///< average seconds of an evaluation of a component
+
+ long f_pool_rows = 0;  ///< rows recovered from the pools in compute()
+
+ long f_pool_nss = 0;   ///< null steps decided by the pools in compute()
+
+ bool f_pool_insrtd = false;  ///< rows recovered at the current trial point
+
+ bool f_pool_ns = false;  ///< null step decided by the pools, no oracle
+
+ std::vector< double > f_pool_g;  ///< coefficients of a row of a pool
 
  double f_mp_ema = -1;  ///< average seconds of a master problem
 

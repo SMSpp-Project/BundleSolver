@@ -276,7 +276,7 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
  // the one consumed last has been given a new component already
  bool refilled = false;
 
- bool insrtd = false;
+ bool insrtd = f_pool_insrtd;  // rows recovered from the pools
  for( ; ; ) {
   // wait for any future to be ready, and read it- - - - - - - - - - - - - -
   it = EvalV.begin() + pool.wait_any();
@@ -615,7 +615,7 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
   launch( f_wFi );
   }
 
- bool insrtd = false;
+ bool insrtd = f_pool_insrtd;  // rows recovered from the pools
  bool stoplaunch = false;  // once true no new task is started
  Index lastproc = f_wFi;   // last processed component, to restore round-robin
 

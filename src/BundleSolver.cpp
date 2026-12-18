@@ -547,6 +547,9 @@ int BundleSolver::compute( bool changedvars )
 
  Result = kStillRunning;    // still working
  NRtMax = 0;                // no noise reduction yet in this call
+ f_pool_rows = 0;           // nothing recovered from the pools yet
+ f_pool_nss = 0;
+ f_pool_ns = false;
  f_cutoff_LB_off = false;     // the cutoff may be the bound of the master
  f_mp_fail_its = 0;         // the master has not failed yet
  f_level_recoveries = 0;
@@ -1165,6 +1168,10 @@ int BundleSolver::compute( bool changedvars )
    *f_log << "        " << v_groups.size() << " groups, "
           << members << " evaluations of their members" << std::endl;
    }
+
+  if( PoolSep )
+   *f_log << "        pools: " << f_pool_rows << " rows recovered, "
+          << f_pool_nss << " iterations without oracle" << std::endl;
   }
 
  if( f_log && ( LogVerb >= 1 ) ) {
@@ -1993,7 +2000,7 @@ void BundleSolver::set_Block( Block * block )
      add_to_bundle( k , i );
   }
  else
-  if( ( BPar7 & 3 ) < 3 ) {
+  if( pool_mode() < 3 ) {
    for( Index k = 0 ; k < NrFi ; ++k )
     for( Index i = 0 ; i < vBPar2[ k ] ; ++i )
      if( v_c05f[ k ]->is_linearization_there( i ) )
@@ -2162,6 +2169,12 @@ void BundleSolver::set_par( idx_type par , int value )
     throw( std::invalid_argument(
                      "BundleSolver::set_par: BoxLB must be 0, 1 or 2" ) );
    BoxLB = value;
+   break;
+  case( intPoolSep ):
+   if( ( value < 0 ) || ( value > 7 ) )
+    throw( std::invalid_argument(
+                     "BundleSolver::set_par: PoolSep must be in [ 0 , 7 ]" ) );
+   PoolSep = value;
    break;
   default: CDASolver::set_par( par , value );
   }
@@ -2345,6 +2358,12 @@ void BundleSolver::set_par( idx_type par , double value )
     throw( std::invalid_argument(
                "BundleSolver::set_par: MPXRefTol must be >= 0" ) );
    MPXRefTol = value;
+   break;
+  case( dblPoolSepTol ):
+   if( std::isnan( value ) || ( value < 0 ) )
+    throw( std::invalid_argument(
+               "BundleSolver::set_par: PoolSepTol must be >= 0" ) );
+   PoolSepTol = value;
    break;
   case( dbltSPar4 ):
    if( value < 0 )
@@ -2749,6 +2768,7 @@ int BundleSolver::get_int_par( idx_type par ) const
   case( intMPFixQuad ): return( MPFixQuad );
   case( intMPAlphaRef ): return( MPAlphaRef );
   case( intBoxLB ):     return( BoxLB );
+  case( intPoolSep ):   return( PoolSep );
   default:              return( CDASolver::get_int_par( par ) );
   }
  }  // end( BundleSolver::get_int_par )
@@ -2789,6 +2809,7 @@ double BundleSolver::get_dbl_par( idx_type par ) const
   case( dblIntRad ):     return( IntRad );
   case( dblIntFeasTol ): return( IntFeasTol );
   case( dblMPXRefTol ):  return( MPXRefTol );
+  case( dblPoolSepTol ): return( PoolSepTol );
   case( dbltSPar4 ):     return( tSPar4 );
   case( dbltEmpty ):     return( tEmpty );
   default:               return( CDASolver::get_dbl_par( par ) );
@@ -4387,7 +4408,7 @@ void BundleSolver::FormD_once( void )
   // i can be deleted, do it and try again hoping this will solve the
   // numerical issue in the master problem
 
-  if( ( BPar7 & 3 ) == 3 ) {
+  if( pool_mode() == 3 ) {
    // if BPar7 tells that the removal must be "hard", actually remove the
    // linearization from the global pool, as Delete() does not do that
    inhibit_Modification( true );
@@ -4637,6 +4658,8 @@ void BundleSolver::FormD_once( void )
 int BundleSolver::continuous_trial_point( double & tot_time ,
                                           long & tot_NrEvls , Index & cnt )
 {
+ f_pool_ns = false;  // set again by pool_separation(), if it decides
+
  // check if "ex-ante" Noise Reduction is needed - - - - - - - - - - - - - -
  //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // ensure that the Sigma* is "not too negative", if it is increase t (if
@@ -4762,7 +4785,9 @@ int BundleSolver::continuous_trial_point( double & tot_time ,
 
  auto start = std::chrono::system_clock::now();
 
- cnt = InnerLoop();
+ // the global pools may decide the step without any oracle
+ cnt = pool_separation() ? 0 : InnerLoop();
+ f_pool_insrtd = false;
 
  auto end = std::chrono::system_clock::now();
  std::chrono::duration< double > elapsed = end - start;
@@ -4947,8 +4972,11 @@ int BundleSolver::continuous_step( Index cnt , bool doubly_stabilized ,
    BLOG( 1 , "Up1(" << - LwFiLmb1.back() << ") <= UpTrgt(" << - LwTrgt
              << ")" );
 
+  // a null step decided by the pools has no new linearization at the
+  // trial point for the heuristic to use
+  BLOG2( 1 , f_pool_ns , " ~ from the pools" );
   if( ( ! UsesPureLevelStabilization() ) && ( ! trust_region ) &&
-      ( tSPar1 & 2 ) ) {
+      ( tSPar1 & 2 ) && ( ! f_pool_ns ) ) {
    tt = Heuristic( tSPar1 >> 8 );
    BLOG( 1 , " ~ Ht = " << shrt << tt );
    }
@@ -6032,7 +6060,7 @@ BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
                                    : ( NrFi - NrEasy ) * ( - MinNrEvls ) );
  Index ceval = 0;  // how many components have been evaluated so far
 
- for( bool insrtd = false ; ; ) {
+ for( bool insrtd = f_pool_insrtd ; ; ) {
   // round-robin-like loop between the different components
   if( ! FindNext() ) {  // find next component
    // finding none is an error only if there was something to find: when
@@ -6141,6 +6169,201 @@ bool BundleSolver::MP_changes( Index wFi , bool insrtd , bool got ) const
          ( LwFiLmb1[ wFi ] > f_int_mdl[ wFi ] + f_int_cuteps ) );
 
  }  // end( BundleSolver::MP_changes )
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::active_values( C05Function * f , std::vector< double > & x )
+{
+ const Index n = f->get_num_active_var();
+ x.resize( n );
+ for( Index j = 0 ; j < n ; ++j )
+  x[ j ] = static_cast< ColVariable * >( f->get_active_var( j ) )->get_value();
+ }
+
+/*--------------------------------------------------------------------------*/
+
+double BundleSolver::pool_row_value( C05Function * f , Index name ,
+                                     const std::vector< double > & x )
+{
+ f_pool_g.resize( x.size() );
+ f->get_linearization_coefficients( f_pool_g.data() , Range( 0 , x.size() ) ,
+                                    name );
+ double v = f->get_linearization_constant( name );
+ for( Index j = 0 ; j < x.size() ; ++j )
+  v += f_pool_g[ j ] * x[ j ];
+ return( rs( v ) );
+ }
+
+/*--------------------------------------------------------------------------*/
+
+bool BundleSolver::pool_separation( void )
+{
+ f_pool_insrtd = false;
+ f_pool_ns = false;
+
+ const Index H = NrFi - NrEasy;
+ if( ( ! PoolSep ) || ( ! H ) )
+  return( false );
+
+ // the distance mu of the lower estimate from the null-step target, and
+ // the violation a row has to exceed to enter: the rows left out sum to at
+ // most dblPoolSepTol * mu
+ VarValue mu = INFshift;
+ if( ( LwFiLmb1def > NrFi ) && ( LwTrgt > -INFshift ) )
+  mu = std::max( LwTrgt - LwFiLmb1.back() , VarValue( 0 ) );
+ const VarValue thr = ( mu < INFshift ) ? PoolSepTol * mu / H : 0;
+
+ // a row of the pool enters the bundle as a new item of component k
+ auto recover = [ this ]( Index k , Index i ) {
+  add_to_bundle( k , i );
+  const auto wh = InvItemVcblr[ k ][ i ];
+  OOBase[ wh ] = -1;
+  Xtra[ wh ] = 0;
+  ++f_pool_rows;
+  f_pool_insrtd = true;
+  BLOG( 2 , std::endl << "            Pool row " << i << " of Fi[ " << k
+            << " ] stored in " << wh );
+  };
+
+ bool vertical = false;
+ std::vector< double > x;
+ std::vector< double > xh;
+ std::vector< Index > pick;
+
+ for( Index k = 0 ; k < NrFi ; ++k ) {
+  if( NrEasy && IsEasy[ k ] )
+   continue;
+
+  const auto f = v_c05f[ k ];
+  const auto w = cw( k );
+  active_values( f , x );
+
+  // the rows in the pool and not in the bundle: the largest diagonal one
+  // and the most violated vertical one
+  Index bd = InINF;
+  Index bv = InINF;
+  VarValue vd = -INFshift;
+  VarValue vv = 0;
+  for( Index i = 0 ; i < MaxItem[ k ] ; ++i ) {
+   if( ( InvItemVcblr[ k ][ i ] != vBPar2.back() ) ||
+       ( ! f->is_linearization_there( i ) ) )
+    continue;
+   const VarValue v = w * pool_row_value( f , i , x );
+   if( f->is_linearization_vertical( i ) ) {
+    const VarValue tol = RelAcc *
+     std::max( VarValue( 1 ) ,
+               std::abs( w * f->get_linearization_constant( i ) ) );
+    if( ( v > tol ) && ( v > vv ) ) {
+     vv = v;
+     bv = i;
+     }
+    }
+   else
+    if( v > vd ) {
+     vd = v;
+     bd = i;
+     }
+   }
+
+  if( bv < InINF ) {  // the trial point is out of the domain of k
+   recover( k , bv );
+   vertical = true;
+   }
+
+  // with bit 2, a group is valued by the pools of its members: the sum of
+  // the largest linearization (or bound) of each member is a linearization
+  // of the group, and it is at least as large as each row of the group
+  bool combo = false;
+  const auto grp = ( PoolSep & 4 ) ? dynamic_cast< C05SumFunction * >( f )
+                                   : nullptr;
+  if( grp ) {
+   const auto & mem = grp->get_members();
+   pick.assign( mem.size() , InINF );
+   VarValue sum = 0;
+   for( Index h = 0 ; h < mem.size() ; ++h ) {
+    const auto m = mem[ h ];
+    active_values( m , xh );
+    VarValue best = rs( f_convex ? m->get_global_lower_bound()
+                                 : m->get_global_upper_bound() );
+    for( Index n = 0 ; n < vBPar2[ k ] ; ++n )
+     if( m->is_linearization_there( n ) &&
+         ( ! m->is_linearization_vertical( n ) ) ) {
+      const VarValue v = pool_row_value( m , n , xh );
+      if( v > best ) {
+       best = v;
+       pick[ h ] = n;
+       }
+      }
+    if( best == -INFshift ) {
+     sum = -INFshift;
+     break;
+     }
+    sum += best;
+    }
+   if( ( sum > -INFshift ) && ( w * sum > vd ) ) {
+    combo = true;
+    vd = w * sum;
+    }
+   }
+
+  // the largest one enters if its violation is significant
+  const VarValue e = vd - LwFiLmb1[ k ];
+  const VarValue eps = RelAcc * std::max( VarValue( 1 ) , std::abs( vd ) );
+  if( ( vd == -INFshift ) || ( e <= std::max( thr , eps ) ) )
+   continue;
+
+  if( combo ) {
+   const auto gpp = find_place_in_global_pool( k );
+   if( ( gpp < InINF ) && grp->set_current_combination( pick ) ) {
+    inhibit_Modification( true );
+    grp->store_linearization( gpp );
+    inhibit_Modification( false );
+    recover( k , gpp );
+    update_LwFiLambd1( k , vd );
+    }
+   continue;
+   }
+
+  if( bd < InINF ) {
+   recover( k , bd );
+   update_LwFiLambd1( k , vd );
+   }
+  }  // end( for( k ) )
+
+ if( vertical )      // the master changes as with a vertical row
+  MPchgs = 2;
+
+ // with bit 1, no oracle is called if InnerLoop() would stop at its first
+ // evidence and the master is bound to change: a vertical row has entered,
+ // or the rows that have entered prove the null step
+ if( ! ( PoolSep & 2 ) )
+  return( false );
+
+ const Index minceval = ( MinNrEvls >= 0 ? Index( MinNrEvls )
+                                         : H * ( - MinNrEvls ) );
+ if( minceval )
+  return( false );
+
+ if( ( IncrCost > 0 ) && ( f_ev_ema >= 0 ) && ( f_mp_ema >= 0 ) &&
+     ( H * f_ev_ema <= IncrCost * f_mp_ema ) )
+  return( false );
+
+ if( vertical ) {
+  ++f_pool_nss;
+  return( true );
+  }
+
+ if( f_pool_insrtd && RifeqFi && ( vStar.back() < INFshift ) &&
+     ( LwFiLmb1def > NrFi ) && ( LwFiLmb1.back() > LwTrgt ) ) {
+  MPchgs = 1;
+  f_pool_ns = true;
+  ++f_pool_nss;
+  return( true );
+  }
+
+ return( false );
+
+ }  // end( BundleSolver::pool_separation )
 
 /*--------------------------------------------------------------------------*/
 
@@ -6801,7 +7024,7 @@ bool BundleSolver::GetGi( Index wFi )
     BLOG( 2 , " with stronger Alfa" );
 
     gpp = ItemVcblr[ cp ].second;
-    if( ( BPar7 & 3 ) < 3 ) {
+    if( pool_mode() < 3 ) {
      // BundleSolver does not immediately replace the copy unless necessary,
      // but clearly if one linearization in the global pool has to be
      // sacrificed, it'll be the copy
@@ -7136,7 +7359,7 @@ void BundleSolver::SimpleBStrat( void )
 
  // the cuts leave the master all at once, after the loop
  f_defer_cuts = ( MasterPB != nullptr );
- if( ( BPar7 & 3 ) == 3 ) {  // "eager" deletion
+ if( pool_mode() == 3 ) {  // "eager" deletion
   std::vector< Subset > tbdltd( NrFi );
   for( Index i = 0 ; i < get_max_name() ; ++i )
    if( deletable( i ) ) {
@@ -8694,7 +8917,7 @@ void BundleSolver::Delete( Index i , bool ModDelete )
  // so, or the linearization had been deleted anyway
 
  remove_from_global_pool( k , ItemVcblr[ i ].second ,
-                          ( ( BPar7 & 3 ) == 3 ) || ModDelete );
+                          ( pool_mode() == 3 ) || ModDelete );
  ItemVcblr[ i ].second = InINF;
 
  // check if compacting FreList is appropriate- - - - - - - - - - - - - - - -
@@ -9141,7 +9364,7 @@ void BundleSolver::remove_from_global_pool( Index k , Index i , bool hard )
  else                     // deleting something that may be FrFItem
   while( FrFItem[ k ] &&
          ( InvItemVcblr[ k ][ FrFItem[ k ] - 1 ] >=
-                                ( ( BPar7 & 3 ) ? vBPar2.back() : InINF ) ) )
+                                ( pool_mode() ? vBPar2.back() : InINF ) ) )
    --FrFItem[ k ];
 
  }  // end( BundleSolver::remove_from_global_pool )
@@ -9198,7 +9421,7 @@ void BundleSolver::add_to_global_pool( Index k , Index i , Index wh )
 
  while( ( FrFItem[ k ] < MaxItem[ k ] ) &&
         ( InvItemVcblr[ k ][ FrFItem[ k ] ] <
-                                ( ( BPar7 & 3 ) ? vBPar2.back() : InINF ) ) )
+                                ( pool_mode() ? vBPar2.back() : InINF ) ) )
   ++FrFItem[ k ];
 
  }  // end( BundleSolver::add_to_global_pool( k , i , wh ) )
@@ -9866,7 +10089,7 @@ void BundleSolver::process_outstanding_Modification( void )
      // to avoid overriding them; but nothing in the global pool is tracked
      // any longer, so reset any such information; do this first because
      // MaxItem[ k ] is zeroed during the next loop
-     if( ( BPar7 & 3 ) < 3 )
+     if( pool_mode() < 3 )
       std::fill( std::next( InvItemVcblr[ k ].begin() , MaxItem[ k ] ) ,
                  InvItemVcblr[ k ].end() , InINF );
 
@@ -11433,7 +11656,7 @@ void BundleSolver::process_outstanding_Modification( void )
     Subset tmp;
     for( auto i : Addd[ k ] )
      if( InvItemVcblr[ k ][ i ] >= vBPar2.back() ) {
-      InvItemVcblr[ k ][ i ] = ( BPar7 & 3 ) == 3 ? InINF : vBPar2.back();
+      InvItemVcblr[ k ][ i ] = pool_mode() == 3 ? InINF : vBPar2.back();
       tmp.push_back( i );
       }
 
@@ -11644,12 +11867,12 @@ void BundleSolver::CheckBundle( void )
           << InvItemVcblr[ k ][ i ] << " but ItemVcblr disagrees"
           << std::endl;
 
-   if( ( InvItemVcblr[ k ][ i ] < ( ( BPar7 & 3 ) ? vBPar2.back() : InINF ) )
+   if( ( InvItemVcblr[ k ][ i ] < ( pool_mode() ? vBPar2.back() : InINF ) )
        && ( i >= MaxItem[ k ] ) )
     *wlog << "item in position " << i << " of pool " << k
           << " but MaxItem says " << MaxItem[ k ] << std::endl;
 
-   if( ( InvItemVcblr[ k ][ i ] >= ( ( BPar7 & 3 ) ? vBPar2.back() : InINF ) )
+   if( ( InvItemVcblr[ k ][ i ] >= ( pool_mode() ? vBPar2.back() : InINF ) )
        && ( i < FrFItem[ k ] ) )
      *wlog << "free item in position " << i << " of pool " << k
            << " but FrFItem says " << FrFItem[ k ] << std::endl;
