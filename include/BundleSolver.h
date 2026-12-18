@@ -413,6 +413,8 @@ public:
 
  intMPFixQuad ,    ///< t out of the quadratic term of the dual MP
 
+ intMPAlphaRef ,   ///< moves of the reference between exact constants
+
  intLastBndSlvPar  ///< first allowed new int parameter for derived classes
                    /**< Convenience value for easily allow derived classes
                     * to extend the set of int algorithmic parameters. */
@@ -650,6 +652,7 @@ public:
   XtrLife = get_dflt_int_par( intXtrLife );
   XtrOnNS = get_dflt_int_par( intXtrOnNS );
   MPFixQuad = get_dflt_int_par( intMPFixQuad );
+  MPAlphaRef = get_dflt_int_par( intMPAlphaRef );
   LastNS = false;
   CmpAggr = get_dflt_dbl_par( dblCmpAggr );
   IncrCost = get_dflt_dbl_par( dblIncrCost );
@@ -1431,7 +1434,19 @@ public:
   *   \f$z'_j / \sqrt{t}\f$ in the rows. It is the same problem, but a
   *   Solver that drops the basis when the quadratic term changes (as
   *   GUROBI does) re-optimizes from it after each change of t; it is read
-  *   when the Master Problem is formed. */
+  *   when the Master Problem is formed.
+  *
+  * - intMPAlphaRef [0]: with r > 0, at every r-th move of the reference of
+  *   the Master Problem (a serious step, or the values of the components
+  *   at the stability centre read again) the constants of its rows are
+  *   recomputed from the raw constants of the linearizations, e.g., the
+  *   linearization error
+  *   \f$\alpha_i = f_k( \bar{x} ) - a_i - g_i^\top \bar{x}\f$, with a
+  *   compensated scalar product and sum, rather than shifted by the move,
+  *   \f$\alpha_i' = \alpha_i + ( f_k( \bar{x}' ) - f_k( \bar{x} ) ) -
+  *   g_i^\top ( \bar{x}' - \bar{x} )\f$, whose roundings add up over the
+  *   moves [see MasterProblemBlock::set_alpha_refresh()]; with 0 they are
+  *   always shifted. The two are the same in exact arithmetic. */
 
  void set_par( idx_type par , int value ) override;
 
@@ -2645,7 +2660,7 @@ public:
 /*--------------------------------------------------------------------------*/
 
  [[nodiscard]] int get_dflt_int_par( idx_type par ) const override {
-  static const std::array< int , 27 > dflt_int_par = {
+  static const std::array< int , 28 > dflt_int_par = {
     10 ,  // intBPar1
    100 ,  // intBPar2
      1 ,  // intBPar3
@@ -2674,7 +2689,8 @@ public:
      0 ,  // intIntVars (default value is integrality ignored)
      0 ,  // intXtrLife (default value is the age of the other items)
      0 ,  // intXtrOnNS (default value is extra items at every evaluation)
-     0    // intMPFixQuad (default value is t in the quadratic term)
+     0 ,  // intMPFixQuad (default value is t in the quadratic term)
+     0    // intMPAlphaRef (default value is constants always shifted)
      };
 
   if( ( par >= intLastParCDAS ) && ( par < intLastBndSlvPar ) )
@@ -2814,7 +2830,8 @@ public:
    { "intIntVars" , BundleSolver::intIntVars } ,
    { "intXtrLife" , BundleSolver::intXtrLife } ,
    { "intXtrOnNS" , BundleSolver::intXtrOnNS } ,
-   { "intMPFixQuad" , BundleSolver::intMPFixQuad }
+   { "intMPFixQuad" , BundleSolver::intMPFixQuad } ,
+   { "intMPAlphaRef" , BundleSolver::intMPAlphaRef }
    };
 
   const auto it = int_pars_map.find( name );
@@ -2914,14 +2931,14 @@ public:
 
  [[nodiscard]] const std::string & int_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 27 > int_pars_str = {
+  static const std::array< std::string , 28 > int_pars_str = {
    "intBPar1" , "intBPar2" , "intBPar3" , "intBPar4" , "intBPar6" ,
    "intBPar7" , "intMnSSC" , "intMnNSC" , "inttSPar1" , "intMaxNrEvls" ,
    "intDoEasy" , "intWZNorm" , "intFrcLstSS" , "intTrgtMng" ,
    "intMPStbl" , "intMPPrimal" , "intRstAlg" , "intMPV2Form" ,
    "intMPHScaling" , "intMaxLevelNR" , "intCmpAggrSeed" , "intCmpAggrRule" ,
    "intTDisc" , "intIntVars" , "intXtrLife" , "intXtrOnNS" ,
-   "intMPFixQuad" };
+   "intMPFixQuad" , "intMPAlphaRef" };
 
   if( ( idx >= intLastParCDAS ) && ( idx < intLastBndSlvPar ) )
    return( int_pars_str[ idx - intBPar1 ] );
@@ -4433,6 +4450,9 @@ public:
  int XtrOnNS;          ///< extra items only after a NS [see intXtrOnNS]
 
  int MPFixQuad;        ///< t out of the quadratic term [see intMPFixQuad]
+
+ int MPAlphaRef;       ///< exact constants every that moves [see
+                       ///< intMPAlphaRef]
 
  bool LastNS;          ///< whether the last step was a null step
 

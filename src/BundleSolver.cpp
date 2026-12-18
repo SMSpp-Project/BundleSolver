@@ -2150,6 +2150,14 @@ void BundleSolver::set_par( idx_type par , int value )
                      "BundleSolver::set_par: MPFixQuad must be 0 or 1" ) );
    MPFixQuad = value;
    break;
+  case( intMPAlphaRef ):
+   if( value < 0 )
+    throw( std::invalid_argument(
+                     "BundleSolver::set_par: MPAlphaRef must be >= 0" ) );
+   MPAlphaRef = value;
+   if( MasterPB )
+    MasterPB->set_alpha_refresh( MPAlphaRef );
+   break;
   default: CDASolver::set_par( par , value );
   }
  }  // end( BundleSolver::set_par( int ) )
@@ -2732,6 +2740,7 @@ int BundleSolver::get_int_par( idx_type par ) const
   case( intXtrLife ):   return( XtrLife );
   case( intXtrOnNS ):   return( XtrOnNS );
   case( intMPFixQuad ): return( MPFixQuad );
+  case( intMPAlphaRef ): return( MPAlphaRef );
   default:              return( CDASolver::get_int_par( par ) );
   }
  }  // end( BundleSolver::get_int_par )
@@ -6870,23 +6879,6 @@ void BundleSolver::GotoLambda1( void )
  f_level_recoveries = 0;
  f_mp_fail_its = 0;  // a serious step: the master failures start over
 
- // compute DeltaFi - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-
- std::vector< VarValue > DF( NrFi + 1 );
- /* DeltaFi = UpFiLmb1 - UpRifFi; note that the code one may expect
-  *
-  * std::transform( UpFiLmb1.begin() , UpFiLmb1.end() , UpRifFi.begin() ,
-  *                 DF.begin() , std::minus< double >() );
-  *
-  * is wrong since the format of DeltaFi expected by ChangeCurrPoint() is
-  * different from the one used in BundleSolver; in particular, the total
-  * value need be in DF.front() rather than in DF.back(), and the value for
-  * component i need be in DF[ i + 1 ] rather than in DF[ i ]. */
-
- DF.front() = UpFiLmb1.back() - UpRifFi.back();
- std::transform( UpFiLmb1.begin() , --(UpFiLmb1.end()) , UpRifFi.begin() ,
-                 ++(DF.begin()) , std::minus< double >() );
-
  // do the move - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // Lambda = Lambda1 and all associated data structures
 
@@ -6979,7 +6971,6 @@ void BundleSolver::GotoLambda( void )
 
 void BundleSolver::ResetAlfa( Index k )
 {
- std::vector< VarValue > Gi( NumVar );
  // size the Alfa buffer to the global upper bound on names; the
  // slot-indexed MasterPB does not expose a per-cmp MaxName separately
  std::vector< VarValue > Alfa( Index( vBPar2.back() ) );
@@ -6995,12 +6986,6 @@ void BundleSolver::ResetAlfa( Index k )
                  "BundleSolver::ResetAlfa: "
                  "inconsistent ItemVcblr" ) );
     #endif
-
-    // recover the linearization coefficients
-    lin_coeffs( kk , Gi.data() ,
-                                                  Range( 0 , NumVar ) , nm );
-    if( ! f_convex )
-     chgsign( Gi.data() , NumVar );
 
     // MasterPB owns the raw -> linearization-error translation ( b = F_k -
     // alpha + g . x_bar, using the cut's stored g ), so feed it the RAW
@@ -7023,12 +7008,6 @@ void BundleSolver::ResetAlfa( Index k )
                  "BundleSolver::ResetAlfa: "
                  "inconsistent ItemVcblr" ) );
     #endif
-
-    // recover the linearization coefficients
-    lin_coeffs( k , Gi.data() ,
-                                                 Range( 0 , NumVar ) , i );
-    if( ! f_convex )
-     chgsign( Gi.data() , NumVar );
 
     // feed MasterPB the RAW constant, vertical cuts included: it owns the
     // raw -> lin-error translation and the sense of the master [see above]
@@ -7717,6 +7696,7 @@ void BundleSolver::InitMPB( void )
  // translated/displacement form, 1 the raw/iterate form, and the former may
  // have its reference lag behind the centre [see dblMPXRefTol]
  MasterPB->set_xref_tol( MPXRefTol );
+ MasterPB->set_alpha_refresh( MPAlphaRef );
 
  /* configure() has just built the structure of the master, and a
   * :MILPSolver registered on it reads it through its abstract
