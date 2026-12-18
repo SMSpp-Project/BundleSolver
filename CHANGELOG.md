@@ -64,6 +64,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `recovery_master_test` checks it against 0 with a cutoff just below the
   optimal value
 
+- `intTScale` of `BundleSolver`, which makes `dbltInit`, `dbltMinor`,
+  `dbltMaior`, `dbltEmpty` and `dbltStar` relative to a reference value of
+  t, computed at the first master problem in which every hard component has
+  a diagonal linearization: the step of Polyak (f - LB) / ||g||^2 with a
+  valid lower bound, otherwise ||x|| / ||g|| or |f| / ||g||^2, so that the
+  method does not change when f or the variables are scaled; another bit
+  takes t* from the t of the serious steps of the call, which makes the
+  stopping test scale free alone; 0, the default, leaves the parameters
+  absolute, and `tscale_test` solves a polyhedral function at six scales
+  with three BundleSolver
+
 - `test/osbdo/makefile`, which builds the four OSBDO testers
   `osbdo_{mcf,sc,ics,fl}_test`
 

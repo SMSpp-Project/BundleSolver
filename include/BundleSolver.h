@@ -135,6 +135,7 @@
 /*------------------------------ INCLUDES ----------------------------------*/
 /*--------------------------------------------------------------------------*/
 
+#include <array>
 #include <cmath>
 #include <chrono>
 #include <queue>
@@ -421,6 +422,8 @@ public:
 
  intPoolSep ,      ///< separation from the global pools before the oracle
 
+ intTScale ,       ///< t parameters relative to a reference value of t
+
  intLastBndSlvPar  ///< first allowed new int parameter for derived classes
                    /**< Convenience value for easily allow derived classes
                     * to extend the set of int algorithmic parameters. */
@@ -664,12 +667,14 @@ public:
   MPAlphaRef = get_dflt_int_par( intMPAlphaRef );
   BoxLB = get_dflt_int_par( intBoxLB );
   PoolSep = get_dflt_int_par( intPoolSep );
+  TScale = get_dflt_int_par( intTScale );
   LastNS = false;
   CmpAggr = get_dflt_dbl_par( dblCmpAggr );
   IncrCost = get_dflt_dbl_par( dblIncrCost );
   IntRad = get_dflt_dbl_par( dblIntRad );
   tSPar4 = get_dflt_dbl_par( dbltSPar4 );
   tEmpty = get_dflt_dbl_par( dbltEmpty );
+  f_t_par = { tInit , tMinor , tMaior , tEmpty , tStar };
   IntFeasTol = get_dflt_dbl_par( dblIntFeasTol );
   MPXRefTol = get_dflt_dbl_par( dblMPXRefTol );
   PoolSepTol = get_dflt_dbl_par( dblPoolSepTol );
@@ -1564,7 +1569,70 @@ public:
   *   (e.g., a Solution each in a LagBFunction) that intBPar7 would delete.
   *   The rows are read back from the pools by name, hence a component has to
   *   give back, under a name, the linearization it stored there, whatever
-  *   was computed afterwards (as LagBFunction and BendersBFunction do). */
+  *   was computed afterwards (as LagBFunction and BendersBFunction do).
+  *
+  * - intTScale [0]: whether the parameters of t are relative to a
+  *   reference value \f$t_{ref}\f$, and how this is computed. Under
+  *   \f$f \to a f\f$ and \f$x \to b x\f$ the subgradients scale as
+  *   \f$a / b\f$ and the master problem is the same iff \f$t \to ( b^2 /
+  *   a ) t\f$; the factors of the t-strategies follow this law, the
+  *   absolute values of dbltInit, dbltMinor, dbltMaior, dbltEmpty and
+  *   dbltStar do not. The value is bit-wise:
+  *
+  *   = bit 0 (+1): the five parameters above (dbltEmpty only if positive)
+  *     are multiplied by \f$t_{ref}\f$, which scales as \f$b^2 / a\f$,
+  *     so that the whole method is invariant under the two changes of
+  *     scale (up to the \f$\max\{ | f | , 1 \}\f$ of the relative
+  *     accuracy). \f$t_{ref}\f$ is computed at the first Master Problem
+  *     in which every hard component has a diagonal linearization, from
+  *     the value \f$f( \bar{x} )\f$ at the stability center and from
+  *     \f$\hat{g}\f$, the gradient of the 0-th component plus, for each
+  *     hard component, its diagonal linearization with the smallest
+  *     linearization error; before it, \f$t_{ref} = 1\f$. When
+  *     \f$t_{ref}\f$ changes, t and the values derived from it are
+  *     multiplied by the ratio of the new value to the old one. The value
+  *     is left as it is if \f$\hat{g} = 0\f$;
+  *
+  *   = bit 1 (+2): \f$t_{ref} = ( f( \bar{x} ) - LB ) / \| \hat{g}
+  *     \|_2^2\f$ when a finite valid lower bound \f$LB < f( \bar{x}
+  *     )\f$ is known (the global lower bound of the Block or the one the
+  *     algorithm has proven), i.e., the step of Polyak [B.T. Polyak,
+  *     "Minimization of unsmooth functionals", USSR Comput. Math. Math.
+  *     Phys. 9(3):14-29, 1969], at which the linear model along \f$-
+  *     \hat{g}\f$ reaches \f$LB\f$;
+  *
+  *   = bit 2 (+4): otherwise \f$t_{ref} = | f( \bar{x} ) | / \| \hat{g}
+  *     \|_2^2\f$, the step of Polyak with 0 as the guess of \f$LB\f$,
+  *     scale free under \f$f \to a f\f$ but not under \f$f \to f +
+  *     c\f$; with bit 2 not set \f$t_{ref} = \| \bar{x} \|_2 / \| \hat{g}
+  *     \|_2\f$, the step that moves by the size of the point, and the
+  *     former only if \f$\bar{x} = 0\f$ (1 in place of \f$| f |\f$ if
+  *     this is 0 as well). With the trust region t is a radius, which
+  *     scales as \f$b\f$, and \f$t_{ref}\f$ is the value above times
+  *     \f$\| \hat{g} \|_2\f$, i.e., the length of that step;
+  *
+  *   = bit 3 (+8): \f$t^* = \f$ dbltStar \f$\tau\f$, where
+  *     \f$\tau\f$ is the largest value of t that has given a serious step
+  *     in this call of compute(), or t before the first one, whatever bit
+  *     0 is. If \f$f\f$ has
+  *     quadratic growth with modulus \f$\mu\f$ (\f$f( x ) - f^* \geq (
+  *     \mu / 2 ) \mathrm{dist}( x , X^* )^2\f$) and \f$\mu t^* > 1\f$,
+  *     the test \f$\sigma^* + ( t^* / 2 ) \| z^* \|_2^2 \leq
+  *     \varepsilon\f$ gives \f$f( \bar{x} ) - f^* \leq \varepsilon \mu
+  *     t^* / ( \mu t^* - 1 )\f$; \f$\mu\f$ scales as \f$a / b^2\f$, so
+  *     the certificate is scale free only with a relative \f$t^*\f$, and
+  *     the values of t of the serious steps are of the order of \f$1 /
+  *     \mu\f$. After the first serious step \f$t^*\f$ is nondecreasing
+  *     in a call, and the test can only become stricter;
+  *
+  *   = bit 4 (+16): \f$t_{ref}\f$ is computed anew at each call of
+  *     compute(); otherwise, only when t is set to its initial value,
+  *     i.e., at the first call, at the resets of the algorithm [see
+  *     intRstAlg] and of the bundle, and after a change of intTScale.
+  *
+  *   Since \f$t_{ref}\f$ is computed a finite number of times in a call,
+  *   dbltMinor and dbltMaior are constants along any infinite sequence of
+  *   steps, which is all the convergence of the method needs. */
 
  void set_par( idx_type par , int value ) override;
 
@@ -1825,7 +1893,9 @@ public:
   *   a value smaller than the current dblmxDecr is taken to be dblmxDecr,
   *   hence dblmxDecr has to be set first.
   *
-  * - dbltMaior [1e+6]: maximum value of t
+  * - dbltMaior [1e+6]: maximum value of t; relative to \f$t_{ref}\f$
+  *                     with bit 0 of intTScale, as are dbltMinor,
+  *                     dbltInit, dbltEmpty (if positive) and dbltStar
   *
   * - dbltMinor [1e-6]: minimum value of t
   *
@@ -2824,7 +2894,7 @@ public:
 /*--------------------------------------------------------------------------*/
 
  [[nodiscard]] int get_dflt_int_par( idx_type par ) const override {
-  static const std::array< int , 30 > dflt_int_par = {
+  static const std::array< int , 31 > dflt_int_par = {
     10 ,  // intBPar1
    100 ,  // intBPar2
      1 ,  // intBPar3
@@ -2856,7 +2926,8 @@ public:
      0 ,  // intMPFixQuad (default value is t in the quadratic term)
      0 ,  // intMPAlphaRef (default value is constants always shifted)
      0 ,  // intBoxLB (default value is the Hölder bound)
-     0    // intPoolSep (default value is no separation from the pools)
+     0 ,  // intPoolSep (default value is no separation from the pools)
+     0    // intTScale (default value is absolute t parameters)
      };
 
   if( ( par >= intLastParCDAS ) && ( par < intLastBndSlvPar ) )
@@ -3001,7 +3072,8 @@ public:
    { "intMPFixQuad" , BundleSolver::intMPFixQuad } ,
    { "intMPAlphaRef" , BundleSolver::intMPAlphaRef } ,
    { "intBoxLB" , BundleSolver::intBoxLB } ,
-   { "intPoolSep" , BundleSolver::intPoolSep }
+   { "intPoolSep" , BundleSolver::intPoolSep } ,
+   { "intTScale" , BundleSolver::intTScale }
    };
 
   const auto it = int_pars_map.find( name );
@@ -3103,14 +3175,15 @@ public:
 
  [[nodiscard]] const std::string & int_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 30 > int_pars_str = {
+  static const std::array< std::string , 31 > int_pars_str = {
    "intBPar1" , "intBPar2" , "intBPar3" , "intBPar4" , "intBPar6" ,
    "intBPar7" , "intMnSSC" , "intMnNSC" , "inttSPar1" , "intMaxNrEvls" ,
    "intDoEasy" , "intWZNorm" , "intFrcLstSS" , "intTrgtMng" ,
    "intMPStbl" , "intMPPrimal" , "intRstAlg" , "intMPV2Form" ,
    "intMPHScaling" , "intMaxLevelNR" , "intCmpAggrSeed" , "intCmpAggrRule" ,
    "intTDisc" , "intIntVars" , "intXtrLife" , "intXtrOnNS" ,
-   "intMPFixQuad" , "intMPAlphaRef" , "intBoxLB" , "intPoolSep" };
+   "intMPFixQuad" , "intMPAlphaRef" , "intBoxLB" , "intPoolSep" ,
+   "intTScale" };
 
   if( ( idx >= intLastParCDAS ) && ( idx < intLastBndSlvPar ) )
    return( int_pars_str[ idx - intBPar1 ] );
@@ -4323,6 +4396,32 @@ public:
  void compute_NrmZFctr( void );
 
 /*--------------------------------------------------------------------------*/
+ /// writes in \p tg the gradient of the 0-th component plus, if \p rows,
+ /// one linearization of each hard component
+ /** Returns false, leaving \p tg undefined, if \p rows and some hard
+  * component has no linearization (no diagonal one if \p diag). With
+  * \p diag the linearization of each component is its diagonal one in the
+  * bundle with the smallest linearization error, otherwise the first one
+  * in its global pool. tg has NumVar entries. */
+
+ bool full_subgradient( std::vector< VarValue > & tg , bool rows ,
+                        bool diag );
+
+/*--------------------------------------------------------------------------*/
+ /// computes the reference value of t [see intTScale]
+ /** Called by FormD_once() when every hard component has a diagonal
+  * linearization; changes f_t_ref, the effective parameters and, unless
+  * f_t_abs, multiplies the t-valued state by the ratio of the new
+  * f_t_ref to the old one. */
+
+ void update_t_ref( void );
+
+/*--------------------------------------------------------------------------*/
+ /// sets tInit, tMinor, tMaior, tEmpty and tStar from f_t_par and f_t_ref
+
+ void apply_t_scale( void );
+
+/*--------------------------------------------------------------------------*/
  /** Concave functions to be maximised are sneakily turned into convex
   * functions to be minimized inside by changing the sign of function values
   * and linearizations, but they have to be output with the right sign. */
@@ -4692,6 +4791,19 @@ public:
  int BoxLB;            ///< which bound over the box [see intBoxLB]
 
  int PoolSep;          ///< separation from the pools [see intPoolSep]
+
+ int TScale;           ///< relative t parameters [see intTScale]
+
+ /// dbltInit, dbltMinor, dbltMaior, dbltEmpty and dbltStar as given
+ /** The values set_par() has been given; tInit, tMinor, tMaior, tEmpty
+  * and tStar are these times f_t_ref when bit 0 of intTScale is set [see
+  * apply_t_scale()], and these otherwise. */
+ std::array< double , 5 > f_t_par{};
+
+ double f_t_ref = 1;       ///< the reference value of t [see intTScale]
+ bool f_t_ref_due = true;  ///< f_t_ref to be computed at the next master
+ bool f_t_abs = false;     ///< t is absolute: f_t_ref only sets the bounds
+ double f_t_ss_max = 0;    ///< largest t of a serious step in this call
 
  bool LastNS;          ///< whether the last step was a null step
 
