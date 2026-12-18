@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `m1_m2_test`, the condition | `dblm1` | <= `dblm2` with the two set in
   either order
 
+- `intMPAlphaRef` of `BundleSolver`, which with r > 0 has the constants of
+  the rows of the master problem recomputed from the raw constants of the
+  linearizations at every r-th move of its reference, with a compensated
+  scalar product and sum [see `MasterProblemBlock::set_alpha_refresh()`],
+  rather than shifted by the move; 0, the default, always shifts them
+
 - `test/osbdo/makefile`, which builds the four OSBDO testers
   `osbdo_{mcf,sc,ics,fl}_test`
 
@@ -139,6 +145,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compiler [see `SMSppModule.cmake` of SMS++]; CMake 3.24 or later is needed
 
 ### Removed
+
+- The products of `ResetAlfa()`, which read the coefficients of every item
+  of the bundle and did not use them, and the vector of the changes of the
+  components that `GotoLambda1()` built and did not use
 
 - `cmake/FindCPLEX.cmake` and `cmake/FindGUROBI.cmake`, which nothing used
 
