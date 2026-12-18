@@ -3563,7 +3563,12 @@ void BundleSolver::sync_fictitious_LB( void )
  // global lower bound, this is all right: lambda = 0 and r = 1 satisfy the
  // normalization lambda + r - omega = 1 (in the primal one, the row
  // LB <= b*d + sum_k v^k bounds the components from below), and the
- // component is left as it is. Otherwise, it gets the fictitious bound
+ // component is left as it is. Not so with easy components, which the dual
+ // master may be unable to scale: then lambda is fixed to 1, r is 0 and
+ // the row bounds nothing [see MasterProblemBlock::set_global_LB()], and
+ // the first master, which no evaluation precedes, is unbounded with
+ // nothing of the easy components in it. Otherwise, i.e., with no global
+ // lower bound or with easy components, it gets the fictitious bound
  // v^k >= 0 of MasterProblemBlock::set_fictitious_LB(), which makes it
  // "disappear" (gamma^k becomes a free multiplier absorbing lambda), also
  // when all the components are empty, a master that its Solver has to solve
@@ -3572,7 +3577,7 @@ void BundleSolver::sync_fictitious_LB( void )
  // bound removed here the next time) or returns F_k = -INF, which is
  // propagated as kUnbounded and not masked by the fictitious bound.
  // Components with a genuine lower bound never need it.
- const bool global_lb = f_LB_row > -INFshift;
+ const bool global_lb = ( f_LB_row > -INFshift ) && ( ! NrEasy );
  for( Index k = 0 ; k < NrFi ; ++k ) {
   if( NrEasy && IsEasy[ k ] )
    continue;

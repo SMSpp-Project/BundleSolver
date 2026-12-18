@@ -133,6 +133,7 @@
 /*------------------------------ INCLUDES ----------------------------------*/
 /*--------------------------------------------------------------------------*/
 
+#include <cmath>
 #include <chrono>
 #include <queue>
 #include <memory>
@@ -1487,7 +1488,11 @@ public:
   *   the bound is solved again without it, which then stays out until
   *   compute() returns. With infinite cutoffs, or with the primal master
   *   and easy components (its value row has the hard components only),
-  *   nothing of this happens
+  *   nothing of this happens; with the dual master and easy components
+  *   that it cannot scale, which fix lambda to 1 [see MasterProblemBlock],
+  *   the bound is in the master but bounds nothing, and the hard
+  *   components with no linearization keep their fictitious bound [see
+  *   sync_fictitious_LB()]
   *
   * - dblEveryTTm [0]: periodicity of eEveryTTime events
   *
@@ -2246,9 +2251,13 @@ public:
  /// returns the best know global lower bound of the function.
  /** Returns the best know global lower bound of the function. If the
   *  objective function is convex, this is a true LB, otherwise the best
-  *  solution found so far is returned. */
+  *  solution found so far is returned. After compute() has returned
+  *  kUnbounded or kInfeasible, it is the infinity Solver.h asks for [see
+  *  proven_bound()]. */
 
  VarValue get_lb( void ) override {
+  if( const auto pb = proven_bound() ; ! std::isnan( pb ) )
+   return( pb );
   if( f_convex )  // the largest of the algorithmic bound and of the true
    return( global_bound() );  // one, if any [see set_valid_lower_bound()]
   else
@@ -2262,9 +2271,13 @@ public:
  /// returns the best know global upper bound of the function.
  /** Returns the best know global upper bound of the function. If the
   *  objective function is concave, this is a true UB, otherwise the best
-  *  solution found so far is returned. */
+  *  solution found so far is returned. After compute() has returned
+  *  kUnbounded or kInfeasible, it is the infinity Solver.h asks for [see
+  *  proven_bound()]. */
 
  VarValue get_ub( void ) override {
+  if( const auto pb = proven_bound() ; ! std::isnan( pb ) )
+   return( pb );
   if( f_convex )
    if( ( MaxSol > 1 ) && ( UpFiBest < UpFiLmb.back() ) )
     return( UpFiBest );
@@ -2272,6 +2285,19 @@ public:
     return( UpFiLmb.back() );
   else
    return( - global_bound() );
+  }
+
+/*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
+ /// the value of the problem that kUnbounded or kInfeasible proves
+ /** - INF for a convex function and + INF for a concave one if the last
+  * compute() returned kUnbounded, the opposite if it returned kInfeasible,
+  * NaN otherwise: both bounds are then that value. */
+
+ VarValue proven_bound( void ) const {
+  if( ( Result != kUnbounded ) && ( Result != kInfeasible ) )
+   return( NaNshift );
+  return( ( ( Result == kUnbounded ) == f_convex ) ? - INFshift
+                                                   : INFshift );
   }
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
@@ -4974,7 +5000,9 @@ public:
  /** Gives the fictitious bound of MasterProblemBlock::set_fictitious_LB()
   * to every hard component with no diagonal item and no lower bound of its
   * own, unless the master has a finite global lower bound [see
-  * global_LB_row()], and takes it away from the others. */
+  * global_LB_row()] and no easy components, which may fix the mass of the
+  * hard ones to 1 and with it leave the row idle, and takes it away from
+  * the others. */
 
  void sync_fictitious_LB( void );
 

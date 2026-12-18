@@ -144,6 +144,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - the title of Frangioni and Gorgone (2014) in `BundleSolver.h` and in the
   README is the published one, "Bundle Methods for Sum-Functions with
   'Easy' Components"
+- a finite cutoff given at the first `compute()` (`dblUpCutOff` for a
+  concave function, `dblLwCutOff` for a convex one, say the incumbent of a
+  Branch-and-Bound), with easy components, no longer makes the first
+  master unbounded with no evaluation: the global lower bound row it gives
+  the dual master bounds nothing when an easy component cannot be scaled
+  (lambda is then fixed to 1), and the hard components with no
+  linearization now keep their fictitious lower bound with easy components
+  in the master; before, `compute()` returned `kUnbounded` at iteration 1,
+  which `LagrangianDualSolver` turned into a false `kInfeasible`.
+  `easy_tminor_test` has three more cases, with an unbounded hard
+  component, with and without a cutoff
+
+- `get_lb()` and `get_ub()` give the infinity of `Solver.h` after
+  `compute()` returned `kUnbounded` or `kInfeasible` [see
+  `proven_bound()`]; before, they gave the value at the stability centre,
+  which with no evaluation was the opposite infinity
 
 - the Solver of the Master Problem gets the log of `BundleSolver` also when
   `set_log()` comes before the Master Problem is built, as it does when
