@@ -413,6 +413,8 @@ public:
 
  intMPFixQuad ,    ///< t out of the quadratic term of the dual MP
 
+ intIncrOrder ,    ///< order of the incremental evaluation
+
  intLastBndSlvPar  ///< first allowed new int parameter for derived classes
                    /**< Convenience value for easily allow derived classes
                     * to extend the set of int algorithmic parameters. */
@@ -479,6 +481,8 @@ public:
   dbltEmpty ,     ///< t of the master problem while the bundle is empty
   dblIntFeasTol , ///< integrality tolerance of the integer master
   dblMPXRefTol ,  ///< tolerance of the lazy reference of the master
+
+  dblIncrPred ,   ///< weight of the predicted error of a deferred null step
 
   dblLastBndSlvPar ///< first allowed new double parameter for derived classes
                    /**< Convenience value for easily allow derived classes
@@ -650,6 +654,7 @@ public:
   XtrLife = get_dflt_int_par( intXtrLife );
   XtrOnNS = get_dflt_int_par( intXtrOnNS );
   MPFixQuad = get_dflt_int_par( intMPFixQuad );
+  IncrOrder = get_dflt_int_par( intIncrOrder );
   LastNS = false;
   CmpAggr = get_dflt_dbl_par( dblCmpAggr );
   IncrCost = get_dflt_dbl_par( dblIncrCost );
@@ -658,6 +663,7 @@ public:
   tEmpty = get_dflt_dbl_par( dbltEmpty );
   IntFeasTol = get_dflt_dbl_par( dblIntFeasTol );
   MPXRefTol = get_dflt_dbl_par( dblMPXRefTol );
+  IncrPred = get_dflt_dbl_par( dblIncrPred );
 
   v_events.resize( max_event_number() );
   }
@@ -1180,6 +1186,20 @@ public:
   *              components. currently available formulae are:
   *
   *              = 0: all beta_k = 1 / number of non-easy components
+  *              = 1: \f$\beta_k = \gamma_k / \sum_h \gamma_h\f$ with
+  *                   \f$\gamma_k = | v_k^* | / ( | \bar{f}_k( \bar{x} ) |
+  *                   + 1 )\f$, the share of the predicted decrease of
+  *                   component k relative to its value [van Ackooij,
+  *                   Frangioni 2018, section 3.6]
+  *              = 2: as 1, with \f$\gamma_k c_k\f$ in place of
+  *                   \f$\gamma_k\f$, \f$c_k\f$ the average seconds of an
+  *                   evaluation of k [see intIncrOrder]: a cheaper
+  *                   component gets a smaller share of the margin, i.e.,
+  *                   it is asked a tighter accuracy
+  *
+  *              the sums run over the hard components; when one of them
+  *              has no model yet (\f$v_k^*\f$ infinite) or the sum is
+  *              not positive, formula 0 is used at that trial point
   *
   *              note that the values of these bits is only significant if
   *              at least one among the bits 0, 1 and 2 is 1.
@@ -1431,7 +1451,20 @@ public:
   *   \f$z'_j / \sqrt{t}\f$ in the rows. It is the same problem, but a
   *   Solver that drops the basis when the quadratic term changes (as
   *   GUROBI does) re-optimizes from it after each change of t; it is read
-  *   when the Master Problem is formed. */
+  *   when the Master Problem is formed.
+  *
+  * - intIncrOrder [0]: the order in which the sequential inner loop
+  *                     evaluates the hard components at a trial point.
+  *   With 0, round-robin from the one after the last evaluated. With 1,
+  *   the component with the largest \f$r_k / c_k\f$ first, with
+  *   \f$r_k\f$ the average relative model error of dblIncrPred and
+  *   \f$c_k\f$ the exponential average of the seconds of its evaluations
+  *   (the mean of the others when it has none): the greedy choice to show
+  *   a null step at the least cost of oracle. A component with no
+  *   \f$r_k\f$ yet, or not evaluated in as many inner loops as there are
+  *   hard components, comes first, so that each one is evaluated within a
+  *   bounded number of iterations; ties go round-robin. The parallel inner
+  *   loops always go round-robin. */
 
  void set_par( idx_type par , int value ) override;
 
@@ -1950,7 +1983,39 @@ public:
   *   of the centre against the size of the constants of the cuts; under
   *   the trust region, where z is fixed to 0, the dual one takes 0 whatever
   *   is given. It is given to the Master Problem when this is built, i.e.,
-  *   in set_Block(), and it must be >= 0. */
+  *   in set_Block(), and it must be >= 0.
+  *
+  * - dblIncrPred [0]: when the incremental evaluation of the components has
+  *                    shown a null step but not a serious one, the
+  *   components not yet evaluated are evaluated anyway if the value of f at
+  *   the trial point predicted from their past model errors is still that
+  *   of a serious step. Each hard component k keeps the average \f$r_k\f$
+  *   of its relative model error \f$e_k / ( - v^* )\f$, with \f$e_k\f$
+  *   the increase of the lower estimate of f that its evaluation at a
+  *   trial point gives (i.e., \f$f_k( x ) - \check{f}_k( x )\f$ with an
+  *   exact oracle) and \f$v^*\f$ the predicted decrease: \f$r_k\f$ is the
+  *   first such ratio, then the mean of the previous \f$r_k\f$ and the new
+  *   ratio. A component with no ratio yet takes the mean of the others, or
+  *   of those measured at this trial point. With \f$\pi\f$ = dblIncrPred,
+  *   \f$\underline{f}( x )\f$ the lower estimate and \f$\bar{\tau}\f$
+  *   the upper target of dblm2, the evaluation goes on as long as
+  *   \f[
+  *     \underline{f}( x ) + \pi \, ( - v^* ) \sum_{k \text{ not
+  *     evaluated}} r_k \;\leq\; \bar{\tau} \; .
+  *   \f]
+  *   A null step decided on part of the components may discard a point
+  *   that the whole evaluation makes a serious step whenever the total
+  *   model error lies between the two targets of dblm1 and dblm2; the
+  *   rule continues on these points only, and it stops at once when the
+  *   lower estimate exceeds \f$\bar{\tau}\f$, i.e., when the step is
+  *   null whatever the other components give. The order of the
+  *   evaluations and the choice to continue are immaterial for
+  *   convergence [W. van Ackooij, A. Frangioni, "Incremental Bundle
+  *   Methods Using Upper Models", SIAM J. Optim. 28(1), 2018, section 3].
+  *   With 0 the null step is taken as soon as it is shown; larger values
+  *   continue on fewer points. It acts together with dblIncrCost (either
+  *   one continues) and, unlike it, in the parallel inner loops too; it
+  *   must be >= 0. */
 
  void set_par( idx_type par , double value ) override;
 
@@ -2645,7 +2710,7 @@ public:
 /*--------------------------------------------------------------------------*/
 
  [[nodiscard]] int get_dflt_int_par( idx_type par ) const override {
-  static const std::array< int , 27 > dflt_int_par = {
+  static const std::array< int , 28 > dflt_int_par = {
     10 ,  // intBPar1
    100 ,  // intBPar2
      1 ,  // intBPar3
@@ -2674,7 +2739,8 @@ public:
      0 ,  // intIntVars (default value is integrality ignored)
      0 ,  // intXtrLife (default value is the age of the other items)
      0 ,  // intXtrOnNS (default value is extra items at every evaluation)
-     0    // intMPFixQuad (default value is t in the quadratic term)
+     0 ,  // intMPFixQuad (default value is t in the quadratic term)
+     0    // intIncrOrder (default value is round-robin)
      };
 
   if( ( par >= intLastParCDAS ) && ( par < intLastBndSlvPar ) )
@@ -2686,7 +2752,7 @@ public:
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
 
  [[nodiscard]] double get_dflt_dbl_par( idx_type par ) const override {
-  static const std::array< double , 27 > dflt_dbl_par = {
+  static const std::array< double , 28 > dflt_dbl_par = {
    0 ,      // dblNZEps
    1e+2 ,   // dbltStar
    0 ,      // dblMinNrEvls
@@ -2713,7 +2779,8 @@ public:
    0.3 ,    // dbltSPar4
    0 ,      // dbltEmpty (default value is dbltMinor)
    0 ,      // dblIntFeasTol
-   0        // dblMPXRefTol
+   0 ,      // dblMPXRefTol
+   0        // dblIncrPred
    };
 
   if( ( par >= dblLastParCDAS ) && ( par < dblLastBndSlvPar ) )
@@ -2814,7 +2881,8 @@ public:
    { "intIntVars" , BundleSolver::intIntVars } ,
    { "intXtrLife" , BundleSolver::intXtrLife } ,
    { "intXtrOnNS" , BundleSolver::intXtrOnNS } ,
-   { "intMPFixQuad" , BundleSolver::intMPFixQuad }
+   { "intMPFixQuad" , BundleSolver::intMPFixQuad } ,
+   { "intIncrOrder" , BundleSolver::intIncrOrder }
    };
 
   const auto it = int_pars_map.find( name );
@@ -2855,7 +2923,8 @@ public:
    { "dbltSPar4" , BundleSolver::dbltSPar4 } ,
    { "dbltEmpty" , BundleSolver::dbltEmpty } ,
    { "dblIntFeasTol" , BundleSolver::dblIntFeasTol } ,
-   { "dblMPXRefTol" , BundleSolver::dblMPXRefTol }
+   { "dblMPXRefTol" , BundleSolver::dblMPXRefTol } ,
+   { "dblIncrPred" , BundleSolver::dblIncrPred }
    };
 
   const auto it = dbl_pars_map.find( name );
@@ -2914,14 +2983,14 @@ public:
 
  [[nodiscard]] const std::string & int_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 27 > int_pars_str = {
+  static const std::array< std::string , 28 > int_pars_str = {
    "intBPar1" , "intBPar2" , "intBPar3" , "intBPar4" , "intBPar6" ,
    "intBPar7" , "intMnSSC" , "intMnNSC" , "inttSPar1" , "intMaxNrEvls" ,
    "intDoEasy" , "intWZNorm" , "intFrcLstSS" , "intTrgtMng" ,
    "intMPStbl" , "intMPPrimal" , "intRstAlg" , "intMPV2Form" ,
    "intMPHScaling" , "intMaxLevelNR" , "intCmpAggrSeed" , "intCmpAggrRule" ,
    "intTDisc" , "intIntVars" , "intXtrLife" , "intXtrOnNS" ,
-   "intMPFixQuad" };
+   "intMPFixQuad" , "intIncrOrder" };
 
   if( ( idx >= intLastParCDAS ) && ( idx < intLastBndSlvPar ) )
    return( int_pars_str[ idx - intBPar1 ] );
@@ -2933,13 +3002,14 @@ public:
 
  [[nodiscard]] const std::string & dbl_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 27 > dbl_pars_str = {
+  static const std::array< std::string , 28 > dbl_pars_str = {
    "dblNZEps" , "dbltStar" , "dblMinNrEvls" , "dblBPar5" , "dblm1" ,
    "dblm2" , "dblm3" , "dblmxIncr" , "dblmnIncr" , "dblmxDecr" ,
    "dblmnDecr" , "dbltMaior" , "dbltMinor" , "dbltInit" , "dbltSPar2" ,
    "dbltSPar3" , "dblLStabM" , "dblLStabDlt" , "dblLStabIncr" ,
    "dblLStabSmall" , "dblCmpAggr" , "dblIncrCost" , "dblIntRad" ,
-   "dbltSPar4" , "dbltEmpty" , "dblIntFeasTol" , "dblMPXRefTol" };
+   "dbltSPar4" , "dbltEmpty" , "dblIntFeasTol" , "dblMPXRefTol" ,
+   "dblIncrPred" };
 
  if( ( idx >= dblLastParCDAS ) && ( idx < dblLastBndSlvPar ) )
    return( dbl_pars_str[ idx - dblLastParCDAS ] );
@@ -3810,6 +3880,21 @@ public:
  bool MP_changes( Index wFi , bool insrtd , bool got ) const;
 
 /*--------------------------------------------------------------------------*/
+ /* The state of dblIncrPred and intIncrOrder at a trial point:
+  * incr_start() is called when the inner loop starts, incr_record() after
+  * the first evaluation of component k at the trial point, with the
+  * increase dlw of its lower estimate and the seconds sec it took (< 0 if
+  * not measured), and incr_continue() tells whether a null step shown on
+  * part of the components is deferred because the value predicted for f
+  * at the trial point is still that of a serious step. */
+
+ void incr_start( void );
+
+ void incr_record( Index k , double dlw , double sec );
+
+ [[nodiscard]] bool incr_continue( void ) const;
+
+/*--------------------------------------------------------------------------*/
  /* Computes Fi[ wFi ]( Lambda1 ). In the "default mode", where getgi == true,
   * it also inserts the obtained linearizations in the bundle. If getgi ==
   * false instead this means that method is being called outside of the main
@@ -4037,6 +4122,19 @@ public:
  double BetaK( Index wFi );
 
 /*--------------------------------------------------------------------------*/
+ /* Compute the denominator of the formula of BetaK() selected by bits 5-
+  * of intTrgtMng at the current trial point, <= 0 for the uniform one. */
+
+ void compute_BetaK_den( void );
+
+/*--------------------------------------------------------------------------*/
+ /* The average seconds of an evaluation of component k [see intIncrOrder],
+  * the mean of those of the components at the start of the inner loop if
+  * k has none, 1 if no component has one. */
+
+ [[nodiscard]] double incr_cost( Index k ) const;
+
+/*--------------------------------------------------------------------------*/
 
  void Log1( void );
 
@@ -4127,6 +4225,17 @@ public:
   * f_wFi; returns false if there is no other component to compute. */
 
  bool FindNext( void );
+
+/*--------------------------------------------------------------------------*/
+ /** Tells whether component k may be evaluated (again) at this trial point,
+  * as FindNext() requires. */
+
+ [[nodiscard]] bool eligible( Index k ) const;
+
+/*--------------------------------------------------------------------------*/
+ /** As FindNext(), with the order of intIncrOrder == 1. */
+
+ bool FindNextOrdered( void );
 
 /*--------------------------------------------------------------------------*/
  /// method implementing the short-term t-strategies
@@ -4470,6 +4579,32 @@ public:
  double CmpAggr;       ///< share of the components each aggregated one holds
 
  double IncrCost;      ///< deferral of null steps [see dblIncrCost]
+
+ double IncrPred;      ///< weight of the predicted error [see dblIncrPred]
+
+ int IncrOrder;        ///< order of the evaluation [see intIncrOrder]
+
+ std::vector< double > v_incr_err;   ///< r_k [see dblIncrPred], < 0 if none
+
+ std::vector< double > v_incr_cost;  ///< c_k [see intIncrOrder], < 0 if none
+
+ std::vector< Index > v_incr_last;  ///< inner loop of the last evaluation
+
+ Index f_incr_loop = 0;     ///< number of inner loops started
+
+ double f_incr_rem = 0;     ///< sum of r_k not yet evaluated, known r_k
+
+ Index f_incr_unk = 0;      ///< components not yet evaluated, unknown r_k
+
+ double f_incr_mean = -1;   ///< mean of the known r_k at the loop start
+
+ double f_incr_cmean = -1;  ///< mean of the known c_k at the loop start
+
+ double f_incr_lsum = 0;    ///< sum of the ratios measured in this loop
+
+ Index f_incr_ln = 0;       ///< number of the ratios measured in this loop
+
+ double f_beta_den = 0;     ///< denominator of BetaK(), <= 0 if uniform
 
  double IntRad;      ///< radius of the local branching [see dblIntRad]
  double IntFeasTol;  ///< integrality tolerance [see dblIntFeasTol]

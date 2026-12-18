@@ -2150,6 +2150,12 @@ void BundleSolver::set_par( idx_type par , int value )
                      "BundleSolver::set_par: MPFixQuad must be 0 or 1" ) );
    MPFixQuad = value;
    break;
+  case( intIncrOrder ):
+   if( ( value < 0 ) || ( value > 1 ) )
+    throw( std::invalid_argument(
+                     "BundleSolver::set_par: IncrOrder must be 0 or 1" ) );
+   IncrOrder = value;
+   break;
   default: CDASolver::set_par( par , value );
   }
  }  // end( BundleSolver::set_par( int ) )
@@ -2330,6 +2336,12 @@ void BundleSolver::set_par( idx_type par , double value )
     throw( std::invalid_argument(
                "BundleSolver::set_par: MPXRefTol must be >= 0" ) );
    MPXRefTol = value;
+   break;
+  case( dblIncrPred ):
+   if( std::isnan( value ) || ( value < 0 ) )
+    throw( std::invalid_argument(
+               "BundleSolver::set_par: IncrPred must be >= 0" ) );
+   IncrPred = value;
    break;
   case( dbltSPar4 ):
    if( value < 0 )
@@ -2732,6 +2744,7 @@ int BundleSolver::get_int_par( idx_type par ) const
   case( intXtrLife ):   return( XtrLife );
   case( intXtrOnNS ):   return( XtrOnNS );
   case( intMPFixQuad ): return( MPFixQuad );
+  case( intIncrOrder ): return( IncrOrder );
   default:              return( CDASolver::get_int_par( par ) );
   }
  }  // end( BundleSolver::get_int_par )
@@ -2772,6 +2785,7 @@ double BundleSolver::get_dbl_par( idx_type par ) const
   case( dblIntRad ):     return( IntRad );
   case( dblIntFeasTol ): return( IntFeasTol );
   case( dblMPXRefTol ):  return( MPXRefTol );
+  case( dblIncrPred ):   return( IncrPred );
   case( dbltSPar4 ):     return( tSPar4 );
   case( dbltEmpty ):     return( tEmpty );
   default:               return( CDASolver::get_dbl_par( par ) );
@@ -5651,6 +5665,9 @@ void BundleSolver::PrepareLambda1( bool from_master )
  else
   LwFiLmb1.back() = -INFshift;
 
+ // the beta_k of the cutoffs [see bits 5- of intTrgtMng]
+ compute_BetaK_den();
+
  // update the upper and lower targets - - - - - - - - - - - - - - - - - - - -
  //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // note that vStar.back() == INFshift if the bundle of any of the hard
@@ -5913,9 +5930,11 @@ bool BundleSolver::root_row_function( const Function * f ) const
 
 BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
 {
- // here one might change the value of wFi, corresponding to the first
- // component to be evaluated, if a non-strictly-round-robin order is
- // sought for
+ // the order and the deferral of the null steps [see intIncrOrder and
+ // dblIncrPred] only concern the trial point
+ if( ! extrastep )
+  incr_start();
+ const bool ordered = IncrOrder && ( ! extrastep );
 
  // compute the minimum number of components to evaluate
  Index minceval = ( MinNrEvls >= 0 ? Index( MinNrEvls )
@@ -5924,7 +5943,7 @@ BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
 
  for( bool insrtd = false ; ; ) {
   // round-robin-like loop between the different components
-  if( ! FindNext() ) {  // find next component
+  if( ! ( ordered ? FindNextOrdered() : FindNext() ) ) {
    // finding none is an error only if there was something to find: when
    // every component is easy the master problem has already produced the
    // exact value of each of them, and there is nothing to evaluate
@@ -5933,6 +5952,7 @@ BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
    break;               // anyway, nothing else to do but stop
    }
 
+  const auto lw0 = LwFiLmb1[ f_wFi ];
   const auto ev0 = std::chrono::steady_clock::now();
   const bool got = FiAndGi( f_wFi , ! extrastep );
   if( got )
@@ -5962,8 +5982,11 @@ BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
    break;
    }
 
-  if( ! CurrNrEvls[ f_wFi ] )  // not evaluated before
-   ++ceval;                    // one more evaluated
+  if( ! CurrNrEvls[ f_wFi ] ) {  // not evaluated before
+   ++ceval;                      // one more evaluated
+   if( ! extrastep )
+    incr_record( f_wFi , LwFiLmb1[ f_wFi ] - lw0 , evdt );
+   }
   ++CurrNrEvls[ f_wFi ];       // evaluated once more
 
   if( ( ! MPchgs ) && MP_changes( f_wFi , insrtd , got ) )
@@ -5987,6 +6010,10 @@ BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
     if( ( left > 0 ) && ( left * f_ev_ema <= IncrCost * f_mp_ema ) )
      continue;
     }
+   // and also if f predicted at the trial point is that of a serious step
+   // [see dblIncrPred]
+   if( incr_continue() )
+    continue;
    break;                  // happily stop
    }
 
@@ -7100,8 +7127,149 @@ void BundleSolver::SimpleBStrat( void )
 
 /*--------------------------------------------------------------------------*/
 
-double BundleSolver::BetaK( Index wFi ) {
- return( 1.0 / double( NrFi - NrEasy ) );
+double BundleSolver::BetaK( Index wFi )
+{
+ if( f_beta_den <= 0 )
+  return( 1.0 / double( NrFi - NrEasy ) );
+
+ // the gamma_k of compute_BetaK_den()
+ double g = std::abs( vStar[ wFi ] ) / ( std::abs( UpRifFi[ wFi ] ) + 1 );
+ if( ( TrgtMng >> 5 ) == 2 )
+  g *= incr_cost( wFi );
+ return( g / f_beta_den );
+ }
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::compute_BetaK_den( void )
+{
+ f_beta_den = 0;
+ const auto frm = TrgtMng >> 5;
+ if( ( frm != 1 ) && ( frm != 2 ) )
+  return;
+
+ // \gamma_k = | v_k^* | / ( | \bar{f}_k( \bar{x} ) | + 1 ), times c_k
+ // with formula 2; a component with no model makes the formula uniform
+ double den = 0;
+ for( Index k = 0 ; k < NrFi ; ++k ) {
+  if( NrEasy && IsEasy[ k ] )
+   continue;
+  if( std::abs( vStar[ k ] ) >= INFshift )
+   return;
+  double g = std::abs( vStar[ k ] ) / ( std::abs( UpRifFi[ k ] ) + 1 );
+  if( frm == 2 )
+   g *= incr_cost( k );
+  den += g;
+  }
+
+ if( std::isfinite( den ) )
+  f_beta_den = den;
+ }
+
+/*--------------------------------------------------------------------------*/
+
+double BundleSolver::incr_cost( Index k ) const
+{
+ constexpr double eps = 1e-9;  // a clock that measured nothing
+ if( ( k < v_incr_cost.size() ) && ( v_incr_cost[ k ] >= 0 ) )
+  return( std::max( v_incr_cost[ k ] , eps ) );
+ return( ( f_incr_cmean >= 0 ) ? std::max( f_incr_cmean , eps ) : 1 );
+ }
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::incr_start( void )
+{
+ if( v_incr_err.size() != NrFi ) {  // the components have changed
+  v_incr_err.assign( NrFi , -1 );
+  v_incr_cost.assign( NrFi , -1 );
+  v_incr_last.assign( NrFi , 0 );
+  }
+
+ ++f_incr_loop;
+ f_incr_rem = f_incr_lsum = 0;
+ f_incr_unk = f_incr_ln = 0;
+
+ double sum = 0 , csum = 0;
+ Index n = 0 , cn = 0;
+ for( Index k = 0 ; k < NrFi ; ++k ) {
+  if( NrEasy && IsEasy[ k ] )
+   continue;
+  if( v_incr_err[ k ] >= 0 ) {
+   sum += v_incr_err[ k ];
+   ++n;
+   }
+  else
+   ++f_incr_unk;
+  if( v_incr_cost[ k ] >= 0 ) {
+   csum += v_incr_cost[ k ];
+   ++cn;
+   }
+  }
+
+ f_incr_rem = sum;
+ f_incr_mean = n ? sum / double( n ) : -1;
+ f_incr_cmean = cn ? csum / double( cn ) : -1;
+ }
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::incr_record( Index k , double dlw , double sec )
+{
+ if( k >= v_incr_err.size() )
+  return;
+
+ // k is no longer among the components not evaluated
+ auto & r = v_incr_err[ k ];
+ if( r >= 0 )
+  f_incr_rem = std::max( f_incr_rem - r , double( 0 ) );
+ else
+  if( f_incr_unk )
+   --f_incr_unk;
+
+ v_incr_last[ k ] = f_incr_loop;
+
+ if( sec >= 0 )
+  v_incr_cost[ k ] = ( v_incr_cost[ k ] < 0 ) ? sec
+                                               : 0.9 * v_incr_cost[ k ]
+                                                 + 0.1 * sec;
+
+ // the relative model error, if both its terms are finite: a vertical
+ // linearization or a component with no model give none
+ const double v = - vStar.back();
+ if( ( ! std::isfinite( dlw ) ) || ( std::abs( dlw ) >= INFshift ) ||
+     ( ! ( v > 0 ) ) || ( v >= INFshift ) )
+  return;
+
+ const double rho = std::max( dlw , double( 0 ) ) / v;
+ r = ( r < 0 ) ? rho : ( r + rho ) / 2;
+ f_incr_lsum += rho;
+ ++f_incr_ln;
+ }
+
+/*--------------------------------------------------------------------------*/
+
+bool BundleSolver::incr_continue( void ) const
+{
+ if( IncrPred <= 0 )
+  return( false );
+
+ // the step is serious, or proven null whatever the other components give
+ if( ( UpFiLmb1.back() < UpTrgt ) || ( LwFiLmb1.back() <= -INFshift ) ||
+     ( LwFiLmb1.back() > UpTrgt ) )
+  return( false );
+
+ const double v = - vStar.back();
+ if( ( ! ( v > 0 ) ) || ( v >= INFshift ) )
+  return( false );
+
+ // a component with no r_k takes the mean of the others at the start of
+ // the loop, or of the ratios measured in it if there was none
+ const double mu = ( f_incr_mean >= 0 ) ? f_incr_mean :
+                   ( f_incr_ln ? f_incr_lsum / double( f_incr_ln ) : 0 );
+
+ return( LwFiLmb1.back() + IncrPred * v *
+         ( f_incr_rem + double( f_incr_unk ) * mu ) <= UpTrgt );
  }
 
 /*--------------------------------------------------------------------------*/
@@ -7258,30 +7426,66 @@ void BundleSolver::compute_NrmZFctr( void )
 
 /*--------------------------------------------------------------------------*/
 
+bool BundleSolver::eligible( Index k ) const
+{
+ if( NrEasy && IsEasy[ k ] )  // skip easy components
+  return( false );
+ // A fictitious lower bound only keeps the master well-defined while a
+ // hard component has no cuts; it is not a substitute for its model.
+ // Force that component to be evaluated again so a real linearization can
+ // refill the bundle.
+ if( ( NrItems[ k ] == 0 ) && ( CurrNrEvls[ k ] < MaxNrEvls ) )
+  return( true );
+ return( ( FiStatus[ k ] == kUnEval ) ||
+         ( ( FiStatus[ k ] < kError ) && ( FiStatus[ k ] > kOK ) &&
+           ( CurrNrEvls[ k ] < MaxNrEvls ) ) );
+ }
+
+/*--------------------------------------------------------------------------*/
+
 bool BundleSolver::FindNext( void )
 {
  Index InitwFi = f_wFi;
  do {
   f_wFi = ( f_wFi + 1 ) % NrFi;    // next patient, please
-  if( NrEasy && IsEasy[ f_wFi ] )  // skip easy components
-   continue;
-  // A fictitious lower bound only keeps the master well-defined while a
-  // hard component has no cuts; it is not a substitute for its model.
-  // Force that component to be evaluated again so a real linearization can
-  // refill the bundle.
-  if( ( NrItems[ f_wFi ] == 0 ) &&
-      ( CurrNrEvls[ f_wFi ] < MaxNrEvls ) )
+  if( eligible( f_wFi ) )
    return( true );
-  if( ( FiStatus[ f_wFi ] == kUnEval ) ||
-      ( ( FiStatus[ f_wFi ] < kError ) && ( FiStatus[ f_wFi ] > kOK ) &&
-        ( CurrNrEvls[ f_wFi ] < MaxNrEvls ) ) )
-   return( true );
-
   } while( f_wFi != InitwFi );
 
  return( false );
 
  }  // end( BundleSolver::FindNext )
+
+/*--------------------------------------------------------------------------*/
+
+bool BundleSolver::FindNextOrdered( void )
+{
+ // the largest r_k / c_k, first in round-robin order from the one after
+ // f_wFi among equals; a component with no r_k, or not evaluated in the
+ // last NrFi - NrEasy inner loops, has an infinite priority
+ const Index nh = NrFi - NrEasy;
+ Index best = InINF;
+ double bp = -1;
+ for( Index i = 1 ; i <= NrFi ; ++i ) {
+  const Index k = ( f_wFi + i ) % NrFi;
+  if( ! eligible( k ) )
+   continue;
+  double p = std::numeric_limits< double >::infinity();
+  if( ( k < v_incr_err.size() ) && ( v_incr_err[ k ] >= 0 ) &&
+      ( f_incr_loop - v_incr_last[ k ] < nh ) )
+   p = v_incr_err[ k ] / incr_cost( k );
+  if( p > bp ) {
+   bp = p;
+   best = k;
+   }
+  }
+
+ if( best == InINF )
+  return( false );
+ f_wFi = best;
+ return( true );
+
+ }  // end( BundleSolver::FindNextOrdered )
 
 /*--------------------------------------------------------------------------*/
 /* Front-end for four different heuristics for short-term t management.

@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `dblIncrPred` of `BundleSolver`, which goes on evaluating the components
+  when those evaluated so far show a null step but the value of f at the
+  trial point predicted from their past model errors (the average of e_k /
+  (-v*) of each component) is still that of a serious step, and stops at
+  once when the step is null whatever the others give; 0, the default,
+  takes the null step as soon as it is shown, as before; the parallel inner
+  loops apply it too
+
+- `intIncrOrder` of `BundleSolver`, which with 1 makes the sequential inner
+  loop evaluate first the component with the largest ratio between its
+  average model error and its average time of evaluation, a component with
+  no measure or not evaluated for as many inner loops as there are hard
+  components first; 0, the default, is the round-robin as before
+
+- formulae 1 and 2 of the beta_k of the cutoffs (bits 5- of `intTrgtMng`):
+  1 is that of van Ackooij and Frangioni (2018, section 3.6), |v_k^*| /
+  (|f_k(x)| + 1) normalized, 2 the same times the average time of
+  evaluation of the component; 0, the default, is the uniform one as before
+
 - `test/osbdo/makefile`, which builds the four OSBDO testers
   `osbdo_{mcf,sc,ics,fl}_test`
 
