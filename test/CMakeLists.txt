@@ -216,6 +216,23 @@ if (TARGET SMS++::MILPSolver)
     set_tests_properties(mp_recovery_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
+# ----- the recovery master [see dblRecMPThr] ------------------------------- #
+# A cutoff just below and just above the optimal value, which is the global
+# lower bound of the dual master: with the recovery master the important
+# linearization of each component is a convex combination, and the run is
+# the same as without it
+if (TARGET SMS++::MILPSolver)
+    add_executable(recovery_master_test test_recovery_master.cpp)
+    target_link_libraries(recovery_master_test PRIVATE
+                          SMS++::BundleSolver
+                          SMS++::MILPSolver)
+    # the test reads BSPar-recmp.txt, BSCfg-cut.txt and MPBCfg.txt from the
+    # working directory
+    add_test(NAME recovery_master_test
+             COMMAND recovery_master_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+endif ()
+
 # the examples of OSBDO, see osbdo/README.md
 add_subdirectory(osbdo)
 

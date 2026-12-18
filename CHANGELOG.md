@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `dblRecMPThr` of `BundleSolver`, the share of the mass of the dual master
+  problem taken by its lower bound rows (the global one, which is also the
+  cutoff, and those of the components) above which, before `compute()`
+  returns, the master problem is solved once more without them, so that
+  the dual solution is a convex combination whose residual is not
+  amplified by the mass of the bounds; 1, the default, never does it, and
+  `recovery_master_test` checks it against 0 with a cutoff just below the
+  optimal value
+
 - `test/osbdo/makefile`, which builds the four OSBDO testers
   `osbdo_{mcf,sc,ics,fl}_test`
 

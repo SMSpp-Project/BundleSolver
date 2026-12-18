@@ -543,6 +543,7 @@ int BundleSolver::compute( bool changedvars )
  NRtMax = 0;                // no noise reduction yet in this call
  f_cutoff_LB_off = false;     // the cutoff may be the bound of the master
  f_mp_fail_its = 0;         // the master has not failed yet
+ f_rec_mp = false;          // the multipliers are those of the method
  f_level_recoveries = 0;
 
  // start timer now (so that processing Modification is included) - - - - - -
@@ -1123,6 +1124,13 @@ int BundleSolver::compute( bool changedvars )
   if( ( ! CmptdinL ) && ( Result != kStopTime ) )
    Result = kError;
   }
+
+ // the dual solution, from the master without its lower bound rows - - - - -
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
+ if( ( Result == kOK ) || ( Result == kStopIter ) || ( Result == kStopTime )
+     || ( Result == kLowPrecision ) || ( Result == kCutOff ) )
+  recovery_master();
 
  // final printouts - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -2331,6 +2339,12 @@ void BundleSolver::set_par( idx_type par , double value )
                "BundleSolver::set_par: MPXRefTol must be >= 0" ) );
    MPXRefTol = value;
    break;
+  case( dblRecMPThr ):
+   if( std::isnan( value ) || ( value < 0 ) )
+    throw( std::invalid_argument(
+               "BundleSolver::set_par: RecMPThr must be >= 0" ) );
+   RecMPThr = value;
+   break;
   case( dbltSPar4 ):
    if( value < 0 )
     throw( std::invalid_argument(
@@ -2597,7 +2611,7 @@ bool BundleSolver::has_dual_solution( void )
   if( NrEasy && IsEasy[ k ] )
    continue;  // its dual solution is not made of linearizations
 
-  if( Zvalid[ k ] ) {
+  if( Zvalid[ k ] && ( ! f_rec_mp ) ) {
    // the optimal aggregated linearization is the only one used
    if( ! v_c05f[ k ]->is_linearization_there(
 					   ItemVcblr[ whisZ[ k ] ].second ) )
@@ -2661,7 +2675,7 @@ void BundleSolver::get_dual_solution_hard( Index k )
 
  C05Function::LinearCombination lc;
 
- if( Zvalid[ k ] ) {
+ if( Zvalid[ k ] && ( ! f_rec_mp ) ) {
   // the optimal aggregated linearization for component k is in the
   // bundle (and, therefore, global pool) already: the optimal
   // coefficients are very simple, it's just that one
@@ -2772,6 +2786,7 @@ double BundleSolver::get_dbl_par( idx_type par ) const
   case( dblIntRad ):     return( IntRad );
   case( dblIntFeasTol ): return( IntFeasTol );
   case( dblMPXRefTol ):  return( MPXRefTol );
+  case( dblRecMPThr ):   return( RecMPThr );
   case( dbltSPar4 ):     return( tSPar4 );
   case( dbltEmpty ):     return( tEmpty );
   default:               return( CDASolver::get_dbl_par( par ) );
@@ -3533,6 +3548,84 @@ void BundleSolver::global_LB_row( void )
   MasterPB->set_global_LB( row );
   }
  }
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::recovery_master( void )
+{
+ // with integer Variable the master may have no multipliers
+ if( ( ! MasterPB ) || ( RecMPThr >= 1 ) || ( ! f_int_var.empty() ) )
+  return;
+
+ // the mass lambda of the rows of each component, by which the dual
+ // solution divides their multipliers, and the share rho of the mass of the
+ // master taken by the bound rows: r of the global one, gamma_k of that of
+ // the k-th component [see dblRecMPThr]
+ const bool glb = ( f_LB_row > -INFshift );
+ const double r = glb ? MasterPB->get_r() : 0;
+ const double lambda = MasterPB->uses_pure_level_aggregation()
+                       ? MasterPB->get_level_multiplier() - r
+                       : MasterPB->get_lambda();
+ auto share = []( double m , double mass ) {
+  return( mass > 0 ? m / mass : ( m > 0 ? 1.0 : 0.0 ) );
+  };
+
+ double rho = share( r , lambda + r );
+ for( Index k = 0 ; k < NrFi ; ++k ) {
+  if( NrEasy && IsEasy[ k ] )
+   continue;
+  // without its bound, a component with no diagonal item would leave the
+  // master unbounded, and it has no combination to give anyway
+  if( MasterPB->get_diagonal_count( hard_k( k ) ) == 0 )
+   return;
+  if( LowerBound[ k ] > -INFshift )
+   rho = std::max( rho , share( MasterPB->get_gamma( hard_k( k ) ) ,
+                                lambda ) );
+  }
+
+ if( rho <= RecMPThr )
+  return;
+
+ // || R* || / lambda, the residual of the combination that the dual
+ // solution gives, R* being the aggregate z* times the mass it is divided by
+ auto residual = [ this ]( void ) {
+  try {
+   const double l = MasterPB->uses_pure_level_aggregation()
+                    ? MasterPB->get_level_multiplier() - MasterPB->get_r()
+                    : MasterPB->get_lambda();
+   return( std::sqrt( MasterPB->get_dual_norm_squared() ) *
+           MasterPB->aggregate_mass() / l );
+   }
+  catch( const std::exception & ) {
+   return( NaNshift );
+   }
+  };
+ const double res0 = ( f_log && ( LogVerb > 0 ) ) ? residual() : NaNshift;
+
+ // the bound rows out, the master solved, the bound rows back: their
+ // Modification reach the Solver of the master at its next solve, while
+ // the Variable keep the solution of this one
+ if( glb )
+  MasterPB->set_global_LB( -INFshift );
+ for( Index k = 0 ; k < NrFi ; ++k )
+  if( ( ! ( NrEasy && IsEasy[ k ] ) ) && ( LowerBound[ k ] > -INFshift ) )
+   MasterPB->set_LB( hard_k( k ) , -INFshift );
+
+ const auto rc = MasterPB->solve_master();
+ f_rec_mp = ( rc == Solver::kOK ) || ( rc == Solver::kLowPrecision );
+ const double res1 = ( f_log && ( LogVerb > 0 ) && f_rec_mp ) ? residual()
+                                                            : NaNshift;
+
+ if( glb )
+  MasterPB->set_global_LB( f_LB_row );
+ for( Index k = 0 ; k < NrFi ; ++k )
+  if( ( ! ( NrEasy && IsEasy[ k ] ) ) && ( LowerBound[ k ] > -INFshift ) )
+   MasterPB->set_LB( hard_k( k ) , LowerBound[ k ] );
+
+ BLOG( 0 , "Recovery master: rho = " << def << rho << ", status " << rc
+       << ", ||R*|| / lambda = " << res0 << " -> " << res1 << std::endl );
+
+ }  // end( BundleSolver::recovery_master() )
 
 /*--------------------------------------------------------------------------*/
 

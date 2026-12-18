@@ -479,6 +479,7 @@ public:
   dbltEmpty ,     ///< t of the master problem while the bundle is empty
   dblIntFeasTol , ///< integrality tolerance of the integer master
   dblMPXRefTol ,  ///< tolerance of the lazy reference of the master
+  dblRecMPThr ,   ///< share of the bounds that asks for the recovery master
 
   dblLastBndSlvPar ///< first allowed new double parameter for derived classes
                    /**< Convenience value for easily allow derived classes
@@ -658,6 +659,7 @@ public:
   tEmpty = get_dflt_dbl_par( dbltEmpty );
   IntFeasTol = get_dflt_dbl_par( dblIntFeasTol );
   MPXRefTol = get_dflt_dbl_par( dblMPXRefTol );
+  RecMPThr = get_dflt_dbl_par( dblRecMPThr );
 
   v_events.resize( max_event_number() );
   }
@@ -1950,7 +1952,40 @@ public:
   *   of the centre against the size of the constants of the cuts; under
   *   the trust region, where z is fixed to 0, the dual one takes 0 whatever
   *   is given. It is given to the Master Problem when this is built, i.e.,
-  *   in set_Block(), and it must be >= 0. */
+  *   in set_Block(), and it must be >= 0.
+  *
+  * - dblRecMPThr [1]: the share of the mass of the dual Master Problem
+  *                    taken by its lower bound rows above which, before
+  *   compute() returns, the Master Problem is solved once more without
+  *   them, and the multipliers of that solve are the dual solution [see
+  *   get_dual_solution()]. With r the multiplier of the global lower bound
+  *   (which is also the cutoff, if any), \f$\gamma_k\f$ that of the lower
+  *   bound of the k-th component and \f$\lambda\f$ the mass of the rows of
+  *   each component, the share is
+  *   \f[
+  *     \rho = \max\{ \, r / ( \lambda + r ) \, , \, \max_k
+  *             \gamma_k / \lambda \, \}
+  *   \f]
+  *   (1 if \f$\lambda = 0\f$). The combination that the dual solution gives
+  *   divides the multipliers by \f$\lambda\f$: it is a convex one only if
+  *   \f$\gamma_k = 0\f$, and its residual \f$w\f$ (in the Lagrangian case,
+  *   that of the relaxed constraints) is only bounded by
+  *   \f$\frac{t}{2} \| w \|^2 \leq \Delta / \lambda^2\f$, \f$\Delta\f$
+  *   the gap of the Master Problem, which grows without bound as the bound
+  *   row takes the mass, i.e., when the cutoff of a branch-and-bound is
+  *   nearly tight. Without the bound rows the combination u minimizes
+  *   \f$D^*_t( w( u ) ) + \sigma( u )\f$ (\f$\sigma\f$ its linearization
+  *   error at the stability centre) over the convex hull of the bundle,
+  *   whence \f$\Delta \leq D^*_t( w ) + \sigma \leq \Delta / \lambda^2\f$
+  *   with the proximal stabilization (with the level, t is replaced by
+  *   \f$t ( 1 + \eta )\f$, \f$\eta\f$ the multiplier of the level row)
+  *   [see A. Frangioni, "Generalized Bundle Methods", SIAM J. Optim. 13(1),
+  *   2002, section 9, for the recovery itself]. The solve changes nothing
+  *   of the iterates and of the bounds; it is not made with integer
+  *   Variable, nor when a component has no diagonal linearization, and if
+  *   it fails the multipliers are those of the last Master Problem. Since
+  *   \f$\rho \leq 1\f$, the default 1 never makes it, and 0 makes it
+  *   whenever a bound row has a positive multiplier. It must be >= 0. */
 
  void set_par( idx_type par , double value ) override;
 
@@ -2686,7 +2721,7 @@ public:
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
 
  [[nodiscard]] double get_dflt_dbl_par( idx_type par ) const override {
-  static const std::array< double , 27 > dflt_dbl_par = {
+  static const std::array< double , 28 > dflt_dbl_par = {
    0 ,      // dblNZEps
    1e+2 ,   // dbltStar
    0 ,      // dblMinNrEvls
@@ -2713,7 +2748,8 @@ public:
    0.3 ,    // dbltSPar4
    0 ,      // dbltEmpty (default value is dbltMinor)
    0 ,      // dblIntFeasTol
-   0        // dblMPXRefTol
+   0 ,      // dblMPXRefTol
+   1        // dblRecMPThr (default value is never)
    };
 
   if( ( par >= dblLastParCDAS ) && ( par < dblLastBndSlvPar ) )
@@ -2855,7 +2891,8 @@ public:
    { "dbltSPar4" , BundleSolver::dbltSPar4 } ,
    { "dbltEmpty" , BundleSolver::dbltEmpty } ,
    { "dblIntFeasTol" , BundleSolver::dblIntFeasTol } ,
-   { "dblMPXRefTol" , BundleSolver::dblMPXRefTol }
+   { "dblMPXRefTol" , BundleSolver::dblMPXRefTol } ,
+   { "dblRecMPThr" , BundleSolver::dblRecMPThr }
    };
 
   const auto it = dbl_pars_map.find( name );
@@ -2933,13 +2970,14 @@ public:
 
  [[nodiscard]] const std::string & dbl_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 27 > dbl_pars_str = {
+  static const std::array< std::string , 28 > dbl_pars_str = {
    "dblNZEps" , "dbltStar" , "dblMinNrEvls" , "dblBPar5" , "dblm1" ,
    "dblm2" , "dblm3" , "dblmxIncr" , "dblmnIncr" , "dblmxDecr" ,
    "dblmnDecr" , "dbltMaior" , "dbltMinor" , "dbltInit" , "dbltSPar2" ,
    "dbltSPar3" , "dblLStabM" , "dblLStabDlt" , "dblLStabIncr" ,
    "dblLStabSmall" , "dblCmpAggr" , "dblIncrCost" , "dblIntRad" ,
-   "dbltSPar4" , "dbltEmpty" , "dblIntFeasTol" , "dblMPXRefTol" };
+   "dbltSPar4" , "dbltEmpty" , "dblIntFeasTol" , "dblMPXRefTol" ,
+   "dblRecMPThr" };
 
  if( ( idx >= dblLastParCDAS ) && ( idx < dblLastBndSlvPar ) )
    return( dbl_pars_str[ idx - dblLastParCDAS ] );
@@ -4474,6 +4512,11 @@ public:
  double IntRad;      ///< radius of the local branching [see dblIntRad]
  double IntFeasTol;  ///< integrality tolerance [see dblIntFeasTol]
  double MPXRefTol;   ///< lazy reference of the master [see dblMPXRefTol]
+ double RecMPThr;    ///< threshold of the recovery master [see dblRecMPThr]
+
+ bool f_rec_mp = false;
+ ///< true if the multipliers of the master are those of the recovery master
+ ///< solved at the end of the last compute() [see dblRecMPThr]
 
  double f_ev_ema = -1;  ///< average seconds of an evaluation of a component
 
@@ -5005,6 +5048,15 @@ public:
   * the others. */
 
  void sync_fictitious_LB( void );
+
+/*--------------------------------------------------------------------------*/
+ /// the master without its lower bound rows, for the dual solution
+ /** If the share of the mass of the master taken by its lower bound rows
+  * exceeds dblRecMPThr, solves it once more with them removed, and puts
+  * them back with no further solve, so that the multipliers of the master
+  * are those of that solve [see dblRecMPThr and f_rec_mp]. */
+
+ void recovery_master( void );
 
 /*--------------------------------------------------------------------------*/
  /// v* of the components with no model
