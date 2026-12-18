@@ -108,12 +108,15 @@ static const char * const NAME[] = {
  "proximal, dual" , "proximal, primal" , "trust region, dual" ,
  "trust region, primal, iterate" , "level, dual, iterate" ,
  "proximal, dual, fixed quadratic term" , "proximal, dual, lazy reference" ,
- "proximal, dual, fixed quadratic term, lazy reference" };
+ "proximal, dual, fixed quadratic term, lazy reference" ,
+ "proximal, dual, box bound by sign" , "proximal, primal, box bound by sign" ,
+ "trust region, dual, box bound by sign" ,
+ "trust region, primal, iterate, box bound by sign" };
 
-static const Index NSLV = 8;  ///< the BundleSolver of BSPar-lc.txt
+static const Index NSLV = 12;  ///< the BundleSolver of BSPar-lc.txt
 
 static const bool PRIMAL[] = { false , true , false , true , false , false ,
-                               false , false };
+                               false , false , false , true , false , true };
                               ///< those whose master is the primal one
 
 static int failed = 0;

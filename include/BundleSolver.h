@@ -413,6 +413,8 @@ public:
 
  intMPFixQuad ,    ///< t out of the quadratic term of the dual MP
 
+ intBoxLB ,        ///< which lower bound over the box of the variables
+
  intLastBndSlvPar  ///< first allowed new int parameter for derived classes
                    /**< Convenience value for easily allow derived classes
                     * to extend the set of int algorithmic parameters. */
@@ -650,6 +652,7 @@ public:
   XtrLife = get_dflt_int_par( intXtrLife );
   XtrOnNS = get_dflt_int_par( intXtrOnNS );
   MPFixQuad = get_dflt_int_par( intMPFixQuad );
+  BoxLB = get_dflt_int_par( intBoxLB );
   LastNS = false;
   CmpAggr = get_dflt_dbl_par( dblCmpAggr );
   IncrCost = get_dflt_dbl_par( dblIncrCost );
@@ -1431,7 +1434,55 @@ public:
   *   \f$z'_j / \sqrt{t}\f$ in the rows. It is the same problem, but a
   *   Solver that drops the basis when the quadratic term changes (as
   *   GUROBI does) re-optimizes from it after each change of t; it is read
-  *   when the Master Problem is formed. */
+  *   when the Master Problem is formed.
+  *
+  * - intBoxLB [0]: which lower bound on f over the box \f$ [ L , U ] \f$
+  *   of the variables box_lower_bound() computes at each master problem,
+  *   with \f$ y^* \f$ its trial point and \f$ M = f( \bar\Lambda ) +
+  *   \min\{ v^* , 0 \} \f$ the value of the model there:
+  *
+  *   0 = the Hölder bound on the aggregate \f$ z^* \f$, \f$ M - \sum_j
+  *       | z^*_j | \max\{ | L_j - y^*_j | , | U_j - y^*_j | \} \f$, which
+  *       is \f$ - \infty \f$ as soon as a \f$ j \f$ with \f$ z^*_j \neq 0
+  *       \f$ has an infinite bound;
+  *
+  *   1 = the bound by sign on the aggregate \f$ c = z^* + lo - up \f$ of
+  *       the rows only, without the normals \f$ lo \f$, \f$ up \f$ of the
+  *       box [see MasterProblemBlock::get_box_multipliers()],
+  *       \f[
+  *         M + \sum_j \min\{ c_j ( L_j - y^*_j ) , c_j ( U_j - y^*_j ) \}
+  *       \f]
+  *       (\f$ 0 \cdot \infty = 0 \f$), never below the one of 0 and finite
+  *       as soon as \f$ c \f$ points to a finite bound on every
+  *       coordinate; for the Lagrangian dual of \f$ A u \leq b \f$ over
+  *       \f$ \Lambda \geq 0 \f$, \f$ c \f$ is the residual \f$ b - A \hat u
+  *       \f$ of the convexified primal solution, and the bound is finite
+  *       as soon as \f$ \hat u \f$ is feasible;
+  *
+  *   2 = as 1, but over an enclosure of the minima. Any \f$ c \f$ of 1
+  *       gives the minorant \f$ a + \langle g , \Lambda \rangle \leq f(
+  *       \Lambda ) \f$, with \f$ g = c \f$; if \f$ g_j \f$ is nonzero and
+  *       points to the finite bound \f$ B_j \f$ of every \f$ j \in J \f$,
+  *       the coordinates with one infinite bound, and is 0 on the free
+  *       ones, then every minimum \f$ \Lambda^* \f$ has
+  *       \f[
+  *         \sum_{ j \in J } | g_j | \, | \Lambda^*_j - B_j | \leq R =
+  *         f( \bar\Lambda ) - a - \sum_{ j \in J } g_j B_j
+  *         - \sum_{ j \notin J } \min_{ [ L_j , U_j ] } g_j \Lambda_j
+  *       \f]
+  *       (the Slater argument: for a Lagrangian dual, \f$ g \f$ is the
+  *       residual of a strictly feasible convexified primal solution),
+  *       and the bound of 1 is taken over this set, i.e., the terms of
+  *       \f$ J \f$ give \f$ \sum_{ j \in J } c_j ( B_j - y^*_j ) + R
+  *       \min\{ 0 , \min_{ j \in J } \pm c_j / | g_j | \} \f$, finite
+  *       whatever the sign of \f$ c_j \f$. The minorant kept is the one
+  *       with the smallest \f$ R / \min_J | g_j | \f$; it is dropped when
+  *       f changes.
+  *
+  *   The bound is a certified one: the center is optimal if its value is
+  *   within \f$ \varepsilon \f$ of it [see IsOptimal()], and it is the
+  *   global lower bound of the solver if larger. Only the proximal (not
+  *   pure level) and the trust region masters are covered. */
 
  void set_par( idx_type par , int value ) override;
 
@@ -2645,7 +2696,7 @@ public:
 /*--------------------------------------------------------------------------*/
 
  [[nodiscard]] int get_dflt_int_par( idx_type par ) const override {
-  static const std::array< int , 27 > dflt_int_par = {
+  static const std::array< int , 28 > dflt_int_par = {
     10 ,  // intBPar1
    100 ,  // intBPar2
      1 ,  // intBPar3
@@ -2674,7 +2725,8 @@ public:
      0 ,  // intIntVars (default value is integrality ignored)
      0 ,  // intXtrLife (default value is the age of the other items)
      0 ,  // intXtrOnNS (default value is extra items at every evaluation)
-     0    // intMPFixQuad (default value is t in the quadratic term)
+     0 ,  // intMPFixQuad (default value is t in the quadratic term)
+     0    // intBoxLB (default value is the Hölder bound)
      };
 
   if( ( par >= intLastParCDAS ) && ( par < intLastBndSlvPar ) )
@@ -2814,7 +2866,8 @@ public:
    { "intIntVars" , BundleSolver::intIntVars } ,
    { "intXtrLife" , BundleSolver::intXtrLife } ,
    { "intXtrOnNS" , BundleSolver::intXtrOnNS } ,
-   { "intMPFixQuad" , BundleSolver::intMPFixQuad }
+   { "intMPFixQuad" , BundleSolver::intMPFixQuad } ,
+   { "intBoxLB" , BundleSolver::intBoxLB }
    };
 
   const auto it = int_pars_map.find( name );
@@ -2914,14 +2967,14 @@ public:
 
  [[nodiscard]] const std::string & int_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 27 > int_pars_str = {
+  static const std::array< std::string , 28 > int_pars_str = {
    "intBPar1" , "intBPar2" , "intBPar3" , "intBPar4" , "intBPar6" ,
    "intBPar7" , "intMnSSC" , "intMnNSC" , "inttSPar1" , "intMaxNrEvls" ,
    "intDoEasy" , "intWZNorm" , "intFrcLstSS" , "intTrgtMng" ,
    "intMPStbl" , "intMPPrimal" , "intRstAlg" , "intMPV2Form" ,
    "intMPHScaling" , "intMaxLevelNR" , "intCmpAggrSeed" , "intCmpAggrRule" ,
    "intTDisc" , "intIntVars" , "intXtrLife" , "intXtrOnNS" ,
-   "intMPFixQuad" };
+   "intMPFixQuad" , "intBoxLB" };
 
   if( ( idx >= intLastParCDAS ) && ( idx < intLastBndSlvPar ) )
    return( int_pars_str[ idx - intBPar1 ] );
@@ -4370,6 +4423,12 @@ public:
  ///< the bound of box_lower_bound() at the last master problem, which needs
  ///< no test on z*; - INF if there is none
 
+ std::vector< double > f_encl_g;
+ ///< the g of the minorant a + g Lambda <= f that gives the enclosure of
+ ///< the minima [see intBoxLB], empty if there is none
+
+ VarValue f_encl_a = 0;  ///< the a of that minorant
+
  VarValue f_cutoff_LB = -INFshift;
  ///< the cutoff that is the global lower bound of the master, which is a
  ///< bound on f only if f is above it [see global_LB_row()]; -INF if there
@@ -4433,6 +4492,8 @@ public:
  int XtrOnNS;          ///< extra items only after a NS [see intXtrOnNS]
 
  int MPFixQuad;        ///< t out of the quadratic term [see intMPFixQuad]
+
+ int BoxLB;            ///< which bound over the box [see intBoxLB]
 
  bool LastNS;          ///< whether the last step was a null step
 
@@ -4942,11 +5003,14 @@ public:
   *   \max\{ u_i - y^*_i , y^*_i - l_i \}
   * \f]
   * which is finite if every \f$ i \f$ with \f$ s_i \neq 0 \f$ has finite
-  * bounds \f$ [ l_i , u_i ] \f$. Only the proximal and the trust region
-  * masters are covered; the level and doubly stabilized ones have their
-  * own bounds, and so has the integer master. */
+  * bounds \f$ [ l_i , u_i ] \f$. This is the bound of intBoxLB = 0; 1 and
+  * 2 take the minimum by sign of the aggregate of the rows only, over the
+  * box or over an enclosure of the minima [see intBoxLB], and 2 updates
+  * the minorant that gives the latter. Only the proximal and the trust
+  * region masters are covered; the level and doubly stabilized ones have
+  * their own bounds, and so has the integer master. */
 
- VarValue box_lower_bound( void ) const;
+ VarValue box_lower_bound( void );
 
  /// the cutoff on the value of a point, in the minimization the solver does
  /** A point whose value is at most this is at least as good as asked [see

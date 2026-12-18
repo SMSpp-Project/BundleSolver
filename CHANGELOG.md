@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `intBoxLB` of `BundleSolver`, which lower bound over the box of the
+  variables `box_lower_bound()` gives: 0, the default, the Hölder bound on
+  the aggregate z*, -inf as soon as a coordinate with z*_j != 0 has an
+  infinite bound; 1, the minimum by sign of the aggregate of the rows only,
+  z* plus the multipliers of the box [see
+  `MasterProblemBlock::get_box_multipliers()`], never below the former and
+  finite on a Lagrangian dual as soon as the convexified primal solution is
+  feasible; 2, the same over an enclosure of the minima given by an
+  aggregate that points strictly to the finite bound of every coordinate
+  with one infinite bound (the residual of a strictly feasible primal
+  solution), finite whatever the sign of the current aggregate;
+  `linear_constraints_test` has it in its 9th to 12th BundleSolver
+
 - `test/osbdo/makefile`, which builds the four OSBDO testers
   `osbdo_{mcf,sc,ics,fl}_test`
 

@@ -1871,6 +1871,7 @@ void BundleSolver::set_Block( Block * block )
  LowerBound.resize( NrFi + 1 , -INFshift );  // global lower bounds
  f_global_LB = -INFshift;         // algorithmic global LB
  f_box_LB = -INFshift;            // and the one of box_lower_bound()
+ f_encl_g.clear();                // and the minorant of the enclosure
 
  vStar.resize( NrFi + 1 , 0 );
  whisG1.resize( NrFi , InINF );  // no representative yet
@@ -2149,6 +2150,12 @@ void BundleSolver::set_par( idx_type par , int value )
     throw( std::invalid_argument(
                      "BundleSolver::set_par: MPFixQuad must be 0 or 1" ) );
    MPFixQuad = value;
+   break;
+  case( intBoxLB ):
+   if( ( value < 0 ) || ( value > 2 ) )
+    throw( std::invalid_argument(
+                     "BundleSolver::set_par: BoxLB must be 0, 1 or 2" ) );
+   BoxLB = value;
    break;
   default: CDASolver::set_par( par , value );
   }
@@ -2732,6 +2739,7 @@ int BundleSolver::get_int_par( idx_type par ) const
   case( intXtrLife ):   return( XtrLife );
   case( intXtrOnNS ):   return( XtrOnNS );
   case( intMPFixQuad ): return( MPFixQuad );
+  case( intBoxLB ):     return( BoxLB );
   default:              return( CDASolver::get_int_par( par ) );
   }
  }  // end( BundleSolver::get_int_par )
@@ -3002,6 +3010,7 @@ void BundleSolver::guts_of_put_State( const BundleSolverState & state )
  f_level_target_LB = -INFshift;
  f_aggregate_valid = false;
  f_box_LB = -INFshift;  // not saved: it waits for the next master problem
+ f_encl_g.clear();
 
  }  // end( BundleSolver::guts_of_put_State )
 
@@ -4493,6 +4502,7 @@ void BundleSolver::FormD_once( void )
      ( ( f_cutoff_LB <= -INFshift ) ||
        ( f_box_LB - max_error() > f_cutoff_LB ) ) ) {
   f_global_LB = f_box_LB;
+  BLOG( 1 , " ~ box LB = " << def << f_box_LB << std::endl );
   refresh_level_after_master();
   }
 
@@ -8448,6 +8458,7 @@ void BundleSolver::ReSetAlg( unsigned char RstLvl )
  UpFiLmbdef = LwFiLmbdef = 0;             // ... at the current point
  f_global_LB = -INFshift;         // algorithmic global LB
  f_box_LB = -INFshift;            // and the one of box_lower_bound()
+ f_encl_g.clear();                // and the minorant of the enclosure
 
  if( RstLvl & RstCrr ) {  // get an initial point - - - - - - - - - - - - - -
   // note that the thusly constructed Master Problem assumes the stability
@@ -8711,21 +8722,26 @@ bool BundleSolver::IsOptimal( double eps ) const
 
 /*--------------------------------------------------------------------------*/
 
-BundleSolver::VarValue BundleSolver::box_lower_bound( void ) const
+BundleSolver::VarValue BundleSolver::box_lower_bound( void )
 {
- // the model at the trial point y* = Lambda + d* is UpFiLmb + v*, and the
- // master problem gives a subgradient s of the model plus the indicator of
- // the box at y*; hence, for each Lambda in the box
+ // the model at the trial point y* = Lambda + d* is M = UpFiLmb + v*, and
+ // the master gives a subgradient z* of the model plus the indicator of the
+ // box at y*; hence, for each Lambda in the box
  //
- //   f( Lambda ) >= UpFiLmb + v* + < s , Lambda - y* >
- //               >= UpFiLmb + v* - sum_i | s_i | max | Lambda_i - y*_i |
+ //   f( Lambda ) >= M + < z* , Lambda - y* >
+ //               >= M - sum_i | z*_i | max | Lambda_i - y*_i |
  //
- // with the max over the bounds of Lambda_i, which is finite if every i with
- // s_i != 0 has finite bounds (Hölder with the 1-norm and the INF-norm). s is
- // -d* / t in the proximal master (the mass of the rows dividing it in the
- // dual one) and the part of the multipliers of the box that belongs to the
- // trust region under kTrustRegion [see get_z_vector()]; the level, doubly
- // stabilized and integer masters have their own bounds, and are not covered
+ // with the max over the bounds of Lambda_i, which is finite if every i
+ // with z*_i != 0 has finite bounds (Hölder with the 1-norm and the
+ // INF-norm). z* is - d* / t in the proximal master (the mass of the rows
+ // dividing it in the dual one) and the part of the multipliers of the box
+ // that belongs to the trust region under kTrustRegion [see
+ // get_z_vector()]. With BoxLB > 0 the normals of the box are taken out of
+ // z*, which leaves the aggregate c of the rows: M + < c , Lambda - y* > is
+ // below f everywhere, above the former on the box, and its minimum on the
+ // box is taken coordinate by coordinate [see intBoxLB]. The level, doubly
+ // stabilized and integer masters have their own bounds, and are not
+ // covered
  if( ( ! MasterPB ) || ( ! RifeqFi ) || ( ! f_int_var.empty() ) )
   return( -INFshift );
  if( ( UpFiLmb.back() >= INFshift ) || ( vStar.back() >= INFshift ) )
@@ -8753,26 +8769,144 @@ BundleSolver::VarValue BundleSolver::box_lower_bound( void ) const
    return( -INFshift );
   s.resize( NumVar );
   for( Index i = 0 ; i < NumVar ; ++i )
-   s[ i ] = d[ i ] / scale;
+   s[ i ] = - d[ i ] / scale;
   }
  if( s.size() != NumVar )
   return( -INFshift );
 
- VarValue holder = 0;
- for( Index i = 0 ; i < NumVar ; ++i ) {
-  if( s[ i ] == 0 )
-   continue;
-  const auto & bounds = box_of( i );
-  const double y = Lambda[ i ] + d[ i ];
-  const double w = std::max( std::abs( bounds.second - y ) ,
-                             std::abs( y - bounds.first ) );
-  if( ! std::isfinite( w ) )
-   return( -INFshift );
-  holder += std::abs( s[ i ] ) * w;
+ const VarValue M = UpFiLmb.back() + std::min( vStar.back() , VarValue( 0 ) );
+
+ if( BoxLB == 0 ) {
+  VarValue holder = 0;
+  for( Index i = 0 ; i < NumVar ; ++i ) {
+   if( s[ i ] == 0 )
+    continue;
+   const auto & bounds = box_of( i );
+   const double y = Lambda[ i ] + d[ i ];
+   const double w = std::max( std::abs( bounds.second - y ) ,
+                              std::abs( y - bounds.first ) );
+   if( ! std::isfinite( w ) )
+    return( -INFshift );
+   holder += std::abs( s[ i ] ) * w;
+   }
+  return( M - holder );
   }
 
- return( UpFiLmb.back() + std::min( vStar.back() , VarValue( 0 ) )
-         - holder );
+ // c = z* + lo - up, the aggregate of the rows; if the master does not give
+ // the normals of the box, c = z* and the bound by sign is still valid
+ {
+  std::vector< double > lo , up;
+  if( MasterPB->get_box_multipliers( lo , up ) &&
+      ( lo.size() == NumVar ) && ( up.size() == NumVar ) )
+   for( Index i = 0 ; i < NumVar ; ++i )
+    s[ i ] += lo[ i ] - up[ i ];
+  }
+ const auto & c = s;
+
+ // min over [ L_i , U_i ] of g x_i, - INF if g points to an infinite side
+ const auto min_lin = [ this ]( Index i , double g ) -> double {
+  if( g == 0 )
+   return( 0 );
+  const auto & bounds = box_of( i );
+  const double b = ( g > 0 ) ? bounds.first : bounds.second;
+  return( std::isfinite( b ) ? g * b : - Inf< double >() );
+  };
+
+ // the coordinates with exactly one infinite side, where an enclosure may
+ // bound the minima: +1 if the finite side is L_i, -1 if U_i, 0 otherwise;
+ // a free coordinate gives 2
+ const auto one_side = [ this ]( Index i ) -> int {
+  const auto & bounds = box_of( i );
+  const bool fl = std::isfinite( bounds.first );
+  const bool fu = std::isfinite( bounds.second );
+  if( fl && fu )
+   return( 0 );
+  if( fl )
+   return( 1 );
+  if( fu )
+   return( -1 );
+  return( 2 );
+  };
+
+ // the radius R / min_J | g_j | of the enclosure of the minorant
+ // a + < g , Lambda > [see intBoxLB], + INF if it gives none
+ const auto enclosure = [ & ]( const std::vector< double > & g , VarValue a ,
+                               VarValue & R ) -> double {
+  R = UpFiLmb.back() - a;
+  double gmin = Inf< double >();
+  for( Index i = 0 ; i < NumVar ; ++i ) {
+   const int side = one_side( i );
+   if( ( side == 2 ) && ( g[ i ] != 0 ) )
+    return( Inf< double >() );
+   if( ( side == 1 ) || ( side == -1 ) ) {
+    if( side * g[ i ] < 0 )
+     return( Inf< double >() );
+    if( g[ i ] != 0 ) {  // in J
+     const auto & bounds = box_of( i );
+     R -= g[ i ] * ( side == 1 ? bounds.first : bounds.second );
+     gmin = std::min( gmin , std::abs( g[ i ] ) );
+     continue;
+     }
+    }
+   const double m = min_lin( i , g[ i ] );
+   if( ! std::isfinite( m ) )
+    return( Inf< double >() );
+   R -= m;
+   }
+  if( ( ! ( R >= 0 ) ) || ( gmin >= Inf< double >() ) )
+   return( Inf< double >() );
+  return( R / gmin );
+  };
+
+ if( BoxLB == 2 ) {
+  // the current aggregate is the minorant M + < c , Lambda - y* >: keep it
+  // if it gives a tighter enclosure than the one kept
+  VarValue a = M;
+  for( Index i = 0 ; i < NumVar ; ++i )
+   a -= c[ i ] * ( Lambda[ i ] + d[ i ] );
+  VarValue Rn , Ro;
+  const double qn = enclosure( c , a , Rn );
+  if( qn < Inf< double >() ) {
+   double qo = Inf< double >();
+   if( f_encl_g.size() == NumVar )
+    qo = enclosure( f_encl_g , f_encl_a , Ro );
+   if( qn < qo ) {
+    f_encl_g = c;
+    f_encl_a = a;
+    }
+   }
+  }
+
+ VarValue bound = M;
+ VarValue R = 0;
+ if( ( BoxLB == 2 ) && ( f_encl_g.size() == NumVar ) &&
+     ( enclosure( f_encl_g , f_encl_a , R ) < Inf< double >() ) ) {
+  // over { Lambda in the box : sum_J | g_j | | Lambda_j - B_j | <= R }
+  double ratio = 0;
+  for( Index i = 0 ; i < NumVar ; ++i ) {
+   const double y = Lambda[ i ] + d[ i ];
+   const int side = one_side( i );
+   if( ( ( side == 1 ) || ( side == -1 ) ) && ( f_encl_g[ i ] != 0 ) ) {
+    const auto & bounds = box_of( i );
+    bound += c[ i ] * ( ( side == 1 ? bounds.first : bounds.second ) - y );
+    ratio = std::min( ratio , side * c[ i ] / std::abs( f_encl_g[ i ] ) );
+    continue;
+    }
+   const double m = min_lin( i , c[ i ] );
+   if( ! std::isfinite( m ) )
+    return( -INFshift );
+   bound += m - c[ i ] * y;
+   }
+  return( bound + R * ratio );
+  }
+
+ for( Index i = 0 ; i < NumVar ; ++i ) {
+  const double m = min_lin( i , c[ i ] );
+  if( ! std::isfinite( m ) )
+   return( -INFshift );
+  bound += m - c[ i ] * ( Lambda[ i ] + d[ i ] );
+  }
+ return( bound );
 
  }  // end( BundleSolver::box_lower_bound )
 
@@ -8808,6 +8942,7 @@ void BundleSolver::FModChg( VarValue shift , Index wFi )
    }
   f_global_LB = -INFshift;      // global LB no longer valid
   f_box_LB = -INFshift;
+  f_encl_g.clear();
   reset_level_stabilization();  // and so is the level target
   return;
   }
@@ -8832,6 +8967,7 @@ void BundleSolver::FModChg( VarValue shift , Index wFi )
    }
   f_global_LB = -INFshift;      // global LB no longer valid
   f_box_LB = -INFshift;
+  f_encl_g.clear();
   reset_level_stabilization();  // and so is the level target
   return;
   }
@@ -8862,6 +8998,7 @@ void BundleSolver::FModChg( VarValue shift , Index wFi )
  f_global_LB += shift;
  if( f_box_LB > -INFshift )
   f_box_LB += shift;
+ f_encl_a += shift;
 
  /* The level target and the lower bound it rests on are absolute function
   * values, so a known shift moves them along with everything else: leaving
@@ -9309,6 +9446,7 @@ void BundleSolver::process_outstanding_Modification( void )
      // the level target
      f_global_LB = -INFshift;
      f_box_LB = -INFshift;
+     f_encl_g.clear();
      reset_level_stabilization();
      }
     else {                       // a FunctionMod changing the constant
@@ -9331,6 +9469,7 @@ void BundleSolver::process_outstanding_Modification( void )
      f_global_LB += shift;
      if( f_box_LB > -INFshift )
       f_box_LB += shift;
+     f_encl_a += shift;
      }
 
     to_delete = true;  // in either case, all that had to be done
@@ -9667,6 +9806,7 @@ void BundleSolver::process_outstanding_Modification( void )
   // and the level one
   f_global_LB = -INFshift;
   f_box_LB = -INFshift;
+  f_encl_g.clear();
   if( UsesLevelStabilization() )
    reset_level_stabilization();
   };
