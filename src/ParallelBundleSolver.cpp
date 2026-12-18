@@ -195,6 +195,10 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
 		                   : ( NrFi - NrEasy ) * ( - MinNrEvls ) );
  Index ceval = 0;  // how many components have been evaluated so far
 
+ // the state of the deferral of the null steps [see dblIncrPred]
+ if( ! extrastep )
+  incr_start();
+
  // define the vector of std::future
  using EvalEl = std::pair< Index , std::future< int > >;
 
@@ -283,7 +287,8 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
   refilled = false;
 
   Index wFi = it->first;
-  if( ! CurrNrEvls[ wFi ] )  // not evaluated before
+  const bool first = ! CurrNrEvls[ wFi ];
+  if( first )                // not evaluated before
    ++ceval;                  // one more evaluated
   ++CurrNrEvls[ wFi ];       // evaluated once more
 
@@ -341,7 +346,12 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
    goto PutInNewTask;
    }
   
-  update_Fi_estimates( wFi , true , ue , le );
+  {
+   const auto lw0 = LwFiLmb1[ wFi ];
+   update_Fi_estimates( wFi , true , ue , le );
+   if( first )
+    incr_record( wFi , LwFiLmb1[ wFi ] - lw0 , -1 );
+   }
 
   // the thread that has ended is given the next component now, rather than
   // after the linearizations of wFi have been gathered, unless the
@@ -376,8 +386,10 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
    break;                  // start ramp-down
    }
 
-  // the MP is guaranteed to change and enough components evaluated
-  if( MPchgs && ( ceval >= minceval ) )
+  // the MP is guaranteed to change and enough components evaluated, unless
+  // f predicted at the trial point is that of a serious step [see
+  // dblIncrPred]
+  if( MPchgs && ( ceval >= minceval ) && ( ! incr_continue() ) )
    break;                  // start ramp-down
 
   // run a new task in the same position- - - - - - - - - - - - - - - - - - -
@@ -540,6 +552,10 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
 
  Index ceval = 0;  // how many distinct components have been evaluated
 
+ // the state of the deferral of the null steps [see dblIncrPred]
+ if( ! extrastep )
+  incr_start();
+
  // an in-flight task: the component, its FiStatus before the (provisional)
  // overwrite (needed to restore it on discard), and the std::future
  struct Task { Index wFi; int prev; std::future< int > fut; };
@@ -630,7 +646,8 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
   FiStatus[ wFi ] = t.fut.get();  // get() the status of compute()
   inflight[ wFi ] = 0;
 
-  if( ! CurrNrEvls[ wFi ] )  // not evaluated before
+  const bool first = ! CurrNrEvls[ wFi ];
+  if( first )                // not evaluated before
    ++ceval;                  // one more evaluated
   ++CurrNrEvls[ wFi ];       // evaluated once more
   lastproc = wFi;
@@ -681,7 +698,10 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
    update_Fi_estimates( wFi , false , ue , le );
    }
   else {
+   const auto lw0 = LwFiLmb1[ wFi ];
    update_Fi_estimates( wFi , true , ue , le );
+   if( first )
+    incr_record( wFi , LwFiLmb1[ wFi ] - lw0 , -1 );
 
    // the next component is launched now, rather than after the
    // linearizations of wFi have been gathered, if it is launched whatever
@@ -719,7 +739,8 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
     earlystop = true;
     }
 
-   if( ( ! batch ) && MPchgs && ( ceval >= minceval ) )
+   if( ( ! batch ) && MPchgs && ( ceval >= minceval ) &&
+       ( ! incr_continue() ) )
     earlystop = true;
 
    if( earlystop ) {
