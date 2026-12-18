@@ -543,7 +543,6 @@ int BundleSolver::compute( bool changedvars )
  NRtMax = 0;                // no noise reduction yet in this call
  f_cutoff_LB_off = false;     // the cutoff may be the bound of the master
  f_mp_fail_its = 0;         // the master has not failed yet
- f_rec_mp = false;          // the multipliers are those of the method
  f_level_recoveries = 0;
 
  // start timer now (so that processing Modification is included) - - - - - -
@@ -2611,7 +2610,7 @@ bool BundleSolver::has_dual_solution( void )
   if( NrEasy && IsEasy[ k ] )
    continue;  // its dual solution is not made of linearizations
 
-  if( Zvalid[ k ] && ( ! f_rec_mp ) ) {
+  if( Zvalid[ k ] ) {
    // the optimal aggregated linearization is the only one used
    if( ! v_c05f[ k ]->is_linearization_there(
 					   ItemVcblr[ whisZ[ k ] ].second ) )
@@ -2675,7 +2674,7 @@ void BundleSolver::get_dual_solution_hard( Index k )
 
  C05Function::LinearCombination lc;
 
- if( Zvalid[ k ] && ( ! f_rec_mp ) ) {
+ if( Zvalid[ k ] ) {
   // the optimal aggregated linearization for component k is in the
   // bundle (and, therefore, global pool) already: the optimal
   // coefficients are very simple, it's just that one
@@ -3604,7 +3603,8 @@ void BundleSolver::recovery_master( void )
 
  // the bound rows out, the master solved, the bound rows back: their
  // Modification reach the Solver of the master at its next solve, while
- // the Variable keep the solution of this one
+ // the Variable keep the solution of this one, of which the aggregates
+ // of the method, as after any solve, are not
  if( glb )
   MasterPB->set_global_LB( -INFshift );
  for( Index k = 0 ; k < NrFi ; ++k )
@@ -3612,15 +3612,24 @@ void BundleSolver::recovery_master( void )
    MasterPB->set_LB( hard_k( k ) , -INFshift );
 
  const auto rc = MasterPB->solve_master();
- f_rec_mp = ( rc == Solver::kOK ) || ( rc == Solver::kLowPrecision );
- const double res1 = ( f_log && ( LogVerb > 0 ) && f_rec_mp ) ? residual()
-                                                            : NaNshift;
+ const bool ok = ( rc == Solver::kOK ) || ( rc == Solver::kLowPrecision );
+ const double res1 = ( f_log && ( LogVerb > 0 ) && ok ) ? residual()
+                                                       : NaNshift;
+ if( ok ) {
+  Zvalid.assign( NrFi , false );
+  f_aggregate_valid = false;
+  }
 
  if( glb )
   MasterPB->set_global_LB( f_LB_row );
  for( Index k = 0 ; k < NrFi ; ++k )
   if( ( ! ( NrEasy && IsEasy[ k ] ) ) && ( LowerBound[ k ] > -INFshift ) )
    MasterPB->set_LB( hard_k( k ) , LowerBound[ k ] );
+
+ // a failed solve leaves no multipliers: those of the method are given
+ // back by solving the master as it was
+ if( ! ok )
+  MasterPB->solve_master();
 
  BLOG( 0 , "Recovery master: rho = " << def << rho << ", status " << rc
        << ", ||R*|| / lambda = " << res0 << " -> " << res1 << std::endl );

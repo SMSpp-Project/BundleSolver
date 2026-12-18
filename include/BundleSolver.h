@@ -4514,10 +4514,6 @@ public:
  double MPXRefTol;   ///< lazy reference of the master [see dblMPXRefTol]
  double RecMPThr;    ///< threshold of the recovery master [see dblRecMPThr]
 
- bool f_rec_mp = false;
- ///< true if the multipliers of the master are those of the recovery master
- ///< solved at the end of the last compute() [see dblRecMPThr]
-
  double f_ev_ema = -1;  ///< average seconds of an evaluation of a component
 
  double f_mp_ema = -1;  ///< average seconds of a master problem
@@ -5052,9 +5048,14 @@ public:
 /*--------------------------------------------------------------------------*/
  /// the master without its lower bound rows, for the dual solution
  /** If the share of the mass of the master taken by its lower bound rows
-  * exceeds dblRecMPThr, solves it once more with them removed, and puts
-  * them back with no further solve, so that the multipliers of the master
-  * are those of that solve [see dblRecMPThr and f_rec_mp]. */
+  * exceeds dblRecMPThr, solves it once more with them removed and puts
+  * them back. If that solve succeeds, the multipliers of the master are
+  * those of that solve, which the dual solution reads, and as after any
+  * solve of the master the aggregates are no longer valid (Zvalid and
+  * f_aggregate_valid), while the Modification of the bound rows reach the
+  * Solver of the master at its next solve; if it fails, the master is
+  * solved again with them, which gives back the multipliers of the method
+  * [see dblRecMPThr]. */
 
  void recovery_master( void );
 

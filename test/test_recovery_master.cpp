@@ -27,7 +27,11 @@
  * the first must never solve the recovery master, the second at least once
  * over all the runs, or the test has not tested anything. The norm of the
  * residual of the combination (its aggregate subgradient out of the normal
- * cone of the box at the solution) is printed for both.
+ * cone of the box at the solution) is printed for both. Then the cutoff is
+ * removed, the constant of the first piece of each component is raised,
+ * and compute() is called again: the reoptimization after the recovery
+ * master has to give the status and the value (up to the accuracy) of the
+ * one without it.
  *
  *       ./recovery_master_test [seed K n m]
  *       seed: pseudo-random generator seed of the first instance [0]
@@ -163,6 +167,9 @@ struct Run {
  double sum_max;    ///< largest sum of the coefficients of a component
  double residual;   ///< norm of the residual of the combination
  bool recovered;    ///< whether the log says the recovery master was solved
+ int status2;       ///< the return value of compute() after the change
+ double value2;     ///< the value of the solution after the change
+ long iters2;       ///< the number of iterations after the change
  };
 
 /*--------------------------------------------------------------------------*/
@@ -236,6 +243,16 @@ static Run solve( Index K , Index n , Index m , unsigned seed , Index j ,
   r.residual = std::sqrt( nrm );
   }
 
+ // the reoptimization: the cutoff away and the constant of the first piece
+ // of each component up by 5, a change of the master told to the Solver by
+ // a Modification, and compute() again
+ slvr->set_par( Solver::dblLwCutOff , - Inf< double >() );
+ for( auto PF : h )
+  PF->modify_constant( 0 , PF->get_b()[ 0 ] + 5 );
+ r.status2 = slvr->compute( false );
+ r.value2 = slvr->get_var_value();
+ r.iters2 = slvr->get_elapsed_iterations();
+
  bsc->clear();
  bsc->apply( root );
  delete bsc;
@@ -299,7 +316,9 @@ int main( int argc , char ** argv )
           << status_name( r.status ) << ", " << r.iters << " iterations, "
           << "value " << r.value << ", sums in [ " << r.sum_min << " , "
           << r.sum_max << " ], residual " << r.residual
-          << ( r.recovered ? ", recovery master" : "" ) << endl;
+          << ( r.recovered ? ", recovery master" : "" ) << "; changed: "
+          << status_name( r.status2 ) << ", " << r.iters2
+          << " iterations, value " << r.value2 << endl;
 
     check( ( r1.status == r2.status ) && ( r1.iters == r2.iters ) &&
            ( r1.value == r2.value ) ,
@@ -308,6 +327,11 @@ int main( int argc , char ** argv )
            : ( std::abs( r2.sum_min - 1 ) <= SUM ) &&
              ( std::abs( r2.sum_max - 1 ) <= SUM ) ,
            ic + ": convex combinations with the recovery master" );
+    check( ( r1.status2 == r2.status2 ) &&
+           ( std::abs( r1.value2 - r2.value2 ) <=
+             ACC * std::max( 1.0 , std::abs( r1.value2 ) ) ) ,
+           ic + ": same reoptimization with and without the recovery "
+           "master" );
     check( ! r1.recovered , ic + ": no recovery master with 1" );
     if( r2.recovered )
      exercised = true;
