@@ -13,8 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   aggregated at almost each iteration, with each stabilization of both forms
   of the master and with and without a global lower bound: a Solver of the
   master checks that its rows are below the function, that the aggregated
-  error of each component is that of its aggregate and that the predicted
-  decrease is the sum of those of the components
+  error of each component is that of its aggregate, that the predicted
+  decrease is the sum of those of the components and that a reference value
+  +INF changes no stored constant, and the bound of each run is checked
+  against the minimum of the problem, computed as that of a linear program
+  (`BSPar-agg-lp.txt`); `easy_tminor_test` checks that the predicted
+  decrease of its hard component is finite, by a Solver of the master
+  (`EasyProbe` of `MPBCfg-easy.txt`)
 
 - `m1_m2_test`, the condition | `dblm1` | <= `dblm2` with the two set in
   either order
@@ -138,6 +143,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cmake/FindCPLEX.cmake` and `cmake/FindGUROBI.cmake`, which nothing used
 
 ### Fixed
+
+- an empty level set, i.e., an unbounded dual master, is a lower bound only
+  if the master without the level row agrees, i.e., if its model value is
+  not below the level, otherwise the level row is removed (in the level
+  stabilization the master is the one that was there before it); the
+  active set QP solver of HiGHS declares unbounded a dual level master
+  that is not, and the doubly stabilized method returned a lower bound
+  above the minimum
+
+- when the master problem of the doubly stabilized method fails, its level
+  row is removed and the master solved again before any item is deleted,
+  as a level whose multiplier is large makes the master hard to solve
+  while the items do not; the run ended in kError
+
+- the aggregate written by `BStrategy()` is divided by the mass of the rows
+  of its component [see `MasterProblemBlock::get_component_mass()`], so
+  that it is a convex combination of the rows also where lambda is small
 
 - the aggregate row that `BStrategy()` writes into the master when a bundle
   is full is divided by the mass of the rows once, as its constant is:

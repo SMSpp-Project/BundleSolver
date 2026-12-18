@@ -3463,6 +3463,67 @@ bool BundleSolver::discard_inconsistent_level_bound( VarValue value )
 
 /*--------------------------------------------------------------------------*/
 
+void BundleSolver::drop_ds_level( void )
+{
+ MasterPB->set_f_lev( INFshift );
+ if( f_level_Delta > 0 ) {
+  f_level_Delta *= LStabM;
+  f_level_value = UpFiLmb.back() - f_level_Delta;
+  }
+ // with the cutoff as the global lower bound of the master, the row of the
+ // level clamped at the cutoff has the same side as the bound row
+ if( ( f_cutoff_LB > -INFshift ) && ( ! f_cutoff_LB_off ) ) {
+  f_cutoff_LB_off = true;
+  global_LB_row();
+  sync_fictitious_LB();
+  }
+ }
+
+/*--------------------------------------------------------------------------*/
+
+bool BundleSolver::level_refuted( void )
+{
+ if( ! ( MasterPB && RifeqFi && std::isfinite( UpRifFi.back() ) ) )
+  return( false );
+
+ // the level as the master has it [see install_level_stabilization()]
+ const auto lev = std::max( f_level_value , f_cutoff_LB );
+
+ MasterPB->set_f_lev( INFshift );
+ const bool level = ( MPStbl == MasterProblemBlock::kLevel );
+ if( level )
+  MasterPB->restore_initial_level_objective();
+
+ const auto rc = MasterPB->solve_master();
+ auto model = INFshift;
+ if( ( rc == Solver::kOK ) || ( rc == Solver::kLowPrecision ) ) {
+  // the value of the model at the step, as FormD_once() reads it
+  model = UpRifFi.back() + MasterPB->get_FiBLambda();
+  if( NrEasy )
+   for( Index k = 0 ; k < NrFi ; ++k )
+    if( IsEasy[ k ] )
+     model -= UpRifFi[ k ];
+  }
+
+ // within the accuracy the level is taken as not empty: a level that is
+ // empty by less than that is no bound worth having
+ if( std::isfinite( model ) && ( model <= lev + max_error() ) ) {
+  BLOG( 1 , " ~ empty level " << def << lev << " refuted: the model is "
+            << model << " at the step of the master without it"
+            << std::endl );
+  if( ! level )
+   drop_ds_level();
+  return( true );
+  }
+
+ if( level )
+  MasterPB->remove_initial_level_objective();
+ install_level_stabilization();
+ return( false );
+ }
+
+/*--------------------------------------------------------------------------*/
+
 void BundleSolver::record_level_lower_bound( VarValue lb )
 {
  if( ! std::isfinite( lb ) || lb <= -INFshift )
@@ -3934,6 +3995,10 @@ void BundleSolver::FormD_once( void )
  // this call: what it says afterwards is not taken at face value
  bool mp_failed = false;
 
+ // true if the level row of the doubly stabilized master has been removed
+ // in this call, after a failure of the master Solver
+ bool ds_level_off = false;
+
  for( ; ; )  // error-handling loop - - - - - - - - - - - - - - - - - - - - - -
  {           // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -4059,6 +4124,18 @@ void BundleSolver::FormD_once( void )
 
   if( UsesLevelStabilization() && f_level_initialized &&
       ( f_level_value < INFshift ) && level_empty && ! mp_failed ) {
+   // an empty level is a lower bound only if the Solver of the master is
+   // right, which it is not always: the master without the level row, which
+   // has a solution, is solved, and if the model is at most the level there
+   // the level is not empty [see level_refuted()]
+   if( level_refuted() ) {
+    if( MPStbl == MasterProblemBlock::kLevel ) {
+     recover_level_master( "empty level refuted" );
+     return;
+     }
+    break;  // the doubly stabilized master is the proximal one this time
+    }
+
    // A conclusive empty-level status is the level method's bound update.
    // It does not require another optimization of the cutting-plane model.
    if( MPStbl == MasterProblemBlock::kLevel )
@@ -4195,6 +4272,20 @@ void BundleSolver::FormD_once( void )
   // master after that is rather the same trouble in disguise (a Solver that
   // recovers badly from it may well say "infeasible or unbounded"), and it
   // is handled as an error as well [see above]
+  // the level row of the doubly stabilized master is an aid as well, and
+  // a level close to an empty one gives its multiplier values by which the
+  // Solver may fail, which deleting items cannot cure: the master is solved
+  // again without it, i.e., as the proximal one, and the next level is
+  // nearer to the value at the centre
+  if( ( MPStbl == MasterProblemBlock::kDoublyStabilized ) &&
+      ( ! f_tdisc_done ) && f_level_initialized &&
+      ( f_level_value < INFshift ) && ( ! mp_failed ) && ( ! ds_level_off ) ) {
+   ds_level_off = true;
+   drop_ds_level();
+   BLOG( 2 , std::endl << "Bundle::FormD: error in MP, level row removed" );
+   continue;
+   }
+
   mp_failed = true;
 
   // the cutoff as the global lower bound of the master is only an aid, and
@@ -8032,15 +8123,17 @@ Index BundleSolver::BStrategy( Index wFi )
  // materialise the V2 aggregate cut:
  //   g* = (1/mass) sum_i theta_i g_i
  //   a* = (1/mass) (sum_i theta_i a_i + gamma LB)
- // get_aggregated_subgradient() already returns g*, i.e., it divides by the
- // mass
+ // with the mass of the rows of the component, which makes it a convex
+ // combination [see MasterProblemBlock::get_component_mass()];
+ // get_aggregated_subgradient() already returns g*, i.e., it divides by it
  std::vector< double > tZ_buf =
    MasterPB->get_aggregated_subgradient( hard_k( wFi ) );
  if( tZ_buf.empty() )
   tZ_buf.assign( NumVar , 0.0 );
 
  const double Ai =
-  MasterPB->get_raw_aggregated_alpha_with_LB( hard_k( wFi ) ) / aggregate_mass;
+  MasterPB->get_raw_aggregated_alpha_with_LB( hard_k( wFi ) ) /
+  MasterPB->get_component_mass( hard_k( wFi ) );
 
  // Read the complete aggregate before overwriting/removing its destination:
  // that destination may itself carry positive weight in the combination.

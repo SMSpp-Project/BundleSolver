@@ -3733,6 +3733,27 @@ public:
 
  void record_level_lower_bound( VarValue lb );
 
+ /// removes the level row of the doubly stabilized master
+ /** The master becomes the proximal one until the level is installed
+  * again, which is nearer to the value at the centre by the factor
+  * dblLStabM of Delta; the cutoff as the global lower bound of the master
+  * goes as well, since the level clamped at it would have the same side
+  * as its row. */
+
+ void drop_ds_level( void );
+
+ /// true if the master proves that the level it said empty is not
+ /** The Solver of the master may say the level empty when it is not, and
+  * an empty level is taken as a lower bound on the function [see
+  * record_level_lower_bound()]: the master is solved without the level row
+  * (the proximal one under #kLevel, whose initial objective is restored),
+  * and if the model at its step is at most the level, plus the accuracy,
+  * the level is not empty. Then the master stays without it under
+  * #kDoublyStabilized [see drop_ds_level()], and the level row is back,
+  * and its objective under #kLevel, otherwise. */
+
+ bool level_refuted( void );
+
  /// One master attempt; FormD() repeats it after a bounded level restart.
  void FormD_once( void );
 

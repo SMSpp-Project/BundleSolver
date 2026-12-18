@@ -45,7 +45,10 @@
  *
  * In each case, once BundleSolver is gone with its master problem, the
  * Variable of the easy component has to be active in what it was active in
- * before, and in nothing of the master.
+ * before, and in nothing of the master; and each master problem solved with
+ * a diagonal row of h() has to give a finite predicted decrease of h(),
+ * which is asked by its index among all the components, i.e., 1, while it
+ * is the 0-th hard one [see MasterProblemBlock::get_FiBLambda()].
  *
  * The configuration of BundleSolver is read from BSPar-easy.txt, that of
  * its master problem from MPBCfg-easy.txt.
@@ -62,6 +65,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -69,6 +73,8 @@
 #include "AbstractBlock.h"
 
 #include "BlockSolverConfig.h"
+
+#include "CDASolver.h"
 
 #include "ColVariable.h"
 
@@ -78,9 +84,13 @@
 
 #include "LinearFunction.h"
 
+#include "MasterProblemBlock.h"
+
 #include "OneVarConstraint.h"
 
 #include "PolyhedralFunction.h"
+
+#include "PolyhedralFunctionBlock.h"
 
 #include "BundleSolver.h"
 
@@ -109,6 +119,98 @@ static void check( bool ok , const std::string & what )
  if( ! ok )
   ++failed;
  }
+
+/*--------------------------------------------------------------------------*/
+/// the Solver of the master problem: after each call, it checks the
+/// predicted decrease of the hard component, the master being solved by the
+/// Solver registered after it [see MPBCfg-easy.txt]
+
+class EasyProbe : public CDASolver {
+ public:
+ EasyProbe( void ) : CDASolver() {}
+ ~EasyProbe() override = default;
+
+ int compute( bool changedvars = true ) override {
+  const int rc = real()->compute( changedvars );
+  if( rc == kOK )
+   check_decrease();
+  return( rc );
+  }
+
+ bool has_var_solution( void ) override {
+  return( real()->has_var_solution() );
+  }
+ bool is_var_feasible( void ) override {
+  return( real()->is_var_feasible() );
+  }
+ void get_var_solution( Configuration * solc = nullptr ) override {
+  real()->get_var_solution( solc );
+  }
+ bool has_dual_solution( void ) override {
+  return( real()->has_dual_solution() );
+  }
+ bool is_dual_feasible( void ) override {
+  return( real()->is_dual_feasible() );
+  }
+ void get_dual_solution( Configuration * solc = nullptr ) override {
+  real()->get_dual_solution( solc );
+  }
+ OFValue get_var_value( void ) override { return( real()->get_var_value() ); }
+ OFValue get_lb( void ) override { return( real()->get_lb() ); }
+ OFValue get_ub( void ) override { return( real()->get_ub() ); }
+
+ using CDASolver::set_par;
+
+ void set_par( idx_type par , int value ) override {
+  CDASolver::set_par( par , value );
+  real()->set_par( par , value );
+  }
+
+ void set_par( idx_type par , double value ) override {
+  CDASolver::set_par( par , value );
+  real()->set_par( par , value );
+  }
+
+ void add_Modification( sp_Mod & mod ) override {}
+
+ /// the number of master problems with a diagonal row of h() checked
+ static inline long Checked = 0;
+
+ /// the number of them whose predicted decrease of h() is not finite
+ static inline long Bad = 0;
+
+ SMSpp_insert_in_factory_h;
+
+ private:
+
+ CDASolver * real( void ) {
+  return( static_cast< CDASolver * >(
+	      *std::next( f_Block->get_registered_solvers().begin() ) ) );
+  }
+
+ /// h() is the component 1, the 0-th hard one: with a diagonal row its
+ /// predicted decrease is finite
+
+ void check_decrease( void ) {
+  auto mp = static_cast< MasterProblemBlock * >( f_Block );
+  auto pfb = dynamic_cast< PolyhedralFunctionBlock * >(
+						 mp->get_hard_component( 0 ) );
+  if( ! pfb )
+   return;
+  auto & pf = pfb->get_PolyhedralFunction();
+  bool diagonal = false;
+  for( PolyhedralFunction::Index i = 0 ; i < pf.get_nrows() ; ++i )
+   if( ! pf.is_row_vertical( i ) )
+    diagonal = true;
+  if( ! diagonal )
+   return;
+  ++Checked;
+  if( ! std::isfinite( mp->get_FiBLambda( 1 ) ) )
+   ++Bad;
+  }
+ };
+
+SMSpp_insert_in_factory_cpp_0( EasyProbe );
 
 /*--------------------------------------------------------------------------*/
 /// solves the instance, returns the status and writes the value in val
@@ -257,6 +359,11 @@ int main( int argc , char ** argv )
         ( val <= 1e-6 ) ,
         "cutoff reached: status " + std::to_string( st ) +
         ", value " + std::to_string( val ) );
+
+ check( ( EasyProbe::Checked > 0 ) && ( EasyProbe::Bad == 0 ) ,
+        "finite predicted decrease of h() in " +
+        std::to_string( EasyProbe::Checked - EasyProbe::Bad ) + " of " +
+        std::to_string( EasyProbe::Checked ) + " master problems" );
 
  cout << ( failed ? RED( Shit happened!! ) : GREEN( All tests passed!! ) )
       << endl;

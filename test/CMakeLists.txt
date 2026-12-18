@@ -227,15 +227,16 @@ endif ()
 # A bundle of three items, aggregated at almost each iteration, with each
 # stabilization of both forms of the master, with and without a global lower
 # bound: a Solver of the master checks that its rows are below the function
-# and that the aggregated error is that of the aggregate
+# and that the aggregated error is that of the aggregate, and each bound is
+# checked against the minimum of a linear program
 if (TARGET SMS++::MILPSolver)
     add_executable(aggregation_test test_aggregation.cpp)
     target_link_libraries(aggregation_test PRIVATE
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
-    # it reads BSPar-agg.txt, BSCfg-agg.txt, BSCfg-cut.txt, MPBCfg-agg.txt
-    # and MILPCfg-int.txt from the working directory, and it is skipped
-    # without HiGHS
+    # it reads BSPar-agg.txt, BSPar-agg-lp.txt, BSCfg-agg.txt, BSCfg-cut.txt,
+    # MPBCfg-agg.txt and MILPCfg-int.txt from the working directory, and it
+    # is skipped without HiGHS
     add_test(NAME aggregation_test
              COMMAND aggregation_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})

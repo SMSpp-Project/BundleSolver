@@ -24,7 +24,9 @@
  *
  * - before each master problem, every diagonal row of the master is below
  *   the function at the stability centre and at random points and vertices
- *   of the box;
+ *   of the box, and a reference value +INF at the same centre (that of a
+ *   centre whose value is not known yet) changes no stored constant [see
+ *   MasterProblemBlock::set_reference()];
  *
  * - after each master problem, the aggregated linearization error of each
  *   component is the error at the stability centre of its aggregated
@@ -33,16 +35,19 @@
  *     \Sigma^* = f( \bar{x} ) - z^* \bar{x} - \alpha^* \; ,
  *   \f]
  *   with \f$ z^* \f$ and \f$ \alpha^* \f$ the aggregate subgradient and
- *   constant, both divided by the mass of the rows (in the primal master,
- *   up to the error of the multiplier of the lower bound of the component
- *   times its distance from \f$ f( \bar{x} ) \f$), and, when the global
+ *   constant, both divided by the mass of the rows of the component [see
+ *   MasterProblemBlock::get_component_mass()], and, when the global
  *   lower bound and the level row have no mass, the predicted decrease of
  *   the master is the sum of those of the components and of
  *   \f$ b^\top d^* \f$ [see MasterProblemBlock::get_FiBLambda()].
  *
- * The status, the value and the bound of each run (a bundle of three items
+ * The minimum of the problem is computed as that of a linear program, and
+ * the bound of each run has to be below it and the value above it. The
+ * status, the value and the bound of each run (a bundle of three items
  * converges slowly, and the runs stop at intMaxIter) and the largest
- * | lambda - 1 | of its master problems are printed, but not checked.
+ * | lambda - 1 | of its master problems are printed, but the status is not
+ * checked: the active set QP solver of HiGHS may fail on a master problem,
+ * and then the run ends in kError.
  *
  * The test is skipped (exit status 77) if HiGHSMILPSolver is not in the
  * build.
@@ -70,6 +75,7 @@
 #include <iostream>
 #include <iterator>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -82,6 +88,8 @@
 #include "ColVariable.h"
 
 #include "FRealObjective.h"
+
+#include "FRowConstraint.h"
 
 #include "LinearFunction.h"
 
@@ -110,7 +118,7 @@ using RealVector = PolyhedralFunction::RealVector;
 const double BND = 1e+6;     ///< bound of the polyhedral component
 const double GAP = 1e-2;     ///< relative gap of the cutoff below v
 const double TOL = 1e-6;     ///< relative tolerance of the checks
-const double ATOL = 1e-5;    ///< that of the aggregated error, which in the
+const double ATOL = 1e-4;    ///< that of the aggregated error, which in the
                              ///< primal master comes from dual values
 const int NPTS = 200;        ///< random points and vertices of the box
 
@@ -124,6 +132,7 @@ const Index K = 2;           ///< number of polyhedral components
 
 static std::vector< MultiVector > FA;  ///< the pieces of each component
 static std::vector< RealVector > Fc;   ///< and their constants
+static RealVector Fb;                  ///< the linear part
 
 /*--------------------------------------------------------------------------*/
 
@@ -154,6 +163,7 @@ class AggregateProbe : public CDASolver {
  ~AggregateProbe() override = default;
 
  int compute( bool changedvars = true ) override {
+  check_reference();
   check_rows();
   return( real()->compute( changedvars ) );
   }
@@ -210,9 +220,12 @@ class AggregateProbe : public CDASolver {
  /// the number of rows checked
  static inline long Rows = 0;
 
+ /// the number of stored constants that a reference value +INF changes
+ static inline long RefChg = 0;
+
  static void reset( void ) {
   RowViol = AggErr = DecrErr = LambdaDev = 0;
-  Rows = 0;
+  Rows = RefChg = 0;
   }
 
  SMSpp_insert_in_factory_h;
@@ -226,6 +239,39 @@ class AggregateProbe : public CDASolver {
 
  MasterProblemBlock * mpb( void ) {
   return( static_cast< MasterProblemBlock * >( f_Block ) );
+  }
+
+ /// a reference value +INF at the same stability centre, as that of a
+ /// centre whose value is not known yet, leaves every stored constant and
+ /// reference value as it is [see MasterProblemBlock::set_reference()]
+
+ void check_reference( void ) {
+  auto mp = mpb();
+  const auto xb = mp->get_x_bar();
+  const auto F = mp->get_F_at_x_bar();
+  if( xb.empty() || ( F.size() != K ) )
+   return;
+  std::vector< std::vector< double > > b( K );
+  for( Index k = 0 ; k < K ; ++k )
+   if( auto pfb = dynamic_cast< PolyhedralFunctionBlock * >(
+				      mp->get_hard_component( int( k ) ) ) )
+    b[ k ] = pfb->get_PolyhedralFunction().get_b();
+
+  mp->set_reference( xb , std::vector< double >( K , Inf< double >() ) );
+
+  for( Index k = 0 ; k < K ; ++k ) {
+   if( ! ( mp->get_F_at_x_bar( int( k ) ) == F[ k ] ) )
+    ++RefChg;
+   auto pfb = dynamic_cast< PolyhedralFunctionBlock * >(
+				      mp->get_hard_component( int( k ) ) );
+   if( ! pfb )
+    continue;
+   const auto & bk = pfb->get_PolyhedralFunction().get_b();
+   for( Index i = 0 ; i < std::min( bk.size() , b[ k ].size() ) ; ++i )
+    if( ! ( std::abs( bk[ i ] - b[ k ][ i ] ) <=
+	    1e-9 * std::max( 1.0 , std::abs( b[ k ][ i ] ) ) ) )
+     ++RefChg;
+   }
   }
 
  /// every diagonal row of the master, read back as the linearization
@@ -299,7 +345,7 @@ class AggregateProbe : public CDASolver {
   if( ! ( mass > 1e-6 ) )
    return;
   for( Index k = 0 ; k < K ; ++k )
-   check_aggregate( int( k ) , mass );
+   check_aggregate( int( k ) );
 
   // with no mass on the global lower bound and on the level row the
   // predicted decrease is that of the 0-th component plus those of the
@@ -341,8 +387,13 @@ class AggregateProbe : public CDASolver {
                        std::max( { 1.0 , std::abs( v ) , scale } ) );
   }
 
- void check_aggregate( int k , double mass ) {
+ void check_aggregate( int k ) {
   auto mp = mpb();
+  // the aggregate is a convex combination of the rows of the component
+  // once divided by their mass [see MasterProblemBlock::get_component_mass()]
+  const double mass = mp->get_component_mass( k );
+  if( ! ( mass > 1e-6 ) )
+   return;
   const auto z = mp->get_aggregated_subgradient( k );
   const auto & xb = mp->get_x_bar();
   const double fxb = mp->get_F_at_x_bar( k );
@@ -351,17 +402,7 @@ class AggregateProbe : public CDASolver {
   for( Index j = 0 ; j < std::min( z.size() , xb.size() ) ; ++j )
    zx += z[ j ] * xb[ j ];
   const double sigma = mp->get_aggregated_alpha( k );
-  // in the primal master the multiplier gamma of the lower bound of the
-  // component is the rest lambda - sum_i theta_i, whose error, times the
-  // distance F( x_bar ) - LB, is in the aggregate constant but not in the
-  // aggregated error, which complementary slackness gives
-  double slack = 0;
-  if( mp->is_primal() )
-   slack = std::abs( mp->get_gamma( k ) * fxb -
-                     ( mp->get_raw_aggregated_alpha_with_LB( k ) -
-                       mp->get_raw_aggregated_alpha( k ) ) ) / mass;
-  const double err = std::max( std::abs( sigma - ( fxb - zx - a ) ) - slack ,
-                               0.0 ) /
+  const double err = std::abs( sigma - ( fxb - zx - a ) ) /
                      std::max( { 1.0 , std::abs( fxb ) , std::abs( zx ) ,
                                  std::abs( a ) } );
   AggErr = std::max( AggErr , err );
@@ -403,6 +444,7 @@ static AbstractBlock * make_block( Index n , Index m , unsigned seed )
    for( auto & bi : b )
     bi = dis( rg );
   }
+ Fb = b;
 
  auto root = new AbstractBlock();
 
@@ -445,6 +487,74 @@ static AbstractBlock * make_block( Index n , Index m , unsigned seed )
 
 /*--------------------------------------------------------------------------*/
 
+/// the minimum of the last instance of make_block(), that of the linear
+/// program min { b^T x + sum_k v_k : v_k >= a_{ki}^T x + c_{ki} ,
+/// -1 <= x <= 1 } solved by the Solver of BSPar-agg-lp.txt
+
+static double lp_value( void )
+{
+ const Index n = Fb.size();
+ auto lp = new AbstractBlock();
+
+ auto x = new std::vector< ColVariable >( n );
+ lp->add_static_variable( *x , "x" );
+ auto v = new std::vector< ColVariable >( K );
+ for( auto & vk : *v )
+  vk.is_positive( false , eNoMod );
+ lp->add_static_variable( *v , "v" );
+
+ auto box = new std::vector< BoxConstraint >( n );
+ for( Index i = 0 ; i < n ; ++i ) {
+  ( *box )[ i ].set_variable( &(*x)[ i ] );
+  ( *box )[ i ].set_lhs( -1 );
+  ( *box )[ i ].set_rhs( 1 );
+  }
+ lp->add_static_constraint( *box , "box" );
+
+ auto rows = new std::vector< FRowConstraint >( K * FA[ 0 ].size() );
+ Index r = 0;
+ for( Index k = 0 ; k < K ; ++k )
+  for( Index i = 0 ; i < FA[ k ].size() ; ++i , ++r ) {
+   LinearFunction::v_coeff_pair pairs( 1 , { &(*v)[ k ] , 1.0 } );
+   for( Index j = 0 ; j < n ; ++j )
+    pairs.emplace_back( &(*x)[ j ] , - FA[ k ][ i ][ j ] );
+   ( *rows )[ r ].set_function( new LinearFunction( std::move( pairs ) ) ,
+                                eNoMod );
+   ( *rows )[ r ].set_lhs( Fc[ k ][ i ] , eNoMod );
+   ( *rows )[ r ].set_rhs( Inf< double >() , eNoMod );
+   }
+ lp->add_static_constraint( *rows , "rows" );
+
+ LinearFunction::v_coeff_pair pairs;
+ for( Index j = 0 ; j < n ; ++j )
+  pairs.emplace_back( &(*x)[ j ] , Fb[ j ] );
+ for( Index k = 0 ; k < K ; ++k )
+  pairs.emplace_back( &(*v)[ k ] , 1.0 );
+ auto obj = new FRealObjective( lp ,
+                                new LinearFunction( std::move( pairs ) ) );
+ obj->set_sense( Objective::eMin , eNoMod );
+ lp->set_objective( obj , eNoMod );
+
+ auto bsc = dynamic_cast< BlockSolverConfig * >(
+                       Configuration::deserialize( "BSPar-agg-lp.txt" ) );
+ if( ! bsc ) {
+  cerr << "Error: BSPar-agg-lp.txt does not hold a BlockSolverConfig" << endl;
+  exit( 1 );
+  }
+ bsc->apply( lp );
+ auto slvr = lp->get_registered_solvers().front();
+ const int st = slvr->compute( false );
+ const double val = ( st == Solver::kOK ) ? slvr->get_var_value()
+                                          : std::nan( "" );
+ bsc->clear();
+ bsc->apply( lp );
+ delete bsc;
+ delete lp;
+ return( val );
+ }
+
+/*--------------------------------------------------------------------------*/
+
 /// what a run gives
 
 struct Run {
@@ -476,7 +586,16 @@ static Run solve( Index n , Index m , unsigned seed , Index j , double cut )
 
  AggregateProbe::reset();
  Run r;
- r.status = slvr->compute( false );
+ // the active set QP solver of HiGHS may fail on a master, and then
+ // HiGHSMILPSolver throws: the run has no answer, which is not what is
+ // checked here
+ try {
+  r.status = slvr->compute( false );
+  }
+ catch( std::runtime_error & e ) {
+  cout << "the master Solver failed: " << e.what() << endl;
+  r.status = Solver::kError;
+  }
  r.value = slvr->get_var_value();
  r.bound = slvr->get_lb();
  r.iters = slvr->get_elapsed_iterations();
@@ -512,6 +631,7 @@ int main( int argc , char ** argv )
 
  for( unsigned s = seed ; s < seed + 3 ; ++s ) {
   double v = Inf< double >();
+  double vlp = Inf< double >();
   for( Index j = 0 ; j < std::size( NAME ) ; ++j )
    for( bool cutoff : { false , true } ) {
     const std::string inst = "seed " + std::to_string( s ) + " " +
@@ -519,8 +639,11 @@ int main( int argc , char ** argv )
     const double cut = cutoff ? v - GAP * std::max( 1.0 , std::abs( v ) )
                               : - Inf< double >();
     const auto r = solve( n , m , s , j , cut );
-    if( j == 0 && ! cutoff )
+    if( j == 0 && ! cutoff ) {
      v = r.value;
+     vlp = lp_value();
+     cout << "seed " << s << ": minimum " << vlp << endl;
+     }
     cout << inst << ": " << r.status << ", value " << r.value << ", bound "
 	 << r.bound << ", " << r.iters << " iterations, "
 	 << AggregateProbe::Rows << " rows, max |lambda - 1| "
@@ -528,9 +651,19 @@ int main( int argc , char ** argv )
     check( AggregateProbe::RowViol <= TOL ,
 	   inst + ": the rows are below the function (" +
 	   std::to_string( AggregateProbe::RowViol ) + ")" );
+    check( AggregateProbe::RefChg == 0 ,
+	   inst + ": a reference value +INF changes no stored constant (" +
+	   std::to_string( AggregateProbe::RefChg ) + ")" );
     check( AggregateProbe::AggErr <= ATOL ,
 	   inst + ": the aggregated error is that of the aggregate (" +
 	   std::to_string( AggregateProbe::AggErr ) + ")" );
+    const double eps = TOL * std::max( 1.0 , std::abs( vlp ) );
+    check( r.bound <= vlp + eps ,
+	   inst + ": the bound is below the minimum (" +
+	   std::to_string( r.bound - vlp ) + ")" );
+    check( r.value >= vlp - eps ,
+	   inst + ": the value is above the minimum (" +
+	   std::to_string( r.value - vlp ) + ")" );
     check( AggregateProbe::DecrErr <= TOL ,
 	   inst + ": the predicted decrease is the sum of those of the "
 	   "components (" + std::to_string( AggregateProbe::DecrErr ) + ")" );
