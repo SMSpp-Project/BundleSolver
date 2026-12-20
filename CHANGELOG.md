@@ -167,6 +167,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `set_Block()` of `BundleSolver` keeps t when bit 0 of `intRstAlg` is set
+  and t is already set, as the bit says (the algorithmic parameters are
+  not reset); before, t went back to `dbltInit` at every Block set, also
+  when a `LagrangianDualSolver` registers it again after changing the
+  factors of the relaxed rows
+
 - the Solver of the Master Problem gets the log of `BundleSolver` also when
   `set_log()` comes before the Master Problem is built, as it does when
   the Solver is configured before its Block is set: before, it had none,

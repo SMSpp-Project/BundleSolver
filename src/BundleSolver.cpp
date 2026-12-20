@@ -1844,7 +1844,10 @@ void BundleSolver::set_Block( Block * block )
  // allocate memory- - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
- t = tInit;
+ // a Block set again keeps t with bit 0 of intRstAlg, which keeps the
+ // algorithmic parameters
+ if( ! ( ( RstAlgPrm & RstAlg ) && ( t > 0 ) ) )
+  t = tInit;
  Prevt = NaNshift;
 
  Lambda.resize( NumVar );    // the default starting point
