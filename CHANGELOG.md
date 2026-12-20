@@ -165,6 +165,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read-unlocked if it was read-locked to process the `Modification`, so
   that the next `compute()` is no longer refused as called within itself
 
+- a master Solver that fails on every item of an iteration, which the
+  recovery deletes one by one down to the empty bundle, made `compute()`
+  repeat the same iteration until the limit on the master failures: the
+  master of the empty bundle gives d* = 0, the trial point is the
+  stability centre, whose items are those that made the master fail. Now
+  `compute()` stops with `kError` at the second such iteration in a row,
+  whose bundle is the one the next would build. On a Benders master with
+  HiGHS or MOSEK as master Solver and 8000 items it went on for 8000
+  iterations, and it now stops at the 3rd; `time_limit_test` expects
+  `kError` instead of `kStopIter` from its BundleSolver with no time limit
+
 - the Doxygen of `inttSPar1` says that the soft and hard t-strategies inhibit
   the decreases of t at a null step when |v*| <= tSPar2 EpsU eps, eps the
   accuracy of the stopping test, and that the hard one also sets t by the

@@ -21,11 +21,12 @@
  * time limit.
  * The instance is solved by the two BundleSolver of BSPar-time.txt:
  *
- * - the first, with no time limit, has to end in kStopIter at the
- *   stability centre after its few iterations [see intMaxIter]: at each of
- *   them the recovery removes the items one at a time, those of the current
+ * - the first, with no time limit, has to end in kError at the stability
+ *   centre before its iteration limit [see intMaxIter]: at each iteration
+ *   the recovery removes the items one at a time, those of the current
  *   iteration as well, the master problem with an empty bundle, which HiGHS
- *   solves, is the centre itself, and the cuts there make it fail again;
+ *   solves, is the centre itself, and the cuts there make it fail again,
+ *   which at the second such iteration in a row gives the master up;
  *
  * - the second, with dblMaxTime well below the time the recovery takes,
  *   has to end in kStopTime soon after the time limit, with the value of
@@ -246,15 +247,16 @@ int main( int argc , char ** argv )
 
  // with no time limit the recovery removes the items one at a time, at WAIT
  // seconds each, until the bundle is empty and the master problem gives the
- // centre, whose cuts make it fail again: the call ends at the iteration
- // limit with the centre, after much longer than the time limit
+ // centre, whose cuts make it fail again: the call ends in kError at the
+ // second such iteration with the centre, after much longer than the time
+ // limit
  const auto st0 = nolimit->compute( false );
  const double t0 = nolimit->get_elapsed_time();
  const double v0 = nolimit->get_ub();  // the value at the stability centre
  const long f0 = FailingMPSolver::Failures;
  cout << "no time limit: status " << st0 << " in " << t0 << " s, " << f0
       << " failed master problems" << endl;
- check( st0 == Solver::kStopIter , "kStopIter with no time limit" );
+ check( st0 == Solver::kError , "kError with no time limit" );
  check( std::isfinite( v0 ) , "the value of the stability centre with no "
 	                      "time limit" );
  check( t0 > MAXT + 10 * WAIT , "the recovery outlasts the time limit" );

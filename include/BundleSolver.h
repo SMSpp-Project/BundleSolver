@@ -4402,6 +4402,11 @@ public:
  ///< compute(), in which the master has been solved only after deleting
  ///< items [see FormD()]
 
+ Index f_mp_null_its = 0;
+ ///< number of iterations in a row, since the last serious step of this
+ ///< call to compute(), in which the master has been solved only after
+ ///< deleting every item that can be deleted, giving d* = 0 [see FormD()]
+
  VarValue f_level_Delta = 0;
  ///< expected decrease used by level stabilization
 
