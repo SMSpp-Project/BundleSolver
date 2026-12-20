@@ -136,6 +136,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- when the bundle of a component is full, `BStrategy()` compares only items
+  of the same kind: among those out of base for the longest time a
+  diagonal one goes first, by the largest alpha, and a vertical one is
+  chosen by the largest alpha / || g ||, the distance of the stability
+  centre from its boundary, instead of alpha, which changes with the scale
+  of the ray; when all are in base, which kind is freed depends only on
+  how many diagonal items are there, as before, save that one diagonal item
+  in base is enough when a valid aggregate of the component is already in
+  the bundle, which holds its multiplier; a vertical item with a null g is
+  freed first
+
+- when an item after the first of a call to the oracle finds no room in the
+  bundle, it is dropped with a warning instead of ending the run in kError
+
 - the Doxygen of `intTrgtMng` gives the cutoffs of each component in
   formula, those of the incremental bundle method of van Ackooij and
   Frangioni (2018), and the accuracies of bits 2 and 3

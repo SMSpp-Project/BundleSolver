@@ -7291,10 +7291,16 @@ bool BundleSolver::GetGi( Index wFi )
      // BStrategy() found nothing to remove although component wFi has
      // used up its share of the bundle, i.e., no item of it can be removed
      // nor aggregated this round: a free spot elsewhere in the bundle would
-     // take the component beyond its global pool
-     BLOG( 1 , std::endl << " ERROR: no space in the bundle for Fi[ " << wFi
-	   << " ]" << std::endl );
-     Result = kError;   // signal an error to end the outer Fi-cycle
+     // take the component beyond its global pool. This is an error only
+     // for the first item, the others being taken only if there is room
+     if( ! Ftchd ) {
+      BLOG( 1 , std::endl << " ERROR: no space in the bundle for Fi[ "
+	    << wFi << " ]" << std::endl );
+      Result = kError;  // signal an error to end the outer Fi-cycle
+      }
+     else
+      BLOG( 1 , std::endl << " WARNING: no space in the bundle for Fi[ "
+	    << wFi << " ]" << std::endl );
      break;             // the cycle ends
      }
 
@@ -8622,29 +8628,76 @@ Index BundleSolver::BStrategy( Index wFi )
  // there is not plenty of space, take 2- - - - - - - - - - - - - - - - - - -
  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // the bundle for component wFi is full, which implies that the global pool
- // is also full: among the items in the bundle for component wFi, find the
- // removable one with largest OOBase[], snd among these with the largest
- // OOBase[] select that with largest Alfa[]
+ // is also full: among the removable items of component wFi, those out of
+ // base for the longest time (largest OOBase[]) go first, a diagonal one
+ // before a vertical one; if they are all in base, the kind of the item
+ // freed depends on the diagonal items there [see below]. Items of the same
+ // kind are compared by their error, alpha for a diagonal one and
+ // alpha / || g || for a vertical one, i.e., the distance of the stability
+ // centre from its boundary, which unlike alpha does not change with the
+ // scale of the ray; items of different kinds are never compared
  // note: the Z[ wFi ] in the bundle (if any) is not removable and
  //       therefore cannot be selected, which in particular happens if
  //       wFi has only *one* subgradient in base
 
- Index wh = InINF;
- SIndex OOwh = -Inf< SIndex >();
- double Awh = -Inf< double >();
+ if( InvItemVcblr[ wFi ].empty() )  // nothing to pick, signal the caller
+  return( InINF );
+
+ SIndex OOmax = -Inf< SIndex >();
  for( auto i : InvItemVcblr[ wFi ] ) {
   assert( i < vBPar2.back() );
+  OOmax = std::max( OOmax , OOBase[ i ] );
+  }
+
+ if( OOmax < 0 )           // all items are non-removable: nothing else to
+  return( InINF );         // do (except maybe complaining very loudly)
+
+ const Index nv = f_sparse_lambda ? v_c05f[ wFi ]->get_num_active_var()
+                                  : NumVar;
+ std::vector< VarValue > gv( nv );
+ Index ndg = 0;
+ Index wd = InINF;
+ Index wv = InINF;
+ double Adg = -Inf< double >();
+ double Dv = -Inf< double >();
+ for( auto i : InvItemVcblr[ wFi ] ) {
+  if( OOBase[ i ] != OOmax )
+   continue;
   const auto ai = read_alpha_global( i );
-  if( ( OOBase[ i ] > OOwh ) ||
-      ( ( OOBase[ i ] == OOwh ) && ( ai > Awh ) ) ) {
-   wh = i;
-   OOwh = OOBase[ i ];
-   Awh = ai;
+  if( is_subgradient_global( i ) ) {
+   ++ndg;
+   if( ai > Adg ) {
+    wd = i;
+    Adg = ai;
+    }
+   }
+  else {
+   lin_coeffs( wFi , gv.data() , Range( 0 , nv ) , ItemVcblr[ i ].second );
+   const double ng = std::sqrt( std::inner_product( gv.begin() , gv.end() ,
+                                                    gv.begin() , 0.0 ) );
+   // a null g (a trivial row) goes first
+   const double di = ng > 0 ? ai / ng : Inf< double >();
+   if( ( wv == InINF ) || ( di > Dv ) ) {
+    wv = i;
+    Dv = di;
+    }
    }
   }
 
- if( wh == InINF )         // InvItemVcblr[ wFi ] was empty: nothing to
-  return( InINF );         // pick, signal the caller
+ // out of base the multiplier is zero and a diagonal item goes first. In
+ // base, a vertical item is not freed when a diagonal one can be: the
+ // aggregate given back to the component is made of the diagonal items
+ // alone, so the multiplier of a freed vertical item would be lost from the
+ // dual solution, which the aggregation must keep. This needs two diagonal
+ // items in base, one to be freed and one to receive the aggregate, or one
+ // if a valid Z[ wFi ] is in the bundle, which already holds the
+ // multipliers of all of them; otherwise a vertical item is freed
+ Index wh;
+ if( OOmax > 0 )
+  wh = ( wd < InINF ) ? wd : wv;
+ else
+  wh = ( ( ndg >= 2 ) || ( Zvalid[ wFi ] && ndg ) || ( wv == InINF ) )
+       ? wd : wv;
 
  // with the trust region the vertical items out of base are kept by
  // SimpleBStrat(): one of them is freed only if no diagonal item out of base
@@ -8667,28 +8720,6 @@ Index BundleSolver::BStrategy( Index wFi )
    wh = whd;
   }
 
- // among the items in base, a vertical one is not freed when a diagonal one
- // can be: the aggregate given back to the component is made of the
- // diagonal items alone, so the multiplier of a freed vertical item would be
- // lost from the dual solution, which the aggregation must keep. This needs
- // two diagonal items in base, one to be freed and one to receive the
- // aggregate; with fewer, the vertical item is freed as before
- if( ( OOBase[ wh ] == 0 ) && ( ! is_subgradient_global( wh ) ) ) {
-  Index ndg = 0;
-  Index whd = InINF;
-  double Adg = -Inf< double >();
-  for( auto i : InvItemVcblr[ wFi ] )
-   if( ( OOBase[ i ] == 0 ) && is_subgradient_global( i ) ) {
-    ++ndg;
-    const auto ai = read_alpha_global( i );
-    if( ai > Adg ) {
-     whd = i;
-     Adg = ai;
-     }
-    }
-  if( ndg >= 2 )
-   wh = whd;
-  }
  if( OOBase[ wh ] < 0 )    // all items are non-removable: nothing else to
   return( InINF );         // do (except maybe complaining very loudly)
  else
