@@ -172,7 +172,8 @@ endif ()
 # An easy LagBFunction next to a hard component, whose first master has an
 # empty bundle and t at dbltMinor: a master that is not unbounded at the
 # previous t is not taken for the easy components' answer, one that still is
-# gives kUnbounded
+# gives kUnbounded; then a hard component with no bound, with and without a
+# cutoff, which must not make the first master unbounded
 if (TARGET SMS++::MILPSolver)
     add_executable(easy_tminor_test test_easy_tminor.cpp)
     target_link_libraries(easy_tminor_test PRIVATE

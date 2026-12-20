@@ -548,6 +548,27 @@ int BundleSolver::compute( bool changedvars )
   }
 
  Result = kStillRunning;    // still working
+
+ // an exception (say, of a component) ends the call as an error, and leaves
+ // the BundleSolver unlocked, so that the next call is not taken for one
+ // within itself
+ class Leave {
+  public:
+   explicit Leave( BundleSolver & bs ) : f_bs( bs ) {}
+   ~Leave() {
+    if( f_on ) {
+     f_bs.Result = Solver::kError;
+     f_bs.unlock();
+     }
+    }
+   void dismiss( void ) { f_on = false; }
+   Leave( const Leave & ) = delete;
+   Leave & operator=( const Leave & ) = delete;
+  private:
+   BundleSolver & f_bs;
+   bool f_on = true;
+  } leave( *this );
+
  NRtMax = 0;                // no noise reduction yet in this call
  f_cutoff_LB_off = false;     // the cutoff may be the bound of the master
  f_mp_fail_its = 0;         // the master has not failed yet
@@ -570,12 +591,21 @@ int BundleSolver::compute( bool changedvars )
  while( num_outstanding_Modification() ) {
   bool owned = f_Block->is_owned_by( f_id );       // check if already locked
   if( ( ! owned ) && ( ! f_Block->read_lock() ) ) {  // if not read_lock now
+   leave.dismiss();                                 // [see below]
    Result = kBlockLocked;                           // return error on failure
    goto BundleSolver_error_return;
    }
 
-  // process any other Modification
-  process_outstanding_Modification();
+  // process any other Modification, giving the read_lock back also if an
+  // exception (say, a change that is not supported) comes first
+  try {
+   process_outstanding_Modification();
+   }
+  catch( ... ) {
+   if( ! owned )
+    f_Block->read_unlock();
+   throw;
+   }
 
   if( ! owned )             // if the Block was actually read_locked
    f_Block->read_unlock();  // read_unlock it
@@ -680,8 +710,7 @@ int BundleSolver::compute( bool changedvars )
          ( MPStbl != MasterProblemBlock::kTrustRegion ) &&
          ( MPStbl != MasterProblemBlock::kNone ) &&
          ( MPStbl != MasterProblemBlock::kLevel ) ) ) {
-    Result = kError;
-    unlock();
+    // the error and the unlock come from leave
     throw( std::logic_error( "BundleSolver::compute: integer Variable need "
                              "a primal proximal, trust-region, level or "
                              "cutting-plane Master Problem in raw form" ) );
@@ -1178,6 +1207,7 @@ int BundleSolver::compute( bool changedvars )
          << " evaluation_wall_seconds " << tot_time << std::endl;
   f_log->flags(flags);f_log->precision(precision);
  }
+ leave.dismiss();
  unlock();  // unlock the mutex
 
  return( Result );
@@ -3633,7 +3663,12 @@ void BundleSolver::sync_fictitious_LB( void )
  // global lower bound, this is all right: lambda = 0 and r = 1 satisfy the
  // normalization lambda + r - omega = 1 (in the primal one, the row
  // LB <= b*d + sum_k v^k bounds the components from below), and the
- // component is left as it is. Otherwise, it gets the fictitious bound
+ // component is left as it is. Not so with easy components, which the dual
+ // master may be unable to scale: then lambda is fixed to 1, r is 0 and
+ // the row bounds nothing [see MasterProblemBlock::set_global_LB()], and
+ // the first master, which no evaluation precedes, is unbounded with
+ // nothing of the easy components in it. Otherwise, i.e., with no global
+ // lower bound or with easy components, it gets the fictitious bound
  // v^k >= 0 of MasterProblemBlock::set_fictitious_LB(), which makes it
  // "disappear" (gamma^k becomes a free multiplier absorbing lambda), also
  // when all the components are empty, a master that its Solver has to solve
@@ -3642,7 +3677,7 @@ void BundleSolver::sync_fictitious_LB( void )
  // bound removed here the next time) or returns F_k = -INF, which is
  // propagated as kUnbounded and not masked by the fictitious bound.
  // Components with a genuine lower bound never need it.
- const bool global_lb = f_LB_row > -INFshift;
+ const bool global_lb = ( f_LB_row > -INFshift ) && ( ! NrEasy );
  for( Index k = 0 ; k < NrFi ; ++k ) {
   if( NrEasy && IsEasy[ k ] )
    continue;
@@ -7770,7 +7805,7 @@ double BundleSolver::Heuristic3( void )
  * A more refined version of the same is proposed in
  *
  *  P.A. Rey and C. Sagastizabal. Dynamical adjustment of the prox-parameter
- *  in variable metric bundle methods. Optimization, 51(2):423-447, 2002
+ *  in bundle methods. Optimization, 51(2):423-447, 2002
  *
  * It should be noted that this heuristic is explicitly developed for being
  * used at SS only.

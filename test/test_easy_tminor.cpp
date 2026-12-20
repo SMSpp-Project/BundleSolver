@@ -33,6 +33,16 @@
  *   master says at the first master and once more after t is restored:
  *   BundleSolver has to return kUnbounded, after solving the master again.
  *
+ * - \f$ X = [ 0 , +\infty ) \f$ and the centre \f$ y = 0 \f$, but with
+ *   h() having no global upper bound, hence a hard component that the first
+ *   master sees with no linearization and no bound of its own, and with a
+ *   finite dblUpCutOff, which is the global lower bound of the master: the
+ *   easy component cannot be scaled, so that the bound row of the dual
+ *   master is idle and h() has to keep its fictitious bound, or the first
+ *   master is unbounded with no evaluation at all; BundleSolver has to find
+ *   the optimum 0 with a cutoff above it and stop with kCutOff at a point
+ *   at least as good as one below it.
+ *
  * In each case, once BundleSolver is gone with its master problem, the
  * Variable of the easy component has to be active in what it was active in
  * before, and in nothing of the master.
@@ -104,7 +114,8 @@ static void check( bool ok , const std::string & what )
 /// solves the instance, returns the status and writes the value in val
 
 static int solve( bool empty_X , double y0 , double & val ,
-                  std::string & log )
+                  std::string & log , bool bounded = true ,
+                  double cutoff = Inf< double >() )
 {
  auto root = new AbstractBlock();
  auto y = new ColVariable();
@@ -145,7 +156,8 @@ static int solve( bool empty_X , double y0 , double & val ,
  auto hard = new AbstractBlock( root );
  auto PF = new PolyhedralFunction( PolyhedralFunction::VarVector{ y } ,
                                    MultiVector{ { 1 } , { -1 } } ,
-                                   RealVector{ - YSTAR , YSTAR } , BND ,
+                                   RealVector{ - YSTAR , YSTAR } ,
+                                   bounded ? BND : Inf< double >() ,
                                    false );
  auto hobj = new FRealObjective( hard , PF );
  hobj->set_sense( Objective::eMax , eNoMod );
@@ -166,6 +178,8 @@ static int solve( bool empty_X , double y0 , double & val ,
  bsc->apply( root );
 
  auto slvr = root->get_registered_solvers().front();
+ // the cutoff is the value of an incumbent, which a caller gives at run time
+ slvr->set_par( Solver::dblUpCutOff , cutoff );
  std::ostringstream os;
  slvr->set_log( &os );
  const int status = slvr->compute( false );
@@ -221,6 +235,28 @@ int main( int argc , char ** argv )
         "easy region empty: status " + std::to_string( st ) );
  check( log.find( again ) != std::string::npos ,
         "easy region empty: master solved again with the previous t" );
+
+ // no bound on the hard component, which the first master sees empty
+ st = solve( false , 0 , val , log , false );
+ if( verbose ) cout << log << endl;
+ check( ( st == Solver::kOK ) && ( std::abs( val ) <= 1e-6 ) ,
+        "unbounded hard component: status " + std::to_string( st ) +
+        ", value " + std::to_string( val ) );
+
+ // the same with a cutoff above the optimum, never reached
+ st = solve( false , 0 , val , log , false , 1 );
+ if( verbose ) cout << log << endl;
+ check( ( st == Solver::kOK ) && ( std::abs( val ) <= 1e-6 ) ,
+        "cutoff never reached: status " + std::to_string( st ) +
+        ", value " + std::to_string( val ) );
+
+ // and with one below it, which a point reaches
+ st = solve( false , 0 , val , log , false , -1 );
+ if( verbose ) cout << log << endl;
+ check( ( st == Solver::kCutOff ) && ( val >= -1 - 1e-6 ) &&
+        ( val <= 1e-6 ) ,
+        "cutoff reached: status " + std::to_string( st ) +
+        ", value " + std::to_string( val ) );
 
  cout << ( failed ? RED( Shit happened!! ) : GREEN( All tests passed!! ) )
       << endl;

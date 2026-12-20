@@ -98,6 +98,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of `PolyhedralFunctionBlock_test` the cuts left after a Modification
   deleted some rows did not bound the model while those in the pool did
 
+- the Doxygen of `intTrgtMng` gives the cutoffs of each component in
+  formula, those of the incremental bundle method of van Ackooij and
+  Frangioni (2018), and the accuracies of bits 2 and 3
+
+- the Doxygen of `inttSPar1` gives the t of Heuristic1-4 in formula, the
+  first three as our construction and the fourth with its sources
+  (Lemarechal and Sagastizabal 1997, Rey and Sagastizabal 2002), and the
+  argument of Heuristic5 (`dbltSPar4`); the title of Rey and Sagastizabal
+  2002 in `BundleSolver.cpp` is the right one
+
+- the Doxygen of `intMPStbl` lists its values 0-4 with the source of each
+  stabilization, that of `intTDisc` says where t (1 + lambda) comes from,
+  and that of `dblLStabIncr` gives the stagnation rule of the pure level
+  stabilization, which multiplies Delta by `dblLStabIncr` squared
+
+- the Doxygen of `intMPV2Form`, `intMPHScaling`, `intMPFixQuad` and
+  `dblMPXRefTol` gives the cuts, the scaling factors and the changes of
+  variable in formula, and that of `BundleSolverML` documents
+  `intMLIterFirst`, `intMLIterLast` and `intMLWindow`
+
 - the master problems of the tests are given to the barrier after
   `intIPMFallback` 100000 simplex iterations, with `BarConvTol` 1e-12: on
   large data the simplex of the QP may otherwise stall for millions of
@@ -172,6 +192,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not reset); before, t went back to `dbltInit` at every Block set, also
   when a `LagrangianDualSolver` registers it again after changing the
   factors of the relaxed rows
+
+- an exception crossing `compute()` (e.g., of a component) ends the call
+  with `kError` and leaves the `BundleSolver` unlocked, and the `Block`
+  read-unlocked if it was read-locked to process the `Modification`, so
+  that the next `compute()` is no longer refused as called within itself
+
+- the Doxygen of `inttSPar1` says that the soft and hard t-strategies inhibit
+  the decreases of t at a null step when |v*| <= tSPar2 EpsU eps, eps the
+  accuracy of the stopping test, and that the hard one also sets t by the
+  sensitivity analysis of the master problem
+
+- the Doxygen of `intBPar6` names `dblBPar5`, the only parameter it works
+  with, instead of the nonexistent `dblBPar3` and `dblBPar4`, and gives its
+  rules in formula with the clipping to [`intBPar4`, `intBPar3`]; that of
+  `intMPStbl` points to `MasterProblemBlock::stabilization_type` instead of
+  a stale line number, and `dblmnDecr` is the minimum decreasing t-factor,
+  not the maximum
+
+- the title of Frangioni and Gorgone (2014) in `BundleSolver.h` and in the
+  README is the published one, "Bundle Methods for Sum-Functions with
+  'Easy' Components"
+- a finite cutoff given at the first `compute()` (`dblUpCutOff` for a
+  concave function, `dblLwCutOff` for a convex one, say the incumbent of a
+  Branch-and-Bound), with easy components, no longer makes the first
+  master unbounded with no evaluation: the global lower bound row it gives
+  the dual master bounds nothing when an easy component cannot be scaled
+  (lambda is then fixed to 1), and the hard components with no
+  linearization now keep their fictitious lower bound with easy components
+  in the master; before, `compute()` returned `kUnbounded` at iteration 1,
+  which `LagrangianDualSolver` turned into a false `kInfeasible`.
+  `easy_tminor_test` has three more cases, with an unbounded hard
+  component, with and without a cutoff
+
+- `get_lb()` and `get_ub()` give the infinity of `Solver.h` after
+  `compute()` returned `kUnbounded` or `kInfeasible` [see
+  `proven_bound()`]; before, they gave the value at the stability centre,
+  which with no evaluation was the opposite infinity
 
 - the Solver of the Master Problem gets the log of `BundleSolver` also when
   `set_log()` comes before the Master Problem is built, as it does when

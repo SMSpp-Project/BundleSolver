@@ -108,7 +108,7 @@ public:
   * - bit 0 (1): if 0, the "completion-order" formulation is used, whereby
   *   ready std::future are consumed in completion order; this is fast but
   *   the set and order of the evaluated components, hence the whole
-  *   trajectory of the algorithm, depend on thread timing and is therefore
+  *   trajectory of the algorithm, depend on thread timing and are therefore
   *   not reproducible. If 1, futures are instead consumed in a fixed
   *   round-robin index order, which makes the run deterministic;
   *
@@ -127,13 +127,15 @@ public:
   * deterministic batch.
   *
   * The thread that ends the evaluation of a component is given the next
-  * one before the linearizations of the former are gathered, so that it
-  * does not wait for them: with the completion-order formulation always, a
-  * component launched so when the inner loop then stops being consumed with
-  * the others still in flight; with the deterministic ones only when that
-  * launches the same components in the same order as launching it after,
-  * i.e., in batch mode or while fewer components than dblMinNrEvls asks
-  * have been evaluated. */
+  * component before the linearizations of the former are gathered, so that
+  * it does not wait for them. In the completion-order formulation this is
+  * done whenever the round-robin order finds an eligible component before
+  * getting back to the one just ended; if the inner loop then stops, the
+  * component launched in this way is consumed together with the others
+  * still in flight. In the deterministic formulations it is done only when
+  * the components launched, and their order, are the same as if the next
+  * one were launched after the gathering, i.e., in batch mode or while
+  * fewer components than dblMinNrEvls requires have been evaluated. */
 
  intLastPBndSlvPar  ///< first allowed new int parameter for derived classes
  /**< Convenience value for easily allow derived classes
@@ -200,10 +202,12 @@ public:
   *   started the first time InnerLoop() needs them and live as long as the
   *   ParallelBundleSolver does, waiting between one evaluation and the
   *   next, so that no thread is created per evaluation; their number is
-  *   that of intMaxThread, at most that of the hard components;
+  *   that of intMaxThread, at most that of the hard components unless some
+  *   of these are groups [see C05SumFunction], whose members are then
+  *   evaluated on the same threads;
   *
-  * - intParFrm [0]: the formulation of the parallel InnerLoop() [see
-  *                  intParFrm]. */
+  * - intParFrm [0]: the formulation of the parallel InnerLoop(), see the
+  *                  documentation of the enum value intParFrm. */
 
  void set_par( idx_type par , int value ) override {
   if( par == intMaxThread ) {

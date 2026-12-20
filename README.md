@@ -74,7 +74,7 @@ built if Torch is available [see Requirements].
 1. [A. Frangioni "Generalized Bundle Methods" SIAM Journal on Optimization
    13(1), 117–156, 2002](http://www.di.unipi.it/~frangio/abstracts.html#SIOPT02)
 
-2. [A. Frangioni, E. Gorgone "Generalized Bundle Methods for Sum-Functions
+2. [A. Frangioni, E. Gorgone "Bundle Methods for Sum-Functions
    with "Easy" Components: Applications to Multicommodity Network Design"
    Mathematical Programming 145(1), 133–161,
    2014](http://pages.di.unipi.it/frangio/abstracts.html#MP11c)
