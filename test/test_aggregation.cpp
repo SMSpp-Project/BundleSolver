@@ -28,6 +28,14 @@
  *   centre whose value is not known yet) changes no stored constant [see
  *   MasterProblemBlock::set_reference()];
  *
+ * - before each master problem, the rows of the master that are pieces of a
+ *   component give its value at the last point evaluated, i.e., the first
+ *   new row of that point, the piece active there, is in the master, also
+ *   in the last two BundleSolver, which take two new rows per component at
+ *   each point (intBPar3), as the PolyhedralFunction give [see
+ *   BCfg-agg.txt], so that a later row of the point may need the place of
+ *   the aggregate, where the first one has gone;
+ *
  * - after each master problem, the aggregated linearization error of each
  *   component is the error at the stability centre of its aggregated
  *   linearization, i.e.,
@@ -129,7 +137,9 @@ const int NPTS = 200;        ///< random points and vertices of the box
 
 static const char * const NAME[] = { "dual proximal" , "dual level" ,
                                      "dual doubly" , "primal proximal" ,
-                                     "primal level" , "primal doubly" };
+                                     "primal level" , "primal doubly" ,
+                                     "dual proximal 2 rows" ,
+                                     "primal proximal 2 rows" };
 
 static int failed = 0;
 
@@ -140,6 +150,8 @@ static std::vector< RealVector > Fc;   ///< and their constants
 static MultiVector FH;                 ///< the vertical rows of the first
 static RealVector Fe;                  ///< and their constants
 static RealVector Fb;                  ///< the linear part
+static std::vector< ColVariable > * FX = nullptr;  ///< the variables
+static std::vector< PolyhedralFunction * > FP;     ///< the components
 
 /*--------------------------------------------------------------------------*/
 
@@ -181,6 +193,7 @@ class AggregateProbe : public CDASolver {
  int compute( bool changedvars = true ) override {
   check_reference();
   check_rows();
+  check_model();
   return( real()->compute( changedvars ) );
   }
 
@@ -239,8 +252,12 @@ class AggregateProbe : public CDASolver {
  /// the number of stored constants that a reference value +INF changes
  static inline long RefChg = 0;
 
+ /// the largest gap between a component and its model at the last point
+ /// evaluated, relative
+ static inline double ModelGap = 0;
+
  static void reset( void ) {
-  RowViol = AggErr = DecrErr = LambdaDev = 0;
+  RowViol = AggErr = DecrErr = LambdaDev = ModelGap = 0;
   Rows = RefChg = 0;
   }
 
@@ -348,6 +365,54 @@ class AggregateProbe : public CDASolver {
                         std::max( { 1.0 , std::abs( f ) , std::abs( row ) } );
     RowViol = std::max( RowViol , viol );
     }
+   }
+  }
+
+ /// the rows of the master that are pieces of the component give its value
+ /// at the last point evaluated, i.e., the first new row of that point, the
+ /// piece active there, is in the master; the point is that of the
+ /// Variable, if the value of the component there is the last it computed
+
+ void check_model( void ) {
+  if( ! FX )
+   return;
+  auto mp = mpb();
+  std::vector< double > x( FX->size() );
+  for( Index j = 0 ; j < x.size() ; ++j )
+   x[ j ] = ( *FX )[ j ].get_value();
+  for( Index k = 0 ; k < K ; ++k ) {
+   auto pfb = dynamic_cast< PolyhedralFunctionBlock * >(
+				     mp->get_hard_component( int( k ) ) );
+   if( ! pfb )
+    continue;
+   const double f = f_value( k , x );
+   if( ( ! std::isfinite( f ) ) || ( FP.size() != K ) ||
+       ( ! ( std::abs( FP[ k ]->get_value() - f ) <=
+             1e-9 * std::max( 1.0 , std::abs( f ) ) ) ) )
+    continue;
+   auto & pf = pfb->get_PolyhedralFunction();
+   const auto & A = pf.get_A();
+   double mod = - BND;
+   for( PolyhedralFunction::Index i = 0 ; i < pf.get_nrows() ; ++i ) {
+    if( pf.is_row_vertical( i ) || ( A[ i ].size() != x.size() ) )
+     continue;
+    // the dual master stores - g [see MasterProblemBlock::add_cut()]
+    const double sg = mp->is_primal() ? 1 : -1;
+    for( Index p = 0 ; p < FA[ k ].size() ; ++p ) {
+     bool same = true;
+     for( Index j = 0 ; same && ( j < x.size() ) ; ++j )
+      same = std::abs( sg * A[ i ][ j ] - FA[ k ][ p ][ j ] ) <=
+             1e-9 * std::max( 1.0 , std::abs( FA[ k ][ p ][ j ] ) );
+     if( ! same )
+      continue;
+     double v = Fc[ k ][ p ];
+     for( Index j = 0 ; j < x.size() ; ++j )
+      v += FA[ k ][ p ][ j ] * x[ j ];
+     mod = std::max( mod , v );
+     }
+    }
+   ModelGap = std::max( ModelGap , ( f - mod ) /
+                                   std::max( 1.0 , std::abs( f ) ) );
    }
   }
 
@@ -474,9 +539,11 @@ static AbstractBlock * make_block( Index n , Index m , Index nv ,
   }
 
  auto root = new AbstractBlock();
+ FP.assign( K , nullptr );
 
  auto x = new std::vector< ColVariable >( n );
  root->add_static_variable( *x , "x" );
+ FX = x;
 
  auto box = new std::vector< BoxConstraint >( n );
  for( Index i = 0 ; i < n ; ++i ) {
@@ -512,6 +579,7 @@ static AbstractBlock * make_block( Index n , Index m , Index nv ,
   auto PF = new PolyhedralFunction( std::move( vars ) , std::move( A ) ,
                                     std::move( c ) , - BND , true ,
                                     nullptr , std::move( vert ) );
+  FP[ k ] = PF;
   auto objs = new FRealObjective( sub , PF );
   objs->set_sense( Objective::eMin , eNoMod );
   sub->set_objective( objs , eNoMod );
@@ -631,6 +699,16 @@ static Run solve( Index n , Index m , Index nv , unsigned seed , Index j ,
   }
  bsc->apply( root );
 
+ // the Function of each component gives up to 3 rows at each point
+ auto bc = dynamic_cast< BlockConfig * >(
+                     Configuration::deserialize( "BCfg-agg.txt" ) );
+ if( ! bc ) {
+  cerr << "Error: BCfg-agg.txt does not hold a BlockConfig" << endl;
+  exit( 1 );
+  }
+ bc->apply( root );
+ delete bc;
+
  auto slvr = dynamic_cast< BundleSolver * >(
              *std::next( root->get_registered_solvers().begin() , j ) );
  slvr->set_par( Solver::dblLwCutOff , cut );
@@ -657,6 +735,8 @@ static Run solve( Index n , Index m , Index nv , unsigned seed , Index j ,
  bsc->apply( root );
  delete bsc;
  delete root;
+ FX = nullptr;
+ FP.clear();
  return( r );
  }
 
@@ -724,6 +804,9 @@ int main( int argc , char ** argv )
      check( r.mpfail || ( r.status != Solver::kError ) ,
 	    inst + ": the bundle always has room (" +
 	    std::to_string( r.status ) + ")" );
+    check( AggregateProbe::ModelGap <= TOL ,
+	   inst + ": the master has the row of the last point (" +
+	   std::to_string( AggregateProbe::ModelGap ) + ")" );
     check( AggregateProbe::DecrErr <= TOL ,
 	   inst + ": the predicted decrease is the sum of those of the "
 	   "components (" + std::to_string( AggregateProbe::DecrErr ) + ")" );

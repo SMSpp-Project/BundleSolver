@@ -4835,6 +4835,13 @@ public:
  * stored in position whisZ[ k ], but the master problem has been re-solved
  * since and therefore Z[ k ] is no longer current. */
 
+ std::vector< bool > Zformed;  /**< Zformed[ k ] == true if an aggregate
+                                * of component k other than Z[ k ] has been
+ * formed since the last master problem, i.e., a vertical one or a single
+ * item in the combination kept as it is; like Zvalid[ k ], it means that
+ * the aggregate of the iteration is already in the bundle [see
+ * BStrategy()]. */
+
  Subset whisG1;    ///< "representative subgradient" for each component
                    /**< whisG1[ k ] is the first subgradient inserted in the
                     * bundle for component k in the latest call to InnerLoop

@@ -228,15 +228,17 @@ endif ()
 # stabilization of both forms of the master, with and without a global lower
 # bound: a Solver of the master checks that its rows are below the function
 # and that the aggregated error is that of the aggregate, and each bound is
-# checked against the minimum of a linear program
+# checked against the minimum of a linear program; two of them take two new
+# rows per component at each point, and the master has to hold the first
 if (TARGET SMS++::MILPSolver)
     add_executable(aggregation_test test_aggregation.cpp)
     target_link_libraries(aggregation_test PRIVATE
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
     # it reads BSPar-agg.txt, BSPar-agg-lp.txt, BSCfg-agg.txt, BSCfg-cut.txt,
-    # MPBCfg-agg.txt and MILPCfg-int.txt from the working directory, and it
-    # is skipped without HiGHS
+    # MPBCfg-agg.txt, MILPCfg-int.txt, BCfg-agg.txt, PFBCfg-agg.txt and
+    # PFCfg-agg.txt from the working directory, and it is skipped without
+    # HiGHS
     add_test(NAME aggregation_test
              COMMAND aggregation_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})

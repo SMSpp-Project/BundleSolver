@@ -1876,6 +1876,7 @@ void BundleSolver::set_Block( Block * block )
  FreList = {};
  whisZ.resize( NrFi , InINF );
  Zvalid.resize( NrFi , false );
+ Zformed.resize( NrFi , false );
 
  CurrNrEvls.resize( NrFi , 0 );
 
@@ -3771,6 +3772,7 @@ void BundleSolver::recovery_master( void )
                                                        : NaNshift;
  if( ok ) {
   Zvalid.assign( NrFi , false );
+  Zformed.assign( NrFi , false );
   f_aggregate_valid = false;
   }
 
@@ -3879,6 +3881,7 @@ void BundleSolver::recover_level_master( const char * reason )
 {
  f_aggregate_valid = false;
  Zvalid.assign( NrFi , false );
+ Zformed.assign( NrFi , false );
  vStar.assign( NrFi + 1 , INFshift );
  Sigma = DSTS = DST = NrmZ = NrmZ2 = EpsU = INFshift;
  if( level_gap_closed() ) {
@@ -4668,6 +4671,7 @@ void BundleSolver::FormD_once( void )
   EpsU = 1;  // ensure EpsU is initialized somehow
 
  Zvalid.assign( NrFi , false );    // the z[ i ] are no longer valid
+ Zformed.assign( NrFi , false );
 
  DST = read_DStart( t );  // D_t( z* )
 
@@ -7317,10 +7321,15 @@ bool BundleSolver::GetGi( Index wFi )
     break;              // the cycle ends
     }
 
-   if( ItemVcblr[ wh ].second < vBPar2[ wFi ] )
+   if( ItemVcblr[ wh ].second < vBPar2[ wFi ] ) {
     // the place is occupied already: this happens if the bundle was full
     // (and, possibly aggregation has been performed for safety)
     remove_cut_global( wh );  // the old item has to be removed first
+    if( whisZ[ wFi ] == wh ) {  // it was the aggregate: it is no longer
+     whisZ[ wFi ] = InINF;
+     Zvalid[ wFi ] = false;
+     }
+    }
    else {                   // the place is unoccupied
     ++NrItems[ wFi ];       // one more item in the bundle (otherwise the
     ++NrItems[ NrFi ];      // number remains the same as one is replaced)
@@ -8655,6 +8664,17 @@ Index BundleSolver::BStrategy( Index wFi )
  const Index nv = f_sparse_lambda ? v_c05f[ wFi ]->get_num_active_var()
                                   : NumVar;
  std::vector< VarValue > gv( nv );
+ // alpha / || g || of a vertical item, + INF for a null g (a trivial row)
+ auto v_dist = [ & ]( Index i ) {
+  lin_coeffs( wFi , gv.data() , Range( 0 , nv ) , ItemVcblr[ i ].second );
+  const double ng = std::sqrt( std::inner_product( gv.begin() , gv.end() ,
+                                                   gv.begin() , 0.0 ) );
+  return( ng > 0 ? read_alpha_global( i ) / ng : Inf< double >() );
+  };
+
+ // an aggregate of the component, diagonal or vertical, is already formed
+ const bool z_formed = Zvalid[ wFi ] || Zformed[ wFi ];
+
  Index ndg = 0;
  Index wd = InINF;
  Index wv = InINF;
@@ -8663,20 +8683,16 @@ Index BundleSolver::BStrategy( Index wFi )
  for( auto i : InvItemVcblr[ wFi ] ) {
   if( OOBase[ i ] != OOmax )
    continue;
-  const auto ai = read_alpha_global( i );
   if( is_subgradient_global( i ) ) {
    ++ndg;
+   const auto ai = read_alpha_global( i );
    if( ai > Adg ) {
     wd = i;
     Adg = ai;
     }
    }
   else {
-   lin_coeffs( wFi , gv.data() , Range( 0 , nv ) , ItemVcblr[ i ].second );
-   const double ng = std::sqrt( std::inner_product( gv.begin() , gv.end() ,
-                                                    gv.begin() , 0.0 ) );
-   // a null g (a trivial row) goes first
-   const double di = ng > 0 ? ai / ng : Inf< double >();
+   const double di = v_dist( i );  // a null g goes first
    if( ( wv == InINF ) || ( di > Dv ) ) {
     wv = i;
     Dv = di;
@@ -8690,13 +8706,13 @@ Index BundleSolver::BStrategy( Index wFi )
  // alone, so the multiplier of a freed vertical item would be lost from the
  // dual solution, which the aggregation must keep. This needs two diagonal
  // items in base, one to be freed and one to receive the aggregate, or one
- // if a valid Z[ wFi ] is in the bundle, which already holds the
- // multipliers of all of them; otherwise a vertical item is freed
+ // if the aggregate of the iteration is already in the bundle, which holds
+ // the multipliers of all of them; otherwise a vertical item is freed
  Index wh;
  if( OOmax > 0 )
   wh = ( wd < InINF ) ? wd : wv;
  else
-  wh = ( ( ndg >= 2 ) || ( Zvalid[ wFi ] && ndg ) || ( wv == InINF ) )
+  wh = ( ( ndg >= 2 ) || ( z_formed && ndg ) || ( wv == InINF ) )
        ? wd : wv;
 
  // with the trust region the vertical items out of base are kept by
@@ -8749,8 +8765,8 @@ Index BundleSolver::BStrategy( Index wFi )
  //       possibly ignoring items with Mlt[] == 0 -- but in fact not doing
  //       it because there is not any
 
- if( Zvalid[ wFi ] )  // a valid Z[ wFi ] is in the bundle: it is safe to
-  return( wh );       // replace wh with anything the oracle provides us
+ if( z_formed )  // the aggregate of the iteration is in the bundle: it is
+  return( wh );   // safe to replace wh with anything the oracle provides
 
  // a valid Z[ wFi ] is not already in: aggregation has to be performed.
  // Walk InvItemVcblr[ wFi ] (the per-component slot list) collecting
@@ -8830,29 +8846,47 @@ Index BundleSolver::BStrategy( Index wFi )
   p.second /= norm;
 
  // a single item in the combination is its own aggregate: it is kept as it
- // is, and if it is wh the item in base with the largest alpha among the
- // others is freed in its place, whose multiplier (that of a vertical item
- // next to a diagonal aggregate, or a null one) is lost
+ // is, as the aggregate of the iteration, and if it is wh another item in
+ // base is freed in its place, a diagonal one first, items of the same kind
+ // compared as above; its multiplier (that of a vertical item next to a
+ // diagonal aggregate, or a null one) is lost
  if( coeff.size() == 1 ) {
-  if( InvItemVcblr[ wFi ][ coeff.front().first ] != wh )
+  const auto zi = InvItemVcblr[ wFi ][ coeff.front().first ];
+  OOBase[ zi ] = std::min( OOBase[ zi ] , SIndex( -1 ) );
+  Zformed[ wFi ] = true;
+  if( zi != wh )
    return( wh );
-  Index wo = InINF;
-  double Ao = -Inf< double >();
-  for( auto i : InvItemVcblr[ wFi ] )
-   if( ( i != wh ) && ( OOBase[ i ] == 0 ) ) {
+  Index wod = InINF;
+  Index wov = InINF;
+  double Aod = -Inf< double >();
+  double Dov = -Inf< double >();
+  for( auto i : InvItemVcblr[ wFi ] ) {
+   if( ( i == wh ) || ( OOBase[ i ] != 0 ) )
+    continue;
+   if( is_subgradient_global( i ) ) {
     const auto ai = read_alpha_global( i );
-    if( ( wo == InINF ) || ( ai > Ao ) ) {
-     wo = i;
-     Ao = ai;
+    if( ( wod == InINF ) || ( ai > Aod ) ) {
+     wod = i;
+     Aod = ai;
      }
     }
-  return( wo );  // InINF if there is none
+   else {
+    const double di = v_dist( i );
+    if( ( wov == InINF ) || ( di > Dov ) ) {
+     wov = i;
+     Dov = di;
+     }
+    }
+   }
+  return( wod < InINF ? wod : wov );  // InINF if there is none
   }
 
  Index whZ = InINF;  // the position where Z[ wFi ] has to go
- if( ( whisZ[ wFi ] < InINF ) && ( whisZ[ wFi ] != wh ) &&
+ if( ( ! vertical_aggregate ) && ( whisZ[ wFi ] < InINF ) &&
+     ( whisZ[ wFi ] != wh ) && ( OOBase[ whisZ[ wFi ] ] >= 0 ) &&
      is_subgradient_global( whisZ[ wFi ] ) )
-  whZ = whisZ[ wFi ];  // the last position, unless it is the one freed
+  whZ = whisZ[ wFi ];  // the last position of a diagonal one, unless it is
+                       // the one freed or not removable
  else
   // the first item of the combination different from wh
   for( const auto & p : coeff )
@@ -8899,8 +8933,9 @@ Index BundleSolver::BStrategy( Index wFi )
   MasterPB->add_cut( hard_k( wFi ) , int( whZ ) , std::move( g ) , alpha ,
                      true );
 
-  OOBase[ whZ ] = -1;  // it won't be removed in this iteration
-  MPchgs = 2;          // a vertical row of the master has changed
+  OOBase[ whZ ] = -1;      // it won't be removed in this iteration
+  Zformed[ wFi ] = true;  // the aggregate of the iteration is formed
+  MPchgs = 2;              // a vertical row of the master has changed
 
   BLOG( 2 , std::endl << "Vertical aggregation performed into " << whZ );
 
@@ -9052,6 +9087,7 @@ void BundleSolver::guts_of_destructor( void )
  CurrNrEvls.clear();
 
  Zvalid.clear();
+ Zformed.clear();
  whisZ.clear();
  FreList = {};
 
@@ -10096,6 +10132,7 @@ void BundleSolver::reset_bundle( void )
  FreList = {};
  whisZ.assign( NrFi , InINF );
  Zvalid.assign( NrFi , false );
+ Zformed.assign( NrFi , false );
 
  whisG1.assign( NrFi , InINF );
 

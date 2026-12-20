@@ -19,9 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   against the minimum of the problem, computed as that of a linear program
   (`BSPar-agg-lp.txt`); its 4th argument cuts the domain of the first
   component by vertical rows, and then each run is also checked not to end
-  for lack of room in the bundle; `easy_tminor_test` checks that the predicted
-  decrease of its hard component is finite, by a Solver of the master
-  (`EasyProbe` of `MPBCfg-easy.txt`)
+  for lack of room in the bundle; two more runs take two new rows per
+  component at each point (`intBPar3`, with the local pool of
+  `BCfg-agg.txt`), and the Solver of the master checks that the first row
+  of the last point evaluated is in it; `easy_tminor_test` checks that the
+  predicted decrease of its hard component is finite, by a Solver of the
+  master (`EasyProbe` of `MPBCfg-easy.txt`)
 
 - `m1_m2_test`, the condition | `dblm1` | <= `dblm2` with the two set in
   either order
@@ -143,8 +146,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   centre from its boundary, instead of alpha, which changes with the scale
   of the ray; when all are in base, which kind is freed depends only on
   how many diagonal items are there, as before, save that one diagonal item
-  in base is enough when a valid aggregate of the component is already in
-  the bundle, which holds its multiplier; a vertical item with a null g is
+  in base is enough when an aggregate of the component is already in the
+  bundle, which holds its multiplier; a vertical item with a null g is
   freed first
 
 - when an item after the first of a call to the oracle finds no room in the
@@ -269,13 +272,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - when the bundle of a component is full and a single item in base has a
   positive multiplier, `BStrategy()` keeps it as it is, being its own
-  aggregate, and if it is the one with the largest linearization error it
-  frees the other item in base with the largest error, where it gave no
-  place; the position of the last aggregate is
-  reused only if it is not the item being freed, which then lost the
-  aggregate; with the trust region a
-  vertical item out of base is freed only if no diagonal one out of base
-  can be, as `SimpleBStrat()` keeps them
+  aggregate, and if it is the one chosen to be freed it frees another item
+  in base, a diagonal one first, items of the same kind compared as the
+  item chosen is, where it gave no place; the position of the last
+  aggregate is reused only if it is not the item being freed, which then
+  lost the aggregate, and only for a diagonal aggregate and while it holds
+  the last one, which a new item of the iteration that took its place no
+  longer is, where a later item of the same point wrote the aggregate over
+  it; a vertical aggregate, or a single item kept as it is, is the
+  aggregate of the component until the master problem is solved again, as
+  a diagonal one, where a later item formed another one from the same
+  multipliers; with the trust region a vertical item out of base is freed
+  only if no diagonal one out of base can be, as `SimpleBStrat()` keeps
+  them
 
 - the condition | `dblm1` | <= `dblm2` is checked by `compute()`, which
   throws `std::invalid_argument` if it does not hold, instead of by
