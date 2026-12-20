@@ -181,6 +181,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the one of `smspp_install_rpath()`, with no test on the system or on the
   compiler [see `SMSppModule.cmake` of SMS++]; CMake 3.24 or later is needed
 
+- the makefiles put `BundleSolverML` in a plugin of its own,
+  `obj/libBundleSolverML.so`, as CMake does, so that the library of the
+  module and whoever links it need no Torch, which is loaded only when
+  `BundleSolverML` is asked for [see `SMSppSOplugin` in
+  `lib/makefile-shared` of SMS++]
+
 ### Removed
 
 - `cmake/FindCPLEX.cmake` and `cmake/FindGUROBI.cmake`, which nothing used
@@ -234,6 +240,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `set_log()` comes before the Master Problem is built, as it does when
   the Solver is configured before its Block is set: before, it had none,
   and its `intLogVerb` printed nothing
+- in integer mode the lower bound of each component
+  [see `C05Function::get_global_lower_bound()`] is given to the master, as
+  in the continuous one, so that the master of the cutting-plane method is
+  not unbounded before the first linearization of a component; and a trial
+  point where a component is +INF no longer stops the method with
+  kLowPrecision as if the gap left were that of the master Solver: the
+  vertical linearizations cut it away and the master is solved again
 
 - A `C05FunctionMod` of type `GlobalPoolRemoved` with `shift()` NaN, which
   removes linearizations of a component whose value is no longer known
@@ -312,6 +325,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GroupModification` through references, and no longer through expressions
   with side effects inside `typeid`, and gives the status of an empty level
   refresh with no conditional between two enumerations
+- `Heuristic4` (bits 6-7 or 8-9 of `inttSPar1` at 11) divides by
+  ||g||^2 + 2 < g , d* > / t + ||z*||^2, as the reversal form of the
+  poorman's quasi-Newton update asks, rather than by ||g|| in place of
+  ||g||^2
+- `vstr_par_idx2str()` names `vstr_C05_SPAR_Vals` without a trailing
+  space, so that `vstr_par_str2idx()` takes the name back
 
 ## [0.8.0] - 2026-11-16
 

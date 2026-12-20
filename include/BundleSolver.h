@@ -3105,7 +3105,7 @@ public:
  [[nodiscard]] const std::string & vstr_par_idx2str( idx_type idx )
   const override {
   static const std::array< std::string , 6 > vstr_pars_str = { "vstrCmpCfg" ,
-   "vstr_C05_SPAR_Names" , "vstr_C05_SPAR_Vals " , "vstr_C05_EI_SPAR_Names" ,
+   "vstr_C05_SPAR_Names" , "vstr_C05_SPAR_Vals" , "vstr_C05_EI_SPAR_Names" ,
    "vstr_C05_EI_SPAR_Vals" , "vstrNoEasy" };
 
   if( ( idx >= vstrLastParCDAS ) && ( idx < vstrLastBndSlvPar ) )
@@ -3851,6 +3851,14 @@ public:
 
  /// One master attempt; FormD() repeats it after a bounded level restart.
  void FormD_once( void );
+
+ /// gives the master the global lower bounds of the components
+ /** Reads the global lower bound of each component that is not easy [see
+  * C05Function::get_global_lower_bound()] and gives the master those that
+  * have changed, before it is solved: by FormD_once() in the continuous
+  * method and by integer_direction() in the integer one. */
+
+ void component_lower_bounds( void );
 
  /// Invalidate an unusable aggregate and request a fresh proximal probe.
  void recover_level_master( const char * reason );
