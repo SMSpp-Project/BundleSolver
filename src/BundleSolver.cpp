@@ -202,7 +202,7 @@ static constexpr Index kHLTTS =  8;   // "hard" long-term t-strategy
 static constexpr Index kBLTTS = 12;   // "balancing" long-term t-strategy
 static constexpr Index kEGTTS = 16;   // "endgame" long-term t-strategy
 static constexpr Index tSPHMsk1 = 192;  // mask for heuristics: bits 6 and 7
-static constexpr Index tSPHMsk2 = 768;  // mask for heuristics: bits 7 and 8
+static constexpr Index tSPHMsk2 = 768;  // mask for heuristics: bits 8 and 9
 
 static constexpr unsigned char RstAlg = 1;  // don't reset algorithmic params
 static constexpr unsigned char RstCrr = 2;  // don't reset current point to
@@ -3634,6 +3634,45 @@ void BundleSolver::sync_fictitious_LB( void )
 
 /*--------------------------------------------------------------------------*/
 
+void BundleSolver::component_lower_bounds( void )
+{
+ // collect and set individual lower bounds, if any: if the MPSolver
+ // accepts them, collect and if necessary set the individual
+ // lower bounds. note that if all of them are finite and the 0-th component
+ // is not there their sum would give an alternative valid global lower bound.
+ // however, the same information is already encoded in the individual bounds,
+ // hence it's of no use. The MasterProblemBlock accepts individual lower
+ // bounds on every component, so they are forwarded unconditionally.
+
+ for( Index k = 0 ; k < NrFi ; ++k ) {
+  if( NrEasy && IsEasy[ k ] )  // skip easy components
+   continue;
+
+  // get the lower bound out of the C05Function
+  auto LwrBndk = cw( k ) * ( f_convex ?   v_c05f[ k ]->get_global_lower_bound()
+                          :  - v_c05f[ k ]->get_global_upper_bound() );
+
+  // use it to update the lower estimate in Lambda
+  update_LwFiLambd( k , LwrBndk );
+
+  if( LwrBndk != LowerBound[ k ] ) {  // if it has changed
+   LowerBound[ k ] = LwrBndk;         // record the new value
+
+   // pass the raw lower bound to the master: MPB stores it as the
+   // native bound of its PFB and handles any required translation
+   // (gamma * LB term coefficient) internally as the reference
+   // F_k( x_bar ) evolves via set_reference. The legacy pre-shift
+   // " LwrBndk -= UpRifFi[ k ] " is gone, paralleling the removal of
+   // the per-cut alpha promotion in GetGi
+   if( MasterPB )
+    MasterPB->set_LB( hard_k( k ) , LwrBndk );
+   }
+  }
+
+ }  // end( BundleSolver::component_lower_bounds )
+
+/*--------------------------------------------------------------------------*/
+
 void BundleSolver::FormD( void )
 {
  // New oracle cuts change the recovery problem. Bound retries for an
@@ -3796,38 +3835,7 @@ void BundleSolver::FormD_once( void )
   tHasChgd = false;
   }
 
- // collect and set individual lower bounds, if any - - - - - - - - - - - - -
- // if the MPSolver accepts them, collect and if necessary set the individual
- // lower bounds. note that if all of them are finite and the 0-th component
- // is not there their sum would give an alternative valid global lower bound.
- // however, the same information is already encoded in the individual bounds,
- // hence it's of no use. The MasterProblemBlock accepts individual lower
- // bounds on every component, so they are forwarded unconditionally.
-
- for( Index k = 0 ; k < NrFi ; ++k ) {
-  if( NrEasy && IsEasy[ k ] )  // skip easy components
-   continue;
-
-  // get the lower bound out of the C05Function
-  auto LwrBndk = cw( k ) * ( f_convex ?   v_c05f[ k ]->get_global_lower_bound()
-                          :  - v_c05f[ k ]->get_global_upper_bound() );
-
-  // use it to update the lower estimate in Lambda
-  update_LwFiLambd( k , LwrBndk );
-
-  if( LwrBndk != LowerBound[ k ] ) {  // if it has changed
-   LowerBound[ k ] = LwrBndk;         // record the new value
-
-   // pass the raw lower bound to the master: MPB stores it as the
-   // native bound of its PFB and handles any required translation
-   // (gamma * LB term coefficient) internally as the reference
-   // F_k( x_bar ) evolves via set_reference. The legacy pre-shift
-   // " LwrBndk -= UpRifFi[ k ] " is gone, paralleling the removal of
-   // the per-cut alpha promotion in GetGi
-   if( MasterPB )
-    MasterPB->set_LB( hard_k( k ) , LwrBndk );
-   }
-  }
+ component_lower_bounds();
 
  // collect and set the global lower bound, if any- - - - - - - - - - - - - -
  // note: this used to be done elsewhere, in particular after each function
@@ -5182,6 +5190,12 @@ bool BundleSolver::integer_start( double & tot_time , long & tot_NrEvls )
 
 int BundleSolver::integer_direction( void )
 {
+ // the lower bounds of the components bound the master, as they do in
+ // the continuous method [see FormD_once()], which is what keeps the
+ // cutting-plane master bounded before a component has any diagonal
+ // linearization, e.g., when the first point only has vertical ones
+ component_lower_bounds();
+
  if( f_int_level && f_int_centre && ( f_global_LB > -INFshift ) )
   return( integer_level_direction() );
 
@@ -5456,8 +5470,12 @@ bool BundleSolver::integer_step( void )
  f_int_global = f_int_cp;
  // the model is exact at the minimum of the cutting-plane master, which is
  // then no better than the centre: the gap left can only be that of the
- // master Solver, which has to be tighter than RelAcc
- if( f_int_cp && ( UpFiLmb1.back() <= f_int_model + max_error() ) ) {
+ // master Solver, which has to be tighter than RelAcc; a point where some
+ // component is +INF (say, a subproblem of a Benders decomposition that is
+ // infeasible there) has only given the vertical linearizations that cut it
+ // away, and the master is solved again
+ if( f_int_cp && ( UpFiLmb1.back() < INFshift ) &&
+     ( UpFiLmb1.back() <= f_int_model + max_error() ) ) {
   BLOG( 1 , " ~ stop due to the gap of the master" << std::endl );
   Result = kLowPrecision;
   return( false );
@@ -7590,7 +7608,8 @@ double BundleSolver::Heuristic4( void )
  auto NZ2 = NrmZ * NrmZ;
  if( G1Norm == INFshift )
   G1Norm = norm( G1 , 2 );
- return( t + ( ScPr1 + t * NZ2 ) / ( G1Norm + 2 * ScPr1 / t + NZ2 ) );
+ return( t + ( ScPr1 + t * NZ2 ) /
+             ( G1Norm * G1Norm + 2 * ScPr1 / t + NZ2 ) );
  }
 
 /*--------------------------------------------------------------------------*/
