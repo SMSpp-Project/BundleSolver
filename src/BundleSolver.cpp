@@ -540,6 +540,27 @@ int BundleSolver::compute( bool changedvars )
   }
 
  Result = kStillRunning;    // still working
+
+ // an exception (say, of a component) ends the call as an error, and leaves
+ // the BundleSolver unlocked, so that the next call is not taken for one
+ // within itself
+ class Leave {
+  public:
+   explicit Leave( BundleSolver & bs ) : f_bs( bs ) {}
+   ~Leave() {
+    if( f_on ) {
+     f_bs.Result = Solver::kError;
+     f_bs.unlock();
+     }
+    }
+   void dismiss( void ) { f_on = false; }
+   Leave( const Leave & ) = delete;
+   Leave & operator=( const Leave & ) = delete;
+  private:
+   BundleSolver & f_bs;
+   bool f_on = true;
+  } leave( *this );
+
  NRtMax = 0;                // no noise reduction yet in this call
  f_cutoff_LB_off = false;     // the cutoff may be the bound of the master
  f_mp_fail_its = 0;         // the master has not failed yet
@@ -562,12 +583,21 @@ int BundleSolver::compute( bool changedvars )
  while( num_outstanding_Modification() ) {
   bool owned = f_Block->is_owned_by( f_id );       // check if already locked
   if( ( ! owned ) && ( ! f_Block->read_lock() ) ) {  // if not read_lock now
+   leave.dismiss();                                 // [see below]
    Result = kBlockLocked;                           // return error on failure
    goto BundleSolver_error_return;
    }
 
-  // process any other Modification
-  process_outstanding_Modification();
+  // process any other Modification, giving the read_lock back also if an
+  // exception (say, a change that is not supported) comes first
+  try {
+   process_outstanding_Modification();
+   }
+  catch( ... ) {
+   if( ! owned )
+    f_Block->read_unlock();
+   throw;
+   }
 
   if( ! owned )             // if the Block was actually read_locked
    f_Block->read_unlock();  // read_unlock it
@@ -672,8 +702,7 @@ int BundleSolver::compute( bool changedvars )
          ( MPStbl != MasterProblemBlock::kTrustRegion ) &&
          ( MPStbl != MasterProblemBlock::kNone ) &&
          ( MPStbl != MasterProblemBlock::kLevel ) ) ) {
-    Result = kError;
-    unlock();
+    // the error and the unlock come from leave
     throw( std::logic_error( "BundleSolver::compute: integer Variable need "
                              "a primal proximal, trust-region, level or "
                              "cutting-plane Master Problem in raw form" ) );
@@ -1170,6 +1199,7 @@ int BundleSolver::compute( bool changedvars )
          << " evaluation_wall_seconds " << tot_time << std::endl;
   f_log->flags(flags);f_log->precision(precision);
  }
+ leave.dismiss();
  unlock();  // unlock the mutex
 
  return( Result );

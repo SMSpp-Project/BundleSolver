@@ -129,6 +129,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- an exception crossing `compute()` (e.g., of a component) ends the call
+  with `kError` and leaves the `BundleSolver` unlocked, and the `Block`
+  read-unlocked if it was read-locked to process the `Modification`, so
+  that the next `compute()` is no longer refused as called within itself
+
 - the Doxygen of `inttSPar1` says that the soft and hard t-strategies inhibit
   the decreases of t at a null step when |v*| <= tSPar2 EpsU eps, eps the
   accuracy of the stopping test, and that the hard one also sets t by the
