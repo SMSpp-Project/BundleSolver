@@ -7368,10 +7368,12 @@ bool BundleSolver::GetGi( Index wFi )
 
    // a vertical is dealt with as a diagonal: it is not touched again this
    // round, it is removed once it has been out of base for long enough and,
-   // when there is no room left, it is aggregated with the other items of its
-   // component [see BStrategy()]. Keeping the vertical ones forever does not
-   // guarantee termination anyway, the feasible region needing not be a
-   // polyhedron, and with a finite bundle it may leave no room at all
+   // when there is no room left, it may be freed: in base, its multiplier
+   // enters the aggregate only if no diagonal item of its component is in
+   // base, and is lost otherwise [see BStrategy()]. Keeping the vertical
+   // ones forever does not guarantee termination anyway, the feasible region
+   // needing not be a polyhedron, and with a finite bundle it may leave no
+   // room at all
    OOBase[ wh ] = -1;
    Xtra[ wh ] = ( Ftchd > 0 );
    if( ! diagonal )     // a new vertical row: the MP is bound to change
@@ -8796,36 +8798,38 @@ Index BundleSolver::BStrategy( Index wFi )
  for( auto & p : coeff )
   p.second /= norm;
 
+ // a single item in the combination is its own aggregate: it is kept as it
+ // is, and if it is wh the item in base with the largest alpha among the
+ // others is freed in its place, whose multiplier (that of a vertical item
+ // next to a diagonal aggregate, or a null one) is lost
+ if( coeff.size() == 1 ) {
+  if( InvItemVcblr[ wFi ][ coeff.front().first ] != wh )
+   return( wh );
+  Index wo = InINF;
+  double Ao = -Inf< double >();
+  for( auto i : InvItemVcblr[ wFi ] )
+   if( ( i != wh ) && ( OOBase[ i ] == 0 ) ) {
+    const auto ai = read_alpha_global( i );
+    if( ( wo == InINF ) || ( ai > Ao ) ) {
+     wo = i;
+     Ao = ai;
+     }
+    }
+  return( wo );  // InINF if there is none
+  }
+
  Index whZ = InINF;  // the position where Z[ wFi ] has to go
  if( ( whisZ[ wFi ] < InINF ) && ( whisZ[ wFi ] != wh ) &&
      is_subgradient_global( whisZ[ wFi ] ) )
-  whZ = whisZ[ wFi ];  // preferably re-use the last position
+  whZ = whisZ[ wFi ];  // the last position, unless it is the one freed
  else
-  // pick the item in base with min theta different from wh
+  // the first item of the combination different from wh
   for( const auto & p : coeff )
    if( p.first != ItemVcblr[ wh ].second &&
        OOBase[ InvItemVcblr[ wFi ][ p.first ] ] >= 0 ) {
     whZ = InvItemVcblr[ wFi ][ p.first ];
     break;
     }
-
- // wh is the only diagonal item in base: it receives the aggregate, and the
- // vertical item in base with the largest alpha is freed instead
- if( ( whZ == InINF ) && ( ! vertical_aggregate ) &&
-     is_subgradient_global( wh ) ) {
-  double Av = -Inf< double >();
-  for( auto i : InvItemVcblr[ wFi ] )
-   if( ( i != wh ) && ( OOBase[ i ] == 0 ) &&
-       ( ! is_subgradient_global( i ) ) ) {
-    const auto ai = read_alpha_global( i );
-    if( ( whZ == InINF ) || ( ai > Av ) ) {
-     whZ = i;
-     Av = ai;
-     }
-    }
-  if( whZ < InINF )
-   std::swap( wh , whZ );
-  }
 
  if( whZ == InINF )  // there is no removable item apart from wh
   return( InINF );   // nothing else to do except complaining very loudly

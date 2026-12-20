@@ -17,7 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   decrease is the sum of those of the components and that a reference value
   +INF changes no stored constant, and the bound of each run is checked
   against the minimum of the problem, computed as that of a linear program
-  (`BSPar-agg-lp.txt`); `easy_tminor_test` checks that the predicted
+  (`BSPar-agg-lp.txt`); its 4th argument cuts the domain of the first
+  component by vertical rows, and then each run is also checked not to end
+  for lack of room in the bundle; `easy_tminor_test` checks that the predicted
   decrease of its hard component is finite, by a Solver of the master
   (`EasyProbe` of `MPBCfg-easy.txt`)
 
@@ -251,11 +253,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which make the mass other than 1, gave a row that was no linearization of
   the function
 
-- when the bundle of a component is full and its only diagonal item in base
-  is the one with the largest linearization error, `BStrategy()` puts the
-  aggregate there and frees a vertical item in base, where it gave no place;
-  the position of the last aggregate is reused only if it is not the item
-  being freed, which then lost the aggregate; with the trust region a
+- when the bundle of a component is full and a single item in base has a
+  positive multiplier, `BStrategy()` keeps it as it is, being its own
+  aggregate, and if it is the one with the largest linearization error it
+  frees the other item in base with the largest error, where it gave no
+  place; the position of the last aggregate is
+  reused only if it is not the item being freed, which then lost the
+  aggregate; with the trust region a
   vertical item out of base is freed only if no diagonal one out of base
   can be, as `SimpleBStrat()` keeps them
 

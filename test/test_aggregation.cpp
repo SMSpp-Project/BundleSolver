@@ -52,10 +52,15 @@
  * The test is skipped (exit status 77) if HiGHSMILPSolver is not in the
  * build.
  *
- *       ./aggregation_test [seed n m]
+ *       ./aggregation_test [seed n m nv]
  *       seed: pseudo-random generator seed of the first instance [0]
  *       n:    number of variables [10]
  *       m:    number of pieces of each component [40]
+ *       nv:   number of vertical rows of the first component [0]
+ *
+ * With nv > 0 the domain of the first component is cut by nv random
+ * vertical rows, which share its bundle with the diagonal ones, and each
+ * run is also checked not to end for lack of room in the bundle.
  *
  * Three instances are solved, from seed on.
  *
@@ -132,6 +137,8 @@ const Index K = 2;           ///< number of polyhedral components
 
 static std::vector< MultiVector > FA;  ///< the pieces of each component
 static std::vector< RealVector > Fc;   ///< and their constants
+static MultiVector FH;                 ///< the vertical rows of the first
+static RealVector Fe;                  ///< and their constants
 static RealVector Fb;                  ///< the linear part
 
 /*--------------------------------------------------------------------------*/
@@ -140,6 +147,15 @@ static RealVector Fb;                  ///< the linear part
 
 static double f_value( Index k , const std::vector< double > & x )
 {
+ if( k == 0 )  // + INF out of the domain
+  for( Index i = 0 ; i < FH.size() ; ++i ) {
+   double v = Fe[ i ];
+   for( Index j = 0 ; j < x.size() ; ++j )
+    v += FH[ i ][ j ] * x[ j ];
+   if( v > 1e-9 )
+    return( Inf< double >() );
+   }
+
  double f = - BND;
  for( Index i = 0 ; i < FA[ k ].size() ; ++i ) {
   double v = Fc[ k ][ i ];
@@ -326,6 +342,8 @@ class AggregateProbe : public CDASolver {
     for( Index j = 0 ; j < n ; ++j )
      row += g[ j ] * x[ j ];
     const double f = f_value( k , x );
+    if( ! std::isfinite( f ) )
+     continue;
     const double viol = ( row - f ) /
                         std::max( { 1.0 , std::abs( f ) , std::abs( row ) } );
     RowViol = std::max( RowViol , viol );
@@ -424,9 +442,11 @@ static void check( bool ok , const std::string & what )
 
 /*--------------------------------------------------------------------------*/
 
-/// an instance: n variables, K components of m pieces each
+/// an instance: n variables, K components of m pieces each, the first with
+/// nv vertical rows h^T x + e <= 0, with e < 0 so that 0 is in its domain
 
-static AbstractBlock * make_block( Index n , Index m , unsigned seed )
+static AbstractBlock * make_block( Index n , Index m , Index nv ,
+                                   unsigned seed )
 {
  std::mt19937 rg( seed );
  std::uniform_real_distribution<> dis( -1.0 , 1.0 );
@@ -445,6 +465,13 @@ static AbstractBlock * make_block( Index n , Index m , unsigned seed )
     bi = dis( rg );
   }
  Fb = b;
+ FH.assign( nv , RealVector( n ) );
+ Fe.assign( nv , 0 );
+ for( Index i = 0 ; i < nv ; ++i ) {
+  for( auto & hij : FH[ i ] )
+   hij = 10 * dis( rg );
+  Fe[ i ] = - 3 + 2 * dis( rg );
+  }
 
  auto root = new AbstractBlock();
 
@@ -473,9 +500,18 @@ static AbstractBlock * make_block( Index n , Index m , unsigned seed )
   for( Index i = 0 ; i < n ; ++i )
    vars[ i ] = &(*x)[ i ];
 
-  auto PF = new PolyhedralFunction( std::move( vars ) ,
-                                    MultiVector( FA[ k ] ) ,
-                                    RealVector( Fc[ k ] ) , - BND , true );
+  MultiVector A( FA[ k ] );
+  RealVector c( Fc[ k ] );
+  PolyhedralFunction::BoolVector vert;
+  if( ( k == 0 ) && nv ) {
+   A.insert( A.end() , FH.begin() , FH.end() );
+   c.insert( c.end() , Fe.begin() , Fe.end() );
+   vert.assign( A.size() , false );
+   std::fill( vert.end() - nv , vert.end() , true );
+   }
+  auto PF = new PolyhedralFunction( std::move( vars ) , std::move( A ) ,
+                                    std::move( c ) , - BND , true ,
+                                    nullptr , std::move( vert ) );
   auto objs = new FRealObjective( sub , PF );
   objs->set_sense( Objective::eMin , eNoMod );
   sub->set_objective( objs , eNoMod );
@@ -489,7 +525,8 @@ static AbstractBlock * make_block( Index n , Index m , unsigned seed )
 
 /// the minimum of the last instance of make_block(), that of the linear
 /// program min { b^T x + sum_k v_k : v_k >= a_{ki}^T x + c_{ki} ,
-/// -1 <= x <= 1 } solved by the Solver of BSPar-agg-lp.txt
+/// h_i^T x + e_i <= 0 , -1 <= x <= 1 } solved by the Solver of
+/// BSPar-agg-lp.txt
 
 static double lp_value( void )
 {
@@ -524,6 +561,18 @@ static double lp_value( void )
    ( *rows )[ r ].set_rhs( Inf< double >() , eNoMod );
    }
  lp->add_static_constraint( *rows , "rows" );
+
+ auto dom = new std::vector< FRowConstraint >( FH.size() );
+ for( Index i = 0 ; i < FH.size() ; ++i ) {
+  LinearFunction::v_coeff_pair pairs;
+  for( Index j = 0 ; j < n ; ++j )
+   pairs.emplace_back( &(*x)[ j ] , FH[ i ][ j ] );
+  ( *dom )[ i ].set_function( new LinearFunction( std::move( pairs ) ) ,
+                              eNoMod );
+  ( *dom )[ i ].set_lhs( - Inf< double >() , eNoMod );
+  ( *dom )[ i ].set_rhs( - Fe[ i ] , eNoMod );
+  }
+ lp->add_static_constraint( *dom , "dom" );
 
  LinearFunction::v_coeff_pair pairs;
  for( Index j = 0 ; j < n ; ++j )
@@ -562,6 +611,7 @@ struct Run {
  double value;   ///< the value of the solution
  double bound;   ///< the lower bound
  long iters;     ///< the number of iterations
+ bool mpfail;    ///< true if the Solver of a master problem has failed
  };
 
 /*--------------------------------------------------------------------------*/
@@ -569,9 +619,10 @@ struct Run {
 /// a run of the j-th BundleSolver of BSPar-agg.txt on a fresh instance, with
 /// the cutoff that a point reaches set to cut
 
-static Run solve( Index n , Index m , unsigned seed , Index j , double cut )
+static Run solve( Index n , Index m , Index nv , unsigned seed , Index j ,
+                  double cut )
 {
- auto root = make_block( n , m , seed );
+ auto root = make_block( n , m , nv , seed );
  auto bsc = dynamic_cast< BlockSolverConfig * >(
                           Configuration::deserialize( "BSPar-agg.txt" ) );
  if( ! bsc ) {
@@ -586,6 +637,7 @@ static Run solve( Index n , Index m , unsigned seed , Index j , double cut )
 
  AggregateProbe::reset();
  Run r;
+ r.mpfail = false;
  // the active set QP solver of HiGHS may fail on a master, and then
  // HiGHSMILPSolver throws: the run has no answer, which is not what is
  // checked here
@@ -595,6 +647,7 @@ static Run solve( Index n , Index m , unsigned seed , Index j , double cut )
  catch( std::runtime_error & e ) {
   cout << "the master Solver failed: " << e.what() << endl;
   r.status = Solver::kError;
+  r.mpfail = true;
   }
  r.value = slvr->get_var_value();
  r.bound = slvr->get_lb();
@@ -614,12 +667,15 @@ int main( int argc , char ** argv )
  unsigned seed = 0;
  Index n = 10;
  Index m = 40;
+ Index nv = 0;
  if( argc > 1 )
   seed = std::stoul( argv[ 1 ] );
  if( argc > 2 )
   n = std::stoul( argv[ 2 ] );
  if( argc > 3 )
   m = std::stoul( argv[ 3 ] );
+ if( argc > 4 )
+  nv = std::stoul( argv[ 4 ] );
 
  // the master problems are HiGHS's [see MPBCfg-agg.txt]
  if( ! Solver::has_Solver( "HiGHSMILPSolver" ) ) {
@@ -638,7 +694,7 @@ int main( int argc , char ** argv )
                              NAME[ j ] + ( cutoff ? " cutoff" : "" );
     const double cut = cutoff ? v - GAP * std::max( 1.0 , std::abs( v ) )
                               : - Inf< double >();
-    const auto r = solve( n , m , s , j , cut );
+    const auto r = solve( n , m , nv , s , j , cut );
     if( j == 0 && ! cutoff ) {
      v = r.value;
      vlp = lp_value();
@@ -664,6 +720,10 @@ int main( int argc , char ** argv )
     check( r.value >= vlp - eps ,
 	   inst + ": the value is above the minimum (" +
 	   std::to_string( r.value - vlp ) + ")" );
+    if( nv )
+     check( r.mpfail || ( r.status != Solver::kError ) ,
+	    inst + ": the bundle always has room (" +
+	    std::to_string( r.status ) + ")" );
     check( AggregateProbe::DecrErr <= TOL ,
 	   inst + ": the predicted decrease is the sum of those of the "
 	   "components (" + std::to_string( AggregateProbe::DecrErr ) + ")" );
