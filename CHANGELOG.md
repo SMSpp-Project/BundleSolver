@@ -249,6 +249,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- with no stabilization (`intMPStbl` 3), or the trust region with an
+  infinite t, and easy components, a cutting-plane master unbounded
+  because of the cutting-plane model of a hard component is no longer
+  reported as `kUnbounded`, which it does not prove: `FormD()` solves it
+  again in a bounded box around the centre, which bounds the models but
+  not a direction of the easy components that leaves the point where it
+  is, and returns `kUnbounded` only if it is still unbounded, `kError`
+  otherwise, as without easy components; `easy_tminor_test` has two more
+  cases, with the cutting-plane master (`BSPar-easy-cp.txt`, which
+  changes `BSCfg-easy.txt`, the ComputeConfig of `BSPar-easy.txt`)
+
 - an empty level set, i.e., an unbounded dual master, is a lower bound only
   if the master without the level row agrees, i.e., if its model value is
   not below the level, otherwise the level row is removed (in the level

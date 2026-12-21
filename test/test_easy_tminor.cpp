@@ -43,6 +43,19 @@
  *   the optimum 0 with a cutoff above it and stop with kCutOff at a point
  *   at least as good as one below it.
  *
+ * - \f$ X = [ 0 , +\infty ) \f$, the centre \f$ y = -1 \f$, h() with no
+ *   global upper bound and no stabilization, i.e., the cutting-plane
+ *   master, where the linearization of h() at the centre is
+ *   \f$ y + 1 / 2 \f$, unbounded above on the domain \f$ y \geq -1 \f$ of
+ *   L() while the problem is not: the master is unbounded because of the
+ *   model of h(), which proves nothing, and BundleSolver has to tell it
+ *   from an answer of the easy component by solving it again in a bounded
+ *   box, and stop with kError, as with a cutting-plane master unbounded
+ *   without easy components, rather than with kUnbounded;
+ *
+ * - X empty with the cutting-plane master, which is unbounded in the box
+ *   as well: BundleSolver has to return kUnbounded.
+ *
  * In each case, once BundleSolver is gone with its master problem, the
  * Variable of the easy component has to be active in what it was active in
  * before, and in nothing of the master; and each master problem solved with
@@ -50,8 +63,9 @@
  * which is asked by its index among all the components, i.e., 1, while it
  * is the 0-th hard one [see MasterProblemBlock::get_FiBLambda()].
  *
- * The configuration of BundleSolver is read from BSPar-easy.txt, that of
- * its master problem from MPBCfg-easy.txt.
+ * The configuration of BundleSolver is read from BSPar-easy.txt, and from
+ * BSPar-easy-cp.txt for the cutting-plane master, that of its master
+ * problem from MPBCfg-easy.txt.
  *
  * \author Donato Meoli \n
  *         Dipartimento di Informatica \n
@@ -217,7 +231,8 @@ SMSpp_insert_in_factory_cpp_0( EasyProbe );
 
 static int solve( bool empty_X , double y0 , double & val ,
                   std::string & log , bool bounded = true ,
-                  double cutoff = Inf< double >() )
+                  double cutoff = Inf< double >() ,
+                  const std::string & cfg = "BSPar-easy.txt" )
 {
  auto root = new AbstractBlock();
  auto y = new ColVariable();
@@ -272,9 +287,9 @@ static int solve( bool empty_X , double y0 , double & val ,
  const auto active = x->get_num_active();
 
  auto bsc = dynamic_cast< BlockSolverConfig * >(
-                             Configuration::deserialize( "BSPar-easy.txt" ) );
+                             Configuration::deserialize( cfg ) );
  if( ! bsc ) {
-  cerr << "Error: BSPar-easy.txt does not hold a BlockSolverConfig" << endl;
+  cerr << "Error: " << cfg << " does not hold a BlockSolverConfig" << endl;
   exit( 1 );
   }
  bsc->apply( root );
@@ -359,6 +374,25 @@ int main( int argc , char ** argv )
         ( val <= 1e-6 ) ,
         "cutoff reached: status " + std::to_string( st ) +
         ", value " + std::to_string( val ) );
+
+ // the cutting-plane master, whose model of h() at the centre y = -1 is
+ // y + 1 / 2 , unbounded above on the domain y >= -1 of L()
+ const std::string boxed = "again in a bounded box";
+ st = solve( false , -1 , val , log , false , Inf< double >() ,
+             "BSPar-easy-cp.txt" );
+ if( verbose ) cout << log << endl;
+ check( ( st == Solver::kError ) &&
+        ( log.find( boxed ) != std::string::npos ) ,
+        "cutting-plane master unbounded by the model of h(): status " +
+        std::to_string( st ) );
+
+ // and the one of the easy region empty, still unbounded in the box
+ st = solve( true , 0 , val , log , false , Inf< double >() ,
+             "BSPar-easy-cp.txt" );
+ if( verbose ) cout << log << endl;
+ check( st == Solver::kUnbounded ,
+        "cutting-plane master, easy region empty: status " +
+        std::to_string( st ) );
 
  check( ( EasyProbe::Checked > 0 ) && ( EasyProbe::Bad == 0 ) ,
         "finite predicted decrease of h() in " +

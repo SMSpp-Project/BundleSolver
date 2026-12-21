@@ -4202,6 +4202,12 @@ void BundleSolver::FormD_once( void )
  // in this call, after a failure of the master Solver
  bool ds_level_off = false;
 
+ // 1 while the cutting-plane master found unbounded is solved again in a
+ // bounded box around the centre, 2 once it has been, 0 before; the
+ // unbounded direction of the easy components does not move x, that of the
+ // cutting-plane model of a hard component does [see easy_says_it()]
+ int cp_boxed = 0;
+
  for( ; ; )  // error-handling loop - - - - - - - - - - - - - - - - - - - - - -
  {           // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -4226,6 +4232,13 @@ void BundleSolver::FormD_once( void )
     const auto & bounds = box_of( i );
     Lbox[ i ] = bounds.first;
     Ubox[ i ] = bounds.second;
+    if( cp_boxed == 1 ) {  // [ L , U ] within 1 + | x_i | of the centre
+     const double c = std::clamp( double( Lambda[ i ] ) , Lbox[ i ] ,
+                                  Ubox[ i ] );
+     const double r = 1 + std::abs( c );
+     Lbox[ i ] = std::max( Lbox[ i ] , c - r );
+     Ubox[ i ] = std::min( Ubox[ i ] , c + r );
+     }
     }
    MasterPB->set_box( Lbox , Ubox );
 
@@ -4249,6 +4262,35 @@ void BundleSolver::FormD_once( void )
    // anything else is forwarded so the surrounding error-handling kicks in
    mps = ( rc == Solver::kOK || rc == Solver::kLowPrecision )
          ? Solver::kOK : rc;
+   }
+
+  /* The cutting-plane master solved again in a bounded box [see below]:
+   * the box bounds the cutting-plane models of the hard components, not a
+   * direction of the easy components that leaves x where it is, hence if
+   * the master is still unbounded the easy components say it, and
+   * otherwise the cuts do not bound the model, as without easy components.
+   * Anything else the boxed master gives proves nothing either. */
+  if( cp_boxed == 1 ) {
+   cp_boxed = 2;
+   const bool unbounded = UsesPrimalMaster()
+                          ? ( mps == Solver::kUnbounded )
+                          : ( mps == Solver::kInfeasible );
+   if( MasterPB ) {  // the box of the next master is [ L , U ] again
+    std::vector< double > Lbox( NumVar ) , Ubox( NumVar );
+    for( Index i = 0 ; i < NumVar ; ++i ) {
+     const auto & bounds = box_of( i );
+     Lbox[ i ] = bounds.first;
+     Ubox[ i ] = bounds.second;
+     }
+    MasterPB->set_box( Lbox , Ubox );
+    }
+   if( unbounded ) {
+    Result = kUnbounded;
+    return;
+    }
+   BLOG( 1 , std::endl << "Bundle::FormD: unbounded cutting-plane MP" );
+   Result = kError;
+   return;
    }
 
   /* With the trust region the primal MP may be empty only because its box
@@ -4409,8 +4451,9 @@ void BundleSolver::FormD_once( void )
 
   // an empty MP is an answer if the vertical linearizations make it so,
   // or if the easy components do at the first master after they changed;
-  // an unbounded one only in the latter case [see easy_says_it()]; after a
-  // failure of the MP Solver neither is believed
+  // an unbounded one only in the latter case [see easy_says_it()], and the
+  // cutting-plane one only if it still is in a bounded box [see below];
+  // after a failure of the MP Solver neither is believed
   const bool easy_answer = NrEasy && easy_says_it() && ( ! mp_failed );
 
   // with an empty bundle t is at dbltEmpty [see above], tMinor by default,
@@ -4453,6 +4496,17 @@ void BundleSolver::FormD_once( void )
    BLOG( 1 , std::endl << "Bundle::FormD: unbounded cutting-plane MP" );
    Result = kError;
    return;
+   }
+
+  // the cutting-plane master with hard components can be unbounded because
+  // of their models as well as of the easy components: it is solved again
+  // in a bounded box, where only the latter can make it unbounded
+  if( primal_unbounded && easy_answer && ( NrEasy < NrFi ) &&
+      ( trust_region_radius() == INFshift ) && ( ! cp_boxed ) ) {
+   cp_boxed = 1;
+   BLOG( 2 , std::endl << "Bundle::FormD: unbounded cutting-plane MP, "
+                          "solving it again in a bounded box" );
+   continue;
    }
 
   if( primal_unbounded ) {            // the MP is (primal) unbounded

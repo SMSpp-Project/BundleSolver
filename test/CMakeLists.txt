@@ -165,7 +165,8 @@ if (TARGET SMS++::MILPSolver)
     target_link_libraries(easy_tminor_test PRIVATE
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
-    # it reads BSPar-easy.txt and MPBCfg-easy.txt from the working directory
+    # it reads BSPar-easy.txt, BSPar-easy-cp.txt, BSCfg-easy.txt and
+    # MPBCfg-easy.txt from the working directory
     add_test(NAME easy_tminor_test
              COMMAND easy_tminor_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})

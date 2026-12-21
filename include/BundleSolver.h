@@ -1350,8 +1350,11 @@ public:
   *   t is, with either the primal or the dual MP: it is meant for
   *   Variable bounded by their box (e.g., binary), since the master is
   *   unbounded below as long as the cuts do not bound the model, which then
-  *   stops the method with kError. t, and all that moves it, has no effect,
-  *   and D*_t( z* ) is 0, so that the stopping test is Sigma* <=
+  *   stops the method with kError; with easy components as well, whose
+  *   direction of unboundedness is told apart by solving the master again
+  *   in a bounded box [see easy_says_it()], so that kUnbounded is returned
+  *   only if they make the problem unbounded. t, and all that moves it, has
+  *   no effect, and D*_t( z* ) is 0, so that the stopping test is Sigma* <=
   *   dblRelAcc * | Fi |, i.e., the gap between the value of the centre and
   *   the one of the master.
   *
@@ -3983,7 +3986,14 @@ public:
   * components included, being in the level constraint; it can be empty,
   * either because of the level, which relaxing the level tells apart, or
   * because of the easy region, which shows up as above. Without
-  * stabilization none of this holds, and the answer is always taken.
+  * stabilization none of this holds, and the answer is always taken for an
+  * empty master; an unbounded cutting-plane master may instead be so
+  * because of the cutting-plane models of the hard components, which prove
+  * nothing on f, and FormD() believes it only if the master solved again
+  * in a bounded box around the centre, which bounds those models but not a
+  * direction of the easy components with A v = 0, is still unbounded
+  * (with all the components easy the master is the problem itself, and it
+  * is always believed).
   * Two cases are excluded by FormD() even when this returns true: a master
   * that follows a failure of the master Solver in the same call, which is
   * the same error in disguise, and a master solved with an empty bundle,
