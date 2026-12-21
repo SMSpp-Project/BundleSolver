@@ -197,8 +197,9 @@ if (TARGET SMS++::MILPSolver)
     target_link_libraries(time_limit_test PRIVATE
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
-    # it reads BSPar-time.txt, BSCfg-cut.txt and MPBCfg-fail.txt from the
-    # working directory, and it is skipped without HiGHS
+    # it reads BSPar-time.txt, BSCfg-cut.txt, MPBCfg-fail.txt,
+    # MILPCfg-dual.txt and MILPCfg-int.txt from the working directory, and
+    # it is skipped without HiGHS
     add_test(NAME time_limit_test
              COMMAND time_limit_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
@@ -215,9 +216,9 @@ if (TARGET SMS++::MILPSolver)
     target_link_libraries(mp_recovery_test PRIVATE
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
-    # it reads BSPar-recovery.txt, BSCfg-cut.txt, MPBCfg-transient.txt and
-    # MPBCfg-int.txt from the working directory, and it is skipped without
-    # HiGHS
+    # it reads BSPar-recovery.txt, BSCfg-cut.txt, MPBCfg-transient.txt,
+    # MPBCfg-dual.txt, MILPCfg-dual.txt and MILPCfg-int.txt from the working
+    # directory, and it is skipped without HiGHS
     add_test(NAME mp_recovery_test
              COMMAND mp_recovery_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
@@ -237,9 +238,9 @@ if (TARGET SMS++::MILPSolver)
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
     # it reads BSPar-agg.txt, BSPar-agg-lp.txt, BSCfg-agg.txt, BSCfg-cut.txt,
-    # MPBCfg-agg.txt, MILPCfg-int.txt, BCfg-agg.txt, PFBCfg-agg.txt and
-    # PFCfg-agg.txt from the working directory, and it is skipped without
-    # HiGHS
+    # MPBCfg-agg.txt, MILPCfg-dual.txt, MILPCfg-int.txt, BCfg-agg.txt,
+    # PFBCfg-agg.txt and PFCfg-agg.txt from the working directory, and it is
+    # skipped without HiGHS
     add_test(NAME aggregation_test
              COMMAND aggregation_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})

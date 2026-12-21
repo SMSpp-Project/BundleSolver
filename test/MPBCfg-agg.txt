@@ -4,7 +4,7 @@
 # The master problem of the BundleSolver of BSPar-agg.txt: AggregateProbe,
 # the Solver of test_aggregation.cpp, which checks the rows of the master
 # before each call and the aggregate after it, and has the master solved by
-# the HiGHSMILPSolver registered after it [see MILPCfg-int.txt].
+# the HiGHSMILPSolver registered after it [see MILPCfg-dual.txt].
 #
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -26,7 +26,7 @@ HiGHSMILPSolver       # 2nd: the one that solves it
 *  # [none]  # it has no parameters to set
 
 # 2nd ComputeConfig - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-*MILPCfg-int.txt
+*MILPCfg-dual.txt
 
 # end of ComputeConfig - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # end of BlockSolverConfig - - - - - - - - - - - - - - - - - - - - - - - - -

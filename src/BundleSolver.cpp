@@ -1736,12 +1736,10 @@ void BundleSolver::set_Block( Block * block )
  //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // if the non-easy ComputeConfig is provided, apply it.
  //
- // in all cases, set the global pool size, *after* having configured them.
- // this is necessary in that with BPar2 == 0, BundleSolver just takes
- // whatever size of the global pool it finds in the C05Function (that may
- // have been just set by the non-easy ComputeConfig). with BPar2 > 0,
- // instead, BundleSolver ensures that the size of the global pool is *at
- // least* BPar2 by increasing it if it is below. this means that:
+ // in all cases, set the global pool size, *after* having configured them,
+ // since the non-easy ComputeConfig may have just set it: BundleSolver
+ // ensures that the size of the global pool is *at least* BPar2 (which is
+ // at least 2) by increasing it if it is below. this means that:
  // - BundleSolver never *decreases* the size of the global pool
  // - BundleSolver only uses the first BPar2 linearizations in each global
  //   pool; if there are more, the other ones are ignored

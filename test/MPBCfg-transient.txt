@@ -28,15 +28,13 @@ HiGHSMILPSolver       # 2nd: the one that answers after the failures
 *  # [none]  # it has no parameters to set
 
 # 2nd ComputeConfig - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+*MILPCfg-dual.txt +
 
-ComputeConfig # exact type of the ComputeConfig object
+1  # f_diff == 1 ==> only the entries below are changed
 
-1  # f_diff == 1 ==> all non-provided parameters are not changed
-
-2  # number of integer parameters
+1  # number of integer parameters
 
 # now all the integer parameters
-intLogVerb      0     # log verbosity of the MILPSolver
 intRelaxIntVars 1     # the continuous relaxation is solved
 
 0  # number of double parameters
@@ -65,7 +63,7 @@ intRelaxIntVars 1     # the continuous relaxation is solved
 # [none]
 
 # pointer to the "extra" Configuration
-*  # [none]  # no extra Configuration
+*  # [none]
 
 # end of ComputeConfig - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # end of BlockSolverConfig - - - - - - - - - - - - - - - - - - - - - - - - -
