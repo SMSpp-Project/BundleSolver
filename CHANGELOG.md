@@ -135,6 +135,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- a null step proven on part of the components needs the lower target to
+  be above the model at the trial point, so that it is proven by what the
+  components return: with an inexact oracle an aggregate linearization
+  error sigma* < 0 within the accuracy may give a model with no descent
+  (v* >= 0) that is above the target before any evaluation, and every
+  iteration was a null step that left the master problem as it was; the
+  backward pass of `batch-man0euvre` with the Lagrangian dual had the stage
+  10 of its 6th iteration stop at 10000 iterations because of it, and now
+  all the components are evaluated and a noise reduction increases t
+
 - an exception crossing `compute()` (e.g., of a component) ends the call
   with `kError` and leaves the `BundleSolver` unlocked, and the `Block`
   read-unlocked if it was read-locked to process the `Modification`, so

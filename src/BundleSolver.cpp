@@ -6054,7 +6054,9 @@ bool BundleSolver::MP_changes( Index wFi , bool insrtd , bool got ) const
  if( UpFiLmb1.back() < UpTrgt )
   return( true );
 
- if( insrtd && RifeqFi && ( LwFiLmb1.back() > LwTrgt ) )
+ if( insrtd && RifeqFi && ( LwFiLmb1.back() > LwTrgt ) &&
+     ( ( ! f_int_var.empty() ) || ( vStar.back() >= INFshift ) ||
+       ( LwTrgt > UpRifFi.back() + vStar.back() ) ) )
    // doing a NS without possibly evaluating all the components is inhibited
    // if the linearization errors are not computed w.r.t. the "true" value
    // of (every component of); this corresponds to the assumption in the
@@ -6068,7 +6070,12 @@ bool BundleSolver::MP_changes( Index wFi , bool insrtd , bool got ) const
    // condition to work when LwFiLmb1.back() == -INF == LwTrgt
    //
    // however, for a NS to guarantee no cycling, at least something must
-   // have been inserted (on top of all the other conditions)
+   // have been inserted (on top of all the other conditions), and the
+   // lower target must be above the model at Lambda1, so that what crosses
+   // it is what the components have returned: with an inexact oracle a
+   // negative Sigma within the accuracy may give v* >= 0, a model above
+   // the target that would "prove" the NS before any evaluation, and the
+   // same master solution would come back at every iteration
   return( true );
 
  // with integer Variable the linearization of wFi above the value the
