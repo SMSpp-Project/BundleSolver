@@ -6056,7 +6056,7 @@ bool BundleSolver::MP_changes( Index wFi , bool insrtd , bool got ) const
 
  if( insrtd && RifeqFi && ( LwFiLmb1.back() > LwTrgt ) &&
      ( ( ! f_int_var.empty() ) || ( vStar.back() >= INFshift ) ||
-       ( LwTrgt > UpRifFi.back() + vStar.back() ) ) )
+       ( LwTrgt >= UpRifFi.back() + vStar.back() ) ) )
    // doing a NS without possibly evaluating all the components is inhibited
    // if the linearization errors are not computed w.r.t. the "true" value
    // of (every component of); this corresponds to the assumption in the
@@ -6071,11 +6071,14 @@ bool BundleSolver::MP_changes( Index wFi , bool insrtd , bool got ) const
    //
    // however, for a NS to guarantee no cycling, at least something must
    // have been inserted (on top of all the other conditions), and the
-   // lower target must be above the model at Lambda1, so that what crosses
-   // it is what the components have returned: with an inexact oracle a
-   // negative Sigma within the accuracy may give v* >= 0, a model above
-   // the target that would "prove" the NS before any evaluation, and the
-   // same master solution would come back at every iteration
+   // lower target must not be below the model at Lambda1, so that what
+   // crosses it is what the components have returned: with an inexact
+   // oracle a negative Sigma within the accuracy may give v* > 0, a model
+   // above the target that would "prove" the NS before any evaluation,
+   // and the same master solution would come back at every iteration;
+   // with v* = 0 (e.g., the master is the stability centre itself after
+   // the recovery from its failures) the target is the model, and crossing
+   // it still takes a linearization above the model
   return( true );
 
  // with integer Variable the linearization of wFi above the value the

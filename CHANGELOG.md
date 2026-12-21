@@ -135,6 +135,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- a null step proven on part of the components needs the lower target not
+  below the model at the trial point, rather than strictly above it: with
+  v* = 0, as when the master problem is the stability centre after the
+  recovery from its failures, the target is the model, and the null step
+  was refused, which made `time_limit_test` end in kError in place of
+  kStopIter
+
 - a null step proven on part of the components needs the lower target to
   be above the model at the trial point, so that it is proven by what the
   components return: with an inexact oracle an aggregate linearization
