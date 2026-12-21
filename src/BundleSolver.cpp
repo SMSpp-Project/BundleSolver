@@ -8784,8 +8784,7 @@ Index BundleSolver::BStrategy( Index wFi )
   1e-12 * ( pure_level_aggregate ? std::abs( aggregate_mass )
                                : std::max( std::abs( aggregate_mass ) ,
 					   1.0 ) );
- if( ! std::isfinite( aggregate_mass ) ||
-     aggregate_mass <= aggregate_mass_eps )
+ if( ! std::isfinite( aggregate_mass ) )
   return( InINF );
 
  // the aggregate that goes into the global pool is made of the diagonal
@@ -8832,7 +8831,11 @@ Index BundleSolver::BStrategy( Index wFi )
   ( std::abs( diag_theta - lambda_mass ) <= aggregate_mass_eps )
   ? lambda_mass : diag_theta;
 
- const bool vertical_aggregate = ( diag_theta <= aggregate_mass_eps ) ||
+ // the diagonal aggregate needs the mass lambda, the vertical one only its
+ // own: with lambda = 0, as with all the mass on the global lower bound
+ // while the component has no diagonal item in base, it is vertical
+ const bool vertical_aggregate = ( aggregate_mass <= aggregate_mass_eps ) ||
+                                 ( diag_theta <= aggregate_mass_eps ) ||
                                  ( diag_norm <= aggregate_mass_eps );
  if( vertical_aggregate && ( vert_theta <= aggregate_mass_eps ) )
   // all the mass is on the lower bounds: the items in base have zero

@@ -70,7 +70,12 @@
  * vertical rows, which share its bundle with the diagonal ones, and each
  * run is also checked not to end for lack of room in the bundle.
  *
- * Three instances are solved, from seed on.
+ * Three instances are solved, from seed on, and then a fixed one whose
+ * starting point is out of the domain of the first component, which has no
+ * lower bound of its own: with the cutoff as the global lower bound, its
+ * bundle fills with vertical rows, all active, while the mass lambda of the
+ * diagonal rows is zero (all of it is on the global lower bound), and the
+ * first point in the domain needs their vertical aggregate to have room.
  *
  * \author Donato Meoli \n
  *         Dipartimento di Informatica \n
@@ -507,6 +512,11 @@ static void check( bool ok , const std::string & what )
 
 /*--------------------------------------------------------------------------*/
 
+/// the instance of FA, Fc, FH, Fe and Fb, the first component with lower
+/// bound lb0 and the second with - BND
+
+static AbstractBlock * build_block( double lb0 );
+
 /// an instance: n variables, K components of m pieces each, the first with
 /// nv vertical rows h^T x + e <= 0, with e < 0 so that 0 is in its domain
 
@@ -537,6 +547,43 @@ static AbstractBlock * make_block( Index n , Index m , Index nv ,
    hij = 10 * dis( rg );
   Fe[ i ] = - 3 + 2 * dis( rg );
   }
+
+ return( build_block( - BND ) );
+ }
+
+/*--------------------------------------------------------------------------*/
+
+/// the data of phase 0: 3 variables, 2 pieces per component, and the
+/// domain x_j <= - 0.5 - 0.1 j of the first component, which does not have
+/// the starting point 0
+
+static void phase0_data( void )
+{
+ FA = { { { 1 , 1 , 1 } , { -1 , 0 , 1 } } ,
+        { { 0 , 1 , -1 } , { 1 , -1 , 0 } } };
+ Fc = { { 0 , 0 } , { 0 , 1 } };
+ Fb = { 0.1 , 0.2 , 0.3 };
+ FH = { { 1 , 0 , 0 } , { 0 , 1 , 0 } , { 0 , 0 , 1 } };
+ Fe = { 0.5 , 0.6 , 0.7 };
+ }
+
+/*--------------------------------------------------------------------------*/
+
+/// the instance of phase 0, whose first component has no lower bound
+
+static AbstractBlock * make_phase0( void )
+{
+ phase0_data();
+ return( build_block( - Inf< double >() ) );
+ }
+
+/*--------------------------------------------------------------------------*/
+
+static AbstractBlock * build_block( double lb0 )
+{
+ const Index n = Fb.size();
+ const Index nv = FH.size();
+ const auto & b = Fb;
 
  auto root = new AbstractBlock();
  FP.assign( K , nullptr );
@@ -577,7 +624,8 @@ static AbstractBlock * make_block( Index n , Index m , Index nv ,
    std::fill( vert.end() - nv , vert.end() , true );
    }
   auto PF = new PolyhedralFunction( std::move( vars ) , std::move( A ) ,
-                                    std::move( c ) , - BND , true ,
+                                    std::move( c ) , k ? - BND : lb0 ,
+                                    true ,
                                     nullptr , std::move( vert ) );
   FP[ k ] = PF;
   auto objs = new FRealObjective( sub , PF );
@@ -591,8 +639,8 @@ static AbstractBlock * make_block( Index n , Index m , Index nv ,
 
 /*--------------------------------------------------------------------------*/
 
-/// the minimum of the last instance of make_block(), that of the linear
-/// program min { b^T x + sum_k v_k : v_k >= a_{ki}^T x + c_{ki} ,
+/// the minimum of the last instance of FA, Fc, FH, Fe and Fb, that of the
+/// linear program min { b^T x + sum_k v_k : v_k >= a_{ki}^T x + c_{ki} ,
 /// h_i^T x + e_i <= 0 , -1 <= x <= 1 } solved by the Solver of
 /// BSPar-agg-lp.txt
 
@@ -684,13 +732,15 @@ struct Run {
 
 /*--------------------------------------------------------------------------*/
 
-/// a run of the j-th BundleSolver of BSPar-agg.txt on a fresh instance, with
-/// the cutoff that a point reaches set to cut
+/// a run of the j-th BundleSolver of BSPar-agg.txt on a fresh instance, that
+/// of phase 0 if seed is the largest unsigned, with the cutoff that a point
+/// reaches set to cut
 
 static Run solve( Index n , Index m , Index nv , unsigned seed , Index j ,
                   double cut )
 {
- auto root = make_block( n , m , nv , seed );
+ auto root = ( seed == unsigned( -1 ) ) ? make_phase0()
+                                        : make_block( n , m , nv , seed );
  auto bsc = dynamic_cast< BlockSolverConfig * >(
                           Configuration::deserialize( "BSPar-agg.txt" ) );
  if( ! bsc ) {
@@ -811,6 +861,30 @@ int main( int argc , char ** argv )
 	   inst + ": the predicted decrease is the sum of those of the "
 	   "components (" + std::to_string( AggregateProbe::DecrErr ) + ")" );
     }
+  }
+
+ // phase 0, with the cutoff below the minimum as the global lower bound
+ phase0_data();
+ const double vlp = lp_value();
+ cout << "phase 0: minimum " << vlp << endl;
+ for( Index j = 0 ; j < std::size( NAME ) ; ++j ) {
+  const std::string inst = std::string( "phase 0 " ) + NAME[ j ];
+  const auto r = solve( 0 , 0 , 0 , unsigned( -1 ) , j , vlp - 1 );
+  cout << inst << ": " << r.status << ", value " << r.value << ", bound "
+       << r.bound << ", " << r.iters << " iterations" << endl;
+  check( r.mpfail || ( r.status != Solver::kError ) ,
+	 inst + ": the bundle always has room (" +
+	 std::to_string( r.status ) + ")" );
+  const double eps = TOL * std::max( 1.0 , std::abs( vlp ) );
+  check( r.bound <= vlp + eps ,
+	 inst + ": the bound is below the minimum (" +
+	 std::to_string( r.bound - vlp ) + ")" );
+  check( r.value >= vlp - eps ,
+	 inst + ": the value is above the minimum (" +
+	 std::to_string( r.value - vlp ) + ")" );
+  check( AggregateProbe::RowViol <= TOL ,
+	 inst + ": the rows are below the function (" +
+	 std::to_string( AggregateProbe::RowViol ) + ")" );
   }
 
  if( failed )

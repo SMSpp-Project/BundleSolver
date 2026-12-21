@@ -22,9 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for lack of room in the bundle; two more runs take two new rows per
   component at each point (`intBPar3`, with the local pool of
   `BCfg-agg.txt`), and the Solver of the master checks that the first row
-  of the last point evaluated is in it; `easy_tminor_test` checks that the
-  predicted decrease of its hard component is finite, by a Solver of the
-  master (`EasyProbe` of `MPBCfg-easy.txt`)
+  of the last point evaluated is in it; a last instance starts out of the
+  domain of a component with no lower bound of its own, whose bundle fills
+  with vertical items while the global lower bound, the cutoff, has all the
+  mass; `easy_tminor_test` checks that the predicted decrease of its hard
+  component is finite, by a Solver of the master (`EasyProbe` of
+  `MPBCfg-easy.txt`)
 
 - `m1_m2_test`, the condition | `dblm1` | <= `dblm2` with the two set in
   either order
@@ -284,7 +287,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a diagonal one, where a later item formed another one from the same
   multipliers; with the trust region a vertical item out of base is freed
   only if no diagonal one out of base can be, as `SimpleBStrat()` keeps
-  them
+  them; with a null mass lambda, as when the global lower bound takes all of
+  it while the bundle is full of vertical items in base, the vertical
+  aggregate is formed, which does not need lambda, where `BStrategy()` gave
+  no place and the run ended in kError
 
 - the condition | `dblm1` | <= `dblm2` is checked by `compute()`, which
   throws `std::invalid_argument` if it does not hold, instead of by
