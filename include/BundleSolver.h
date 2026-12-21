@@ -1127,11 +1127,17 @@ public:
   *            last iteration that the algorithm performs before stopping
   *            is a "serious step", but in general this is not guaranteed,
   *            whence the need for this parameter. Note that setting it
-  *            to 1 may be as expensive as computing all components is;
-  *            in particular it cannot work if the maximum time limit has
-  *            been exceeded already, and it may trigger a kStopTime
-  *            return status where a kOK would have been produced exactly
-  *            due to the cost of the extra compute()-tions.
+  *            to 1 may be as expensive as computing all components is.
+  *            This is done also after a kStopTime return, with no time
+  *            limit on that evaluation, which may therefore go beyond
+  *            dblMaxTime by the time of one evaluation of all the hard
+  *            components: the information of the components is then that
+  *            of the returned point after kOK, kStopIter, kStopTime and
+  *            kLowPrecision alike, as a dual solution taken from them
+  *            (e.g., by LagrangianDualSolver) needs to be at the point of
+  *            the bound [see CDASolver::has_dual_solution()]. Before SMS++
+  *            0.9.0 the time limit stopped this evaluation, kStopTime was
+  *            not followed by it, and it could turn a kOK into a kStopTime.
   *     bit 1: if 1, it makes it so that the function values stored in a
   *            BundleSolverState [see] are not trusted when it
   *            is put() back in BundleSolver. This causes the

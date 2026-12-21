@@ -40,6 +40,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- bit 0 of `intFrcLstSS` evaluates the hard components at the returned
+  point also after kStopTime, and with no time limit on that evaluation,
+  which may go beyond `dblMaxTime` by one evaluation of all of them: the
+  information of the components is then that of the returned point after
+  every return with a solution, as a dual solution taken from them (e.g.,
+  by `LagrangianDualSolver`) needs; before, a time limit reached in that
+  evaluation, or before it, left them at the last trial point
+
 - the Doxygen of `intTrgtMng` gives the cutoffs of each component in
   formula, those of the incremental bundle method of van Ackooij and
   Frangioni (2018), and the accuracies of bits 2 and 3

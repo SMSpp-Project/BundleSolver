@@ -1117,7 +1117,7 @@ int BundleSolver::compute( bool changedvars )
 
  if( f_int_var.empty() && ( FrcLstSS & 1 ) && ( ! CmptdinL ) &&
      ( ( Result == kOK ) || ( Result == kStopIter ) ||
-       ( Result == kLowPrecision ) ) ) {
+       ( Result == kStopTime ) || ( Result == kLowPrecision ) ) ) {
   BLOG( 1 , "            Recomputing the current point" << std::endl );
 
   UpFiLmb1 = UpFiLmb;
@@ -1137,6 +1137,19 @@ int BundleSolver::compute( bool changedvars )
   MPchgs = 0;  // != 0 if the MP is guaranteed to change enough after the
                // insertion of new information to ensure convergence
 
+  // the time limit does not stop this evaluation, which may go beyond it
+  // by the time of one evaluation of all the hard components: the value
+  // and the information of the components have to be those of the point
+  // returned also when the limit has stopped the method, so that a dual
+  // solution taken from the components is at the point of the bound
+  const auto max_time = MaxTime;
+  if( max_time < INFshift ) {
+   MaxTime = INFshift;
+   for( Index k = 0 ; k < NrFi ; ++k )
+    if( ! ( NrEasy && IsEasy[ k ] ) )
+     v_c05f[ k ]->set_par( dblMaxTime , INFshift );
+   }
+
   auto start = std::chrono::system_clock::now();
 
   auto cnt = InnerLoop( true );
@@ -1145,11 +1158,12 @@ int BundleSolver::compute( bool changedvars )
   std::chrono::duration< double > elapsed = end - start;
 
   tot_time += elapsed.count();
+  MaxTime = max_time;
 
   CmptdinL = ( cnt == NrFi - NrEasy );
 
   // not being able to compute all non-easy components is an error
-  if( ( ! CmptdinL ) && ( Result != kStopTime ) )
+  if( ! CmptdinL )
    Result = kError;
   }
 
