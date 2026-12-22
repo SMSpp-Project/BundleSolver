@@ -2,10 +2,11 @@
 ################################ makefile ####################################
 ##############################################################################
 #                                                                            #
-#   makefile of the internal BundleSolverML test                             #
+#   makefile of test (for BundleSolver)                                      #
 #                                                                            #
-#   Note: BundleSolverML requires Torch, hence this test can only be built   #
-#   if Torch is installed at $(Torch_ROOT) (see                              #
+#   Note: BundleSolverML_test, LSTMBlock_test and                            #
+#   BundleSolverMLCheckpoint_test require Torch, hence they can only be      #
+#   built if Torch is installed at $(Torch_ROOT) (see                        #
 #   extlib/makefile-default-paths-*)                                         #
 #                                                                            #
 #                             Antonio Frangioni                              #
@@ -14,8 +15,12 @@
 #                                                                            #
 ##############################################################################
 
-# module name
-NAME = BundleSolverML_test
+# module name: the testers that need Torch, then all the others
+MLNAME = BundleSolverML_test LSTMBlock_test BundleSolverMLCheckpoint_test
+NAME = $(MLNAME) zeroth_quadratic_test zeroth_quadratic_e2e_test \
+	xref_tol_test reattach_test integer_test cutoff_test \
+	linear_constraints_test easy_tminor_test partial_dual_test \
+	time_limit_test mp_recovery_test
 
 # basic directory
 DIR = .
@@ -42,22 +47,22 @@ default: release
 # debug target- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 debug: SW = $(SW_DEBUG)
-debug: $(DIR)/$(NAME)
+debug: $(NAME)
 
 # debug_asan target - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 debug_asan: SW = $(SW_DEBUG_ASAN)
-debug_asan: $(DIR)/$(NAME)
+debug_asan: $(NAME)
 
 # release target- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 release: SW = $(SW_RELEASE)
-release: $(DIR)/$(NAME)
+release: $(NAME)
 
 # clean target- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 clean::
-	rm -f $(DIR)/*.o $(DIR)/*~ $(DIR)/$(NAME)
+	rm -f $(DIR)/*.o $(DIR)/*~ $(NAME)
 
 # define & include the necessary modules- - - - - - - - - - - - - - - - - - -
 # each module outputs some macros to be used here:
@@ -70,7 +75,8 @@ clean::
 SMS++SDR = ../../SMS++
 include $(SMS++SDR)/lib/makefile-c
 
-# BundleSolver (embeds BundleSolverML when Torch is available)
+# BundleSolver, which already includes MILPSolver (and embeds BundleSolverML
+# when Torch is available)
 BNDSLVSDR = ..
 include $(BNDSLVSDR)/makefile-s
 
@@ -84,12 +90,53 @@ MLIB =  $(BNDSLVLIB) $(SMS++LIB)
 
 # without Torch there is no BundleSolverML to test
 ifneq ($(BNDSLVML),)
-$(DIR)/$(NAME): $(MOBJ) $(DIR)/test.o
-	$(CC) -o $(DIR)/$(NAME) $(DIR)/test.o $(MOBJ) $(MLIB) $(SW)
+$(DIR)/BundleSolverML_test: $(MOBJ) $(DIR)/test.o
+	$(CC) -o $@ $(DIR)/test.o $(MOBJ) $(MLIB) $(SW)
+
+$(DIR)/LSTMBlock_test: $(MOBJ) $(DIR)/LSTMBlock_test.o
+	$(CC) -o $@ $(DIR)/LSTMBlock_test.o $(MOBJ) $(MLIB) $(SW)
+
+$(DIR)/BundleSolverMLCheckpoint_test: $(MOBJ) \
+	$(DIR)/BundleSolverMLCheckpoint_test.o
+	$(CC) -o $@ $(DIR)/BundleSolverMLCheckpoint_test.o $(MOBJ) $(MLIB) \
+	$(SW)
 else
-$(DIR)/$(NAME):
-	@echo "$(NAME) is not built: Torch is not found [see Torch_ROOT]"
+$(MLNAME):
+	@echo "$@ is not built: Torch is not found [see Torch_ROOT]"
 endif
+
+$(DIR)/zeroth_quadratic_test: $(MOBJ) $(DIR)/test_zeroth_quadratic.o
+	$(CC) -o $@ $(DIR)/test_zeroth_quadratic.o $(MOBJ) $(MLIB) $(SW)
+
+$(DIR)/zeroth_quadratic_e2e_test: $(MOBJ) $(DIR)/test_zeroth_quadratic_e2e.o
+	$(CC) -o $@ $(DIR)/test_zeroth_quadratic_e2e.o $(MOBJ) $(MLIB) $(SW)
+
+$(DIR)/xref_tol_test: $(MOBJ) $(DIR)/test_xref_tol.o
+	$(CC) -o $@ $(DIR)/test_xref_tol.o $(MOBJ) $(MLIB) $(SW)
+
+$(DIR)/reattach_test: $(MOBJ) $(DIR)/test_reattach.o
+	$(CC) -o $@ $(DIR)/test_reattach.o $(MOBJ) $(MLIB) $(SW)
+
+$(DIR)/integer_test: $(MOBJ) $(DIR)/test_integer.o
+	$(CC) -o $@ $(DIR)/test_integer.o $(MOBJ) $(MLIB) $(SW)
+
+$(DIR)/cutoff_test: $(MOBJ) $(DIR)/test_cutoff.o
+	$(CC) -o $@ $(DIR)/test_cutoff.o $(MOBJ) $(MLIB) $(SW)
+
+$(DIR)/linear_constraints_test: $(MOBJ) $(DIR)/test_linear_constraints.o
+	$(CC) -o $@ $(DIR)/test_linear_constraints.o $(MOBJ) $(MLIB) $(SW)
+
+$(DIR)/easy_tminor_test: $(MOBJ) $(DIR)/test_easy_tminor.o
+	$(CC) -o $@ $(DIR)/test_easy_tminor.o $(MOBJ) $(MLIB) $(SW)
+
+$(DIR)/partial_dual_test: $(MOBJ) $(DIR)/test_partial_dual.o
+	$(CC) -o $@ $(DIR)/test_partial_dual.o $(MOBJ) $(MLIB) $(SW)
+
+$(DIR)/time_limit_test: $(MOBJ) $(DIR)/test_time_limit.o
+	$(CC) -o $@ $(DIR)/test_time_limit.o $(MOBJ) $(MLIB) $(SW)
+
+$(DIR)/mp_recovery_test: $(MOBJ) $(DIR)/test_mp_recovery.o
+	$(CC) -o $@ $(DIR)/test_mp_recovery.o $(MOBJ) $(MLIB) $(SW)
 
 # dependencies: every .o from its .cpp + every recursively included .h- - - -
 
@@ -102,6 +149,46 @@ MH =    $(SMS++H) $(BNDSLVH)
 # compile command
 
 $(DIR)/test.o: $(DIR)/test.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/LSTMBlock_test.o: $(DIR)/LSTMBlock_test.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/BundleSolverMLCheckpoint_test.o: \
+	$(DIR)/BundleSolverMLCheckpoint_test.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_zeroth_quadratic.o: $(DIR)/test_zeroth_quadratic.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_zeroth_quadratic_e2e.o: $(DIR)/test_zeroth_quadratic_e2e.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_xref_tol.o: $(DIR)/test_xref_tol.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_reattach.o: $(DIR)/test_reattach.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_integer.o: $(DIR)/test_integer.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_cutoff.o: $(DIR)/test_cutoff.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_linear_constraints.o: $(DIR)/test_linear_constraints.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_easy_tminor.o: $(DIR)/test_easy_tminor.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_partial_dual.o: $(DIR)/test_partial_dual.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_time_limit.o: $(DIR)/test_time_limit.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_mp_recovery.o: $(DIR)/test_mp_recovery.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 # distclean target- - - - - - - - - - - - - - - - - - - - - - - - - - - - - -

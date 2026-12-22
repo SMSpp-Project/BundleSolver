@@ -1,6 +1,7 @@
 # test
 
-A self-contained internal test which provides validation for
+The internal testers of `BundleSolver`; the first, `BundleSolverML_test`,
+is a self-contained internal test which provides validation for
 `BundleSolverML`, the `BundleSolver` variant whose step-size t is predicted
 by a neural network (implemented with the Torch C++ API) instead of the
 classical rule-based heuristics, trained online across successive solves.
@@ -27,8 +28,10 @@ that the shared-network mechanism (`set_shared_net()`, `get_shared_net()`,
 
 The reference (`BundleSolver`) and the ML (`BundleSolverML`) configurations
 are read from `BSPar.txt` and `BSPar-ML.txt` in the current directory, the
-latter including the ComputeConfig of `BSCfg-ML.txt`. The
-usage of the executable is the following:
+latter including the ComputeConfig of `BSCfg-ML.txt`; their master
+problems are solved by `GRBMILPSolver`, and without it the test ends with
+code 77, which `ctest` counts as a skip. The usage of the executable is the
+following:
 
        ./BundleSolverML_test [seed nvar dens epochs]
        seed:   pseudo-random generator seed [0]
@@ -40,12 +43,61 @@ A batch file is provided that runs a small set of tests with different sizes
 and seeds of the random generator; all these passing is a good sign that no
 regressions have been introduced in `BundleSolverML`.
 
-A makefile is also provided that builds the executable including the
-`BundleSolver` module and all its dependencies, i.e., only the core SMS++
-library (which is why it can be in the `BundleSolver` repo as opposed to the
-`tests` one). Note that `BundleSolverML` is only compiled into
-`BundleSolver` if Torch is available, see the BundleSolver README, hence this
-test requires Torch to be installed at `$(Torch_ROOT)` (makefile builds) or
+The other testers are the following; each reads its Configuration files
+from the current directory, and those whose master problem is solved by a
+`:MILPSolver` (the one in parentheses) that is not in the build end with
+code 77 as well.
+
+- `zeroth_quadratic_test` checks the arithmetic by which the primal master
+  problem carries the quadratic 0-th component ( rho / 2 ) || x ||^2 [see
+  `MasterProblemBlock::set_zeroth_quadratic()`], with no Solver;
+  `zeroth_quadratic_e2e_test` solves the same regularised risk with the
+  bundle and as one quadratic program, and compares (Gurobi).
+
+- `xref_tol_test` checks `dblMPXRefTol`: its default, its name, the values
+  it refuses.
+
+- `reattach_test` carries one `BundleSolver` across `Block` with different
+  0-th components, each value against that of a `BundleSolver` attached to
+  that `Block` only (Gurobi).
+
+- `integer_test` solves the bundle with a mixed-integer master problem
+  [see `intIntVars`] against the same problem written as one mixed-integer
+  program (HiGHS).
+
+- `cutoff_test` checks `dblUpCutOff` and `dblLwCutOff`, never reached,
+  reached and reached at the optimum, with the proximal, level and doubly
+  stabilized master problems (Gurobi).
+
+- `linear_constraints_test` checks the `FRowConstraint` of the `Block` in
+  the primal and in the dual master problem, under each stabilization and
+  form, against the Linear Program, also after changes between two calls
+  of `compute()` (Gurobi).
+
+- `easy_tminor_test` checks the verdict of the easy components at the first
+  master problem, whose bundle is empty and t is `dbltMinor` (Gurobi).
+
+- `partial_dual_test` checks that the positional and the "meta"
+  Configuration of `get_dual_solution()` give the important linearization
+  to the components they ask for, and only to them (Gurobi).
+
+- `time_limit_test` and `mp_recovery_test` give the master problem to a
+  Solver that fails, and check `dblMaxTime` and the recovery that empties
+  the bundle (HiGHS).
+
+- `LSTMBlock_test` and `BundleSolverMLCheckpoint_test` check the recurrent
+  layer of `BundleSolverML` and the round trip of its checkpoints (Torch,
+  built but not run by CMake).
+
+The examples of OSBDO are in [osbdo](osbdo/README.md).
+
+A makefile is also provided that builds all the executables including the
+`BundleSolver` module and all its dependencies, i.e., the core SMS++ library
+and `MILPSolver` (which is why it can be in the `BundleSolver` repo as
+opposed to the `tests` one); `make <tester>` builds one of them. Note that
+`BundleSolverML` is only compiled into `BundleSolver` if Torch is available,
+see the BundleSolver README, hence the three testers of `BundleSolverML`
+require Torch to be installed at `$(Torch_ROOT)` (makefile builds) or
 findable by `find_package(Torch)` (CMake builds).
 
 

@@ -383,6 +383,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   end with code 77, which `ctest` counts as a skip, in a build without that
   Solver, where they failed
 
+- `test/makefile` builds every tester of `test/CMakeLists.txt`, besides
+  `LSTMBlock_test` and `BundleSolverMLCheckpoint_test` when Torch is there,
+  and no longer only `BundleSolverML_test`
+
 - `BundleSolver`, `ParallelBundleSolver` and `BundleSolverML` keep in view
   all the `set_par()` and `get_*_par()` of their base, by index and by name,
   which those they redefine hid when the class is the static type of the
