@@ -1689,9 +1689,15 @@ void BundleSolver::set_Block( Block * block )
      // a component whose sub-Block has a weight [see v_c05w] is not easy:
      // the master would have to multiply by it both the Objective of the
      // inner Block and its coupling with the multipliers, while as a hard
-     // component it has it in its linearizations
+     // component it has it in its linearizations; nor is one whose
+     // LagBFunction has a weight of its own (e.g., the probability of the
+     // scenario of a unit that a recursive LagrangianDualSolver makes a
+     // component), which multiplies the Objective of the inner Block in
+     // the value of the LagBFunction and which the master, that registers
+     // the inner Block as a sub-Block of its own, would not see
      if( ( ! MILPs->get_num_integer_vars() ) &&
-	 ( ! MILPs->get_numquadrows() ) && ( cw( k ) == 1 ) ) {
+	 ( ! MILPs->get_numquadrows() ) && ( cw( k ) == 1 ) &&
+	 ( LagB->get_objective_weight() == 1 ) ) {
       // the master registers the inner Block of the easy component as a
       // sub-Block and reads its Objective whole, constant term included,
       // so nothing of its value has to be compensated for from outside
