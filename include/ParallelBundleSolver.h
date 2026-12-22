@@ -189,6 +189,10 @@ public:
  *
  *  @{ */
 
+ using BundleSolver::set_par;  // restore the hidden overloaded methods
+ using BundleSolver::get_int_par;
+ using BundleSolver::get_dbl_par;
+
  /// set the int parameters of ParallelBundleSolver
  /** Set the int parameters specific of ParallelBundleSolver, one of which
   * is a parameter of ThinComputeInterface that ParallelBundleSolver

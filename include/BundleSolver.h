@@ -702,6 +702,13 @@ public:
   }
 
 /*--------------------------------------------------------------------------*/
+ using CDASolver::set_par;  // restore the hidden overloaded methods
+ using CDASolver::get_int_par;
+ using CDASolver::get_dbl_par;
+ using CDASolver::get_str_par;
+ using CDASolver::get_vint_par;
+ using CDASolver::get_vstr_par;
+
  /// set the int parameters of BundleSolver
  /** Set the int parameters specific of BundleSolver, together with the
   * parameters of CDASolver that BundleSolver actually "listens to". Note

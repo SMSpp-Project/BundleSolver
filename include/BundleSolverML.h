@@ -580,6 +580,8 @@ class BundleSolverML : public BundleSolver
   * the global Torch RNG and re-initializes the privately-owned network. */
 
  using BundleSolver::set_par;  // keep the other set_par() overloads visible
+ using BundleSolver::get_int_par;
+ using BundleSolver::get_dbl_par;
 
  void set_par( idx_type par , int value ) override {
   switch( par ) {

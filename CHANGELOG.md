@@ -160,6 +160,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `BundleSolver`, `ParallelBundleSolver` and `BundleSolverML` keep in view
+  all the `set_par()` and `get_*_par()` of their base, by index and by name,
+  which those they redefine hid when the class is the static type of the
+  call (e.g., `set_par( "intMaxIter" , 5 )` did not compile)
+
 - a null step proven on part of the components needs the lower target not
   below the model at the trial point, rather than strictly above it: with
   v* = 0, as when the master problem is the stability centre after the
