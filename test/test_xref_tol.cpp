@@ -6,8 +6,9 @@
  * "lazy reference" of the displacement form of the master problem [see
  * MasterProblemBlock::set_xref_tol()]: its default 0, which is the plain
  * displacement form, its name in both directions, a value set and read
- * back, and the refusal of a negative value and of NaN. That the master
- * problem is the same for any value is checked by the tester of
+ * back, and the refusal of a negative value and of NaN; also, that the
+ * name of each vector-of-string parameter gives back its index. That the
+ * master problem is the same for any value is checked by the tester of
  * PolyhedralFunction, which has a BundleSolver with the lazy reference
  * among those it compares with the LP.
  *
@@ -86,6 +87,12 @@ int main( void )
  check( refused( bs , std::numeric_limits< double >::quiet_NaN() ) ,
         "NaN is refused" );
  check( bs.get_dbl_par( idx ) == 0 , "a refused value changes nothing" );
+
+ // the name of each vector-of-string parameter gives back its index
+ for( Solver::idx_type i = 0 ; i < bs.get_num_vstr_par() ; ++i )
+  check( bs.vstr_par_str2idx( bs.vstr_par_idx2str( i ) ) == i ,
+	 "the name '" + bs.vstr_par_idx2str( i ) + "' of vector-of-string "
+	 "parameter " + std::to_string( i ) + " gives back its index" );
 
  cout << ( failed ? RED( Shit happened!! ) : GREEN( All tests passed!! ) )
       << endl;

@@ -156,6 +156,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - when an item after the first of a call to the oracle finds no room in the
   bundle, it is dropped with a warning instead of ending the run in kError
 
+- bit 0 of `intFrcLstSS` evaluates the hard components at the returned
+  point also after kStopTime, and with no time limit on that evaluation,
+  which may go beyond `dblMaxTime` by one evaluation of all of them: the
+  information of the components is then that of the returned point after
+  every return with a solution, as a dual solution taken from them (e.g.,
+  by `LagrangianDualSolver`) needs; before, a time limit reached in that
+  evaluation, or before it, left them at the last trial point
+
 - the Doxygen of `intTrgtMng` gives the cutoffs of each component in
   formula, those of the incremental bundle method of van Ackooij and
   Frangioni (2018), and the accuracies of bits 2 and 3
@@ -238,6 +246,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   next to them only where there are any, and the installed run-time path is
   the one of `smspp_install_rpath()`, with no test on the system or on the
   compiler [see `SMSppModule.cmake` of SMS++]; CMake 3.24 or later is needed
+
+- the makefiles put `BundleSolverML` in a plugin of its own,
+  `obj/libBundleSolverML.so`, as CMake does, so that the library of the
+  module and whoever links it need no Torch, which is loaded only when
+  `BundleSolverML` is asked for [see `SMSppSOplugin` in
+  `lib/makefile-shared` of SMS++]
 
 ### Removed
 
@@ -345,6 +359,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   components not evaluated in the iteration no longer add to it the raw
   constant of their linearization in the master problem
 
+- a null step proven on part of the components needs the lower target not
+  below the model at the trial point, rather than strictly above it: with
+  v* = 0, as when the master problem is the stability centre after the
+  recovery from its failures, the target is the model, and the null step
+  was refused, which made `time_limit_test` end in kError in place of
+  kStopIter
+
+- a null step proven on part of the components needs the lower target to
+  be above the model at the trial point, so that it is proven by what the
+  components return: with an inexact oracle an aggregate linearization
+  error sigma* < 0 within the accuracy may give a model with no descent
+  (v* >= 0) that is above the target before any evaluation, and every
+  iteration was a null step that left the master problem as it was; the
+  backward pass of `batch-man0euvre` with the Lagrangian dual had the stage
+  10 of its 6th iteration stop at 10000 iterations because of it, and now
+  all the components are evaluated and a noise reduction increases t
+
+- an exception crossing `compute()` (e.g., of a component) ends the call
+  with `kError` and leaves the `BundleSolver` unlocked, and the `Block`
+  read-unlocked if it was read-locked to process the `Modification`, so
+  that the next `compute()` is no longer refused as called within itself
+
 - the Doxygen of `inttSPar1` says that the soft and hard t-strategies inhibit
   the decreases of t at a null step when |v*| <= tSPar2 EpsU eps, eps the
   accuracy of the stopping test, and that the hard one also sets t by the
@@ -381,6 +417,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `set_log()` comes before the Master Problem is built, as it does when
   the Solver is configured before its Block is set: before, it had none,
   and its `intLogVerb` printed nothing
+- in integer mode the lower bound of each component
+  [see `C05Function::get_global_lower_bound()`] is given to the master, as
+  in the continuous one, so that the master of the cutting-plane method is
+  not unbounded before the first linearization of a component; and a trial
+  point where a component is +INF no longer stops the method with
+  kLowPrecision as if the gap left were that of the master Solver: the
+  vertical linearizations cut it away and the master is solved again
 
 - A `C05FunctionMod` of type `GlobalPoolRemoved` with `shift()` NaN, which
   removes linearizations of a component whose value is no longer known
@@ -459,6 +502,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GroupModification` through references, and no longer through expressions
   with side effects inside `typeid`, and gives the status of an empty level
   refresh with no conditional between two enumerations
+- `Heuristic4` (bits 6-7 or 8-9 of `inttSPar1` at 11) divides by
+  ||g||^2 + 2 < g , d* > / t + ||z*||^2, as the reversal form of the
+  poorman's quasi-Newton update asks, rather than by ||g|| in place of
+  ||g||^2
+- `vstr_par_idx2str()` names `vstr_C05_SPAR_Vals` without a trailing
+  space, so that `vstr_par_str2idx()` takes the name back
 
 ## [0.8.0] - 2026-11-16
 

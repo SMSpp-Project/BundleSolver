@@ -548,6 +548,27 @@ int BundleSolver::compute( bool changedvars )
   }
 
  Result = kStillRunning;    // still working
+
+ // an exception (say, of a component) ends the call as an error, and leaves
+ // the BundleSolver unlocked, so that the next call is not taken for one
+ // within itself
+ class Leave {
+  public:
+   explicit Leave( BundleSolver & bs ) : f_bs( bs ) {}
+   ~Leave() {
+    if( f_on ) {
+     f_bs.Result = Solver::kError;
+     f_bs.unlock();
+     }
+    }
+   void dismiss( void ) { f_on = false; }
+   Leave( const Leave & ) = delete;
+   Leave & operator=( const Leave & ) = delete;
+  private:
+   BundleSolver & f_bs;
+   bool f_on = true;
+  } leave( *this );
+
  NRtMax = 0;                // no noise reduction yet in this call
  f_pool_rows = 0;           // nothing recovered from the pools yet
  f_pool_nss = 0;
@@ -573,12 +594,21 @@ int BundleSolver::compute( bool changedvars )
  while( num_outstanding_Modification() ) {
   bool owned = f_Block->is_owned_by( f_id );       // check if already locked
   if( ( ! owned ) && ( ! f_Block->read_lock() ) ) {  // if not read_lock now
+   leave.dismiss();                                 // [see below]
    Result = kBlockLocked;                           // return error on failure
    goto BundleSolver_error_return;
    }
 
-  // process any other Modification
-  process_outstanding_Modification();
+  // process any other Modification, giving the read_lock back also if an
+  // exception (say, a change that is not supported) comes first
+  try {
+   process_outstanding_Modification();
+   }
+  catch( ... ) {
+   if( ! owned )
+    f_Block->read_unlock();
+   throw;
+   }
 
   if( ! owned )             // if the Block was actually read_locked
    f_Block->read_unlock();  // read_unlock it
@@ -689,8 +719,7 @@ int BundleSolver::compute( bool changedvars )
          ( MPStbl != MasterProblemBlock::kTrustRegion ) &&
          ( MPStbl != MasterProblemBlock::kNone ) &&
          ( MPStbl != MasterProblemBlock::kLevel ) ) ) {
-    Result = kError;
-    unlock();
+    // the error and the unlock come from leave
     throw( std::logic_error( "BundleSolver::compute: integer Variable need "
                              "a primal proximal, trust-region, level or "
                              "cutting-plane Master Problem in raw form" ) );
@@ -1105,7 +1134,7 @@ int BundleSolver::compute( bool changedvars )
 
  if( f_int_var.empty() && ( FrcLstSS & 1 ) && ( ! CmptdinL ) &&
      ( ( Result == kOK ) || ( Result == kStopIter ) ||
-       ( Result == kLowPrecision ) ) ) {
+       ( Result == kStopTime ) || ( Result == kLowPrecision ) ) ) {
   BLOG( 1 , "            Recomputing the current point" << std::endl );
 
   UpFiLmb1 = UpFiLmb;
@@ -1125,6 +1154,19 @@ int BundleSolver::compute( bool changedvars )
   MPchgs = 0;  // != 0 if the MP is guaranteed to change enough after the
                // insertion of new information to ensure convergence
 
+  // the time limit does not stop this evaluation, which may go beyond it
+  // by the time of one evaluation of all the hard components: the value
+  // and the information of the components have to be those of the point
+  // returned also when the limit has stopped the method, so that a dual
+  // solution taken from the components is at the point of the bound
+  const auto max_time = MaxTime;
+  if( max_time < INFshift ) {
+   MaxTime = INFshift;
+   for( Index k = 0 ; k < NrFi ; ++k )
+    if( ! ( NrEasy && IsEasy[ k ] ) )
+     v_c05f[ k ]->set_par( dblMaxTime , INFshift );
+   }
+
   auto start = std::chrono::system_clock::now();
 
   auto cnt = InnerLoop( true );
@@ -1133,11 +1175,12 @@ int BundleSolver::compute( bool changedvars )
   std::chrono::duration< double > elapsed = end - start;
 
   tot_time += elapsed.count();
+  MaxTime = max_time;
 
   CmptdinL = ( cnt == NrFi - NrEasy );
 
   // not being able to compute all non-easy components is an error
-  if( ( ! CmptdinL ) && ( Result != kStopTime ) )
+  if( ! CmptdinL )
    Result = kError;
   }
 
@@ -1198,6 +1241,7 @@ int BundleSolver::compute( bool changedvars )
          << " evaluation_wall_seconds " << tot_time << std::endl;
   f_log->flags(flags);f_log->precision(precision);
  }
+ leave.dismiss();
  unlock();  // unlock the mutex
 
  return( Result );
@@ -3860,6 +3904,45 @@ void BundleSolver::sync_fictitious_LB( void )
 
 /*--------------------------------------------------------------------------*/
 
+void BundleSolver::component_lower_bounds( void )
+{
+ // collect and set individual lower bounds, if any: if the MPSolver
+ // accepts them, collect and if necessary set the individual
+ // lower bounds. note that if all of them are finite and the 0-th component
+ // is not there their sum would give an alternative valid global lower bound.
+ // however, the same information is already encoded in the individual bounds,
+ // hence it's of no use. The MasterProblemBlock accepts individual lower
+ // bounds on every component, so they are forwarded unconditionally.
+
+ for( Index k = 0 ; k < NrFi ; ++k ) {
+  if( NrEasy && IsEasy[ k ] )  // skip easy components
+   continue;
+
+  // get the lower bound out of the C05Function
+  auto LwrBndk = cw( k ) * ( f_convex ?   v_c05f[ k ]->get_global_lower_bound()
+                          :  - v_c05f[ k ]->get_global_upper_bound() );
+
+  // use it to update the lower estimate in Lambda
+  update_LwFiLambd( k , LwrBndk );
+
+  if( LwrBndk != LowerBound[ k ] ) {  // if it has changed
+   LowerBound[ k ] = LwrBndk;         // record the new value
+
+   // pass the raw lower bound to the master: MPB stores it as the
+   // native bound of its PFB and handles any required translation
+   // (gamma * LB term coefficient) internally as the reference
+   // F_k( x_bar ) evolves via set_reference. The legacy pre-shift
+   // " LwrBndk -= UpRifFi[ k ] " is gone, paralleling the removal of
+   // the per-cut alpha promotion in GetGi
+   if( MasterPB )
+    MasterPB->set_LB( hard_k( k ) , LwrBndk );
+   }
+  }
+
+ }  // end( BundleSolver::component_lower_bounds )
+
+/*--------------------------------------------------------------------------*/
+
 void BundleSolver::FormD( void )
 {
  // New oracle cuts change the recovery problem. Bound retries for an
@@ -4028,38 +4111,7 @@ void BundleSolver::FormD_once( void )
   tHasChgd = false;
   }
 
- // collect and set individual lower bounds, if any - - - - - - - - - - - - -
- // if the MPSolver accepts them, collect and if necessary set the individual
- // lower bounds. note that if all of them are finite and the 0-th component
- // is not there their sum would give an alternative valid global lower bound.
- // however, the same information is already encoded in the individual bounds,
- // hence it's of no use. The MasterProblemBlock accepts individual lower
- // bounds on every component, so they are forwarded unconditionally.
-
- for( Index k = 0 ; k < NrFi ; ++k ) {
-  if( NrEasy && IsEasy[ k ] )  // skip easy components
-   continue;
-
-  // get the lower bound out of the C05Function
-  auto LwrBndk = cw( k ) * ( f_convex ?   v_c05f[ k ]->get_global_lower_bound()
-                          :  - v_c05f[ k ]->get_global_upper_bound() );
-
-  // use it to update the lower estimate in Lambda
-  update_LwFiLambd( k , LwrBndk );
-
-  if( LwrBndk != LowerBound[ k ] ) {  // if it has changed
-   LowerBound[ k ] = LwrBndk;         // record the new value
-
-   // pass the raw lower bound to the master: MPB stores it as the
-   // native bound of its PFB and handles any required translation
-   // (gamma * LB term coefficient) internally as the reference
-   // F_k( x_bar ) evolves via set_reference. The legacy pre-shift
-   // " LwrBndk -= UpRifFi[ k ] " is gone, paralleling the removal of
-   // the per-cut alpha promotion in GetGi
-   if( MasterPB )
-    MasterPB->set_LB( hard_k( k ) , LwrBndk );
-   }
-  }
+ component_lower_bounds();
 
  // collect and set the global lower bound, if any- - - - - - - - - - - - - -
  // note: this used to be done elsewhere, in particular after each function
@@ -5543,6 +5595,12 @@ bool BundleSolver::integer_start( double & tot_time , long & tot_NrEvls )
 
 int BundleSolver::integer_direction( void )
 {
+ // the lower bounds of the components bound the master, as they do in
+ // the continuous method [see FormD_once()], which is what keeps the
+ // cutting-plane master bounded before a component has any diagonal
+ // linearization, e.g., when the first point only has vertical ones
+ component_lower_bounds();
+
  if( f_int_level && f_int_centre && ( f_global_LB > -INFshift ) )
   return( integer_level_direction() );
 
@@ -5817,8 +5875,12 @@ bool BundleSolver::integer_step( void )
  f_int_global = f_int_cp;
  // the model is exact at the minimum of the cutting-plane master, which is
  // then no better than the centre: the gap left can only be that of the
- // master Solver, which has to be tighter than RelAcc
- if( f_int_cp && ( UpFiLmb1.back() <= f_int_model + max_error() ) ) {
+ // master Solver, which has to be tighter than RelAcc; a point where some
+ // component is +INF (say, a subproblem of a Benders decomposition that is
+ // infeasible there) has only given the vertical linearizations that cut it
+ // away, and the master is solved again
+ if( f_int_cp && ( UpFiLmb1.back() < INFshift ) &&
+     ( UpFiLmb1.back() <= f_int_model + max_error() ) ) {
   BLOG( 1 , " ~ stop due to the gap of the master" << std::endl );
   Result = kLowPrecision;
   return( false );
@@ -6410,7 +6472,9 @@ bool BundleSolver::MP_changes( Index wFi , bool insrtd , bool got ) const
  if( UpFiLmb1.back() < UpTrgt )
   return( true );
 
- if( insrtd && RifeqFi && ( LwFiLmb1.back() > LwTrgt ) )
+ if( insrtd && RifeqFi && ( LwFiLmb1.back() > LwTrgt ) &&
+     ( ( ! f_int_var.empty() ) || ( vStar.back() >= INFshift ) ||
+       ( LwTrgt >= UpRifFi.back() + vStar.back() ) ) )
    // doing a NS without possibly evaluating all the components is inhibited
    // if the linearization errors are not computed w.r.t. the "true" value
    // of (every component of); this corresponds to the assumption in the
@@ -6424,7 +6488,15 @@ bool BundleSolver::MP_changes( Index wFi , bool insrtd , bool got ) const
    // condition to work when LwFiLmb1.back() == -INF == LwTrgt
    //
    // however, for a NS to guarantee no cycling, at least something must
-   // have been inserted (on top of all the other conditions)
+   // have been inserted (on top of all the other conditions), and the
+   // lower target must not be below the model at Lambda1, so that what
+   // crosses it is what the components have returned: with an inexact
+   // oracle a negative Sigma within the accuracy may give v* > 0, a model
+   // above the target that would "prove" the NS before any evaluation,
+   // and the same master solution would come back at every iteration;
+   // with v* = 0 (e.g., the master is the stability centre itself after
+   // the recovery from its failures) the target is the model, and crossing
+   // it still takes a linearization above the model
   return( true );
 
  // with integer Variable the linearization of wFi above the value the

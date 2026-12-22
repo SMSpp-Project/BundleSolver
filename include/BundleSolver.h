@@ -1194,11 +1194,17 @@ public:
   *            last iteration that the algorithm performs before stopping
   *            is a "serious step", but in general this is not guaranteed,
   *            whence the need for this parameter. Note that setting it
-  *            to 1 may be as expensive as computing all components is;
-  *            in particular it cannot work if the maximum time limit has
-  *            been exceeded already, and it may trigger a kStopTime
-  *            return status where a kOK would have been produced exactly
-  *            due to the cost of the extra compute()-tions.
+  *            to 1 may be as expensive as computing all components is.
+  *            This is done also after a kStopTime return, with no time
+  *            limit on that evaluation, which may therefore go beyond
+  *            dblMaxTime by the time of one evaluation of all the hard
+  *            components: the information of the components is then that
+  *            of the returned point after kOK, kStopIter, kStopTime and
+  *            kLowPrecision alike, as a dual solution taken from them
+  *            (e.g., by LagrangianDualSolver) needs to be at the point of
+  *            the bound [see CDASolver::has_dual_solution()]. Before SMS++
+  *            0.9.0 the time limit stopped this evaluation, kStopTime was
+  *            not followed by it, and it could turn a kOK into a kStopTime.
   *     bit 1: if 1, it makes it so that the function values stored in a
   *            BundleSolverState [see] are not trusted when it
   *            is put() back in BundleSolver. This causes the
@@ -3353,7 +3359,7 @@ public:
  [[nodiscard]] const std::string & vstr_par_idx2str( idx_type idx )
   const override {
   static const std::array< std::string , 6 > vstr_pars_str = { "vstrCmpCfg" ,
-   "vstr_C05_SPAR_Names" , "vstr_C05_SPAR_Vals " , "vstr_C05_EI_SPAR_Names" ,
+   "vstr_C05_SPAR_Names" , "vstr_C05_SPAR_Vals" , "vstr_C05_EI_SPAR_Names" ,
    "vstr_C05_EI_SPAR_Vals" , "vstrNoEasy" };
 
   if( ( idx >= vstrLastParCDAS ) && ( idx < vstrLastBndSlvPar ) )
@@ -4127,6 +4133,14 @@ public:
 
  /// One master attempt; FormD() repeats it after a bounded level restart.
  void FormD_once( void );
+
+ /// gives the master the global lower bounds of the components
+ /** Reads the global lower bound of each component that is not easy [see
+  * C05Function::get_global_lower_bound()] and gives the master those that
+  * have changed, before it is solved: by FormD_once() in the continuous
+  * method and by integer_direction() in the integer one. */
+
+ void component_lower_bounds( void );
 
  /// Invalidate an unusable aggregate and request a fresh proximal probe.
  void recover_level_master( const char * reason );
