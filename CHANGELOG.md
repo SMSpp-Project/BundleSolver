@@ -38,6 +38,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it, is chosen by `classname()`, all of them if the Block of the Solver is;
   `partial_dual_test` checks it next to the positional format
 
+- bit 3 of `intRstAlg`: a component whose change is only known to lie in
+  an interval [ lo , hi ] at every point [see `FunctionMod::shift_lower()`],
+  as that of a `LagBFunction` whose costs change, moves the lower estimates
+  and the global lower bound by lo rather than dropping them, and in the
+  next call a value at the stability centre within the accuracy of the
+  bound so kept stops it; 0 by default, which only reads `shift()`
+
 ### Changed
 
 - with `intMLLoss` 0, `BundleSolverML` records at each iteration only the
