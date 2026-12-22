@@ -43,10 +43,11 @@ if (Torch_FOUND)
     smspp_copy_runtime(${modName}ML_test)
 
     # the test reads BSPar.txt, BSPar-ML.txt and BSCfg-ML.txt from the working
-    # directory
+    # directory, and it is skipped without Gurobi
     add_test(NAME ${modName}ML_test
              COMMAND ${modName}ML_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(${modName}ML_test PROPERTIES SKIP_RETURN_CODE 77)
 
 endif ()
 
@@ -68,10 +69,12 @@ if (TARGET SMS++::MILPSolver)
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
     # the test reads BSPar-rho.txt and MPBCfg-rho.txt from the working
-    # directory
+    # directory, and it is skipped without Gurobi
     add_test(NAME zeroth_quadratic_e2e_test
              COMMAND zeroth_quadratic_e2e_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(zeroth_quadratic_e2e_test PROPERTIES
+                         SKIP_RETURN_CODE 77)
 endif ()
 
 # ----- the lazy reference of the master [see dblMPXRefTol] ----------------- #
@@ -96,10 +99,12 @@ if (TARGET SMS++::MILPSolver)
     target_link_libraries(reattach_test PRIVATE
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
-    # it reads BSPar-rho.txt and MPBCfg-rho.txt from the working directory
+    # it reads BSPar-rho.txt and MPBCfg-rho.txt from the working directory,
+    # and it is skipped without Gurobi
     add_test(NAME reattach_test
              COMMAND reattach_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(reattach_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
 # ----- the integer Variable [see intIntVars] ------------------------------- #
@@ -113,10 +118,12 @@ if (TARGET SMS++::MILPSolver)
     # the test reads BSPar-int.txt, BSPar-int-prox.txt, BSPar-relax.txt,
     # BSPar-par.txt, BSPar-int-upcut.txt, BSCfg-int.txt, BSCfg-int-prox.txt,
     # BSCfg-par.txt, MPBCfg-int.txt, MPBCfg-int-upcut.txt,
-    # MPBCfg-int-upcut-lp.txt and MILPCfg-int.txt from the working directory
+    # MPBCfg-int-upcut-lp.txt and MILPCfg-int.txt from the working directory,
+    # and it is skipped without HiGHS
     add_test(NAME integer_test
              COMMAND integer_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(integer_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
 # ----- the cutoffs [see dblUpCutOff and dblLwCutOff] ----------------------- #
@@ -129,10 +136,11 @@ if (TARGET SMS++::MILPSolver)
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
     # the test reads BSPar-cutoff.txt, BSCfg-cut.txt and MPBCfg.txt from the
-    # working directory
+    # working directory, and it is skipped without Gurobi
     add_test(NAME cutoff_test
              COMMAND cutoff_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(cutoff_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
 # ----- the Constraint of the Block ----------------------------------------- #
@@ -148,10 +156,13 @@ if (TARGET SMS++::MILPSolver)
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
     # the test reads BSPar-lc.txt, BSCfg-cut.txt, MPBCfg.txt, MPBCfg-qcp.txt
-    # and MILPCfg-MPB.txt from the working directory
+    # and MILPCfg-MPB.txt from the working directory, and it is skipped
+    # without Gurobi
     add_test(NAME linear_constraints_test
              COMMAND linear_constraints_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(linear_constraints_test PROPERTIES
+                         SKIP_RETURN_CODE 77)
 endif ()
 
 # ----- the verdict of the easy components at the first master -------------- #
@@ -166,10 +177,12 @@ if (TARGET SMS++::MILPSolver)
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
     # it reads BSPar-easy.txt, BSPar-easy-cp.txt, BSCfg-easy.txt and
-    # MPBCfg-easy.txt from the working directory
+    # MPBCfg-easy.txt from the working directory, and it is skipped without
+    # Gurobi
     add_test(NAME easy_tminor_test
              COMMAND easy_tminor_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(easy_tminor_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
 # ----- the part of the dual solution [see get_dual_solution()] ------------- #
@@ -181,10 +194,12 @@ if (TARGET SMS++::MILPSolver)
     target_link_libraries(partial_dual_test PRIVATE
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
-    # it reads BSPar.txt and MPBCfg.txt from the working directory
+    # it reads BSPar.txt and MPBCfg.txt from the working directory, and it is
+    # skipped without Gurobi
     add_test(NAME partial_dual_test
              COMMAND partial_dual_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(partial_dual_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
 # ----- the time limit while the master fails [see dblMaxTime] -------------- #

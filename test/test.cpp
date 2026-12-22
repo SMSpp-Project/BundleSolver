@@ -195,6 +195,13 @@ int main( int argc , char ** argv )
  // override the default terminate handler to print the exception message
  std::set_terminate( smspp_terminate );
 
+ // the master problems are Gurobi's [see MPBCfg.txt]
+ if( ! Solver::has_Solver( "GRBMILPSolver" ) ) {
+  std::cout << "GRBMILPSolver is not in this build: nothing to do"
+            << std::endl;
+  return( 77 );
+  }
+
  // reading command line parameters - - - - - - - - - - - - - - - - - - - - -
  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 

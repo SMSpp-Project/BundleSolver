@@ -360,6 +360,13 @@ static double solve_monolithic( const std::vector< bool > & integer ,
 
 int main( int argc , char ** argv )
 {
+ // the master problems are HiGHS's [see MPBCfg-int.txt]
+ if( ! Solver::has_Solver( "HiGHSMILPSolver" ) ) {
+  std::cout << "HiGHSMILPSolver is not in this build: nothing to do"
+            << std::endl;
+  return( 77 );
+  }
+
  const Index n = ( argc > 1 ) ? std::stoi( argv[ 1 ] ) : 6;
  const Index m = ( argc > 2 ) ? std::stoi( argv[ 2 ] ) : 12;
  const unsigned seed = ( argc > 3 ) ? std::stoi( argv[ 3 ] ) : 1;

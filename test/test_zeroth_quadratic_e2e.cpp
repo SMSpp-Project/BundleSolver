@@ -243,6 +243,14 @@ static double solve_monolithic( Index n , const std::vector< double > & rho ,
 
 int main( int argc , char ** argv )
 {
+ // the master problems and the quadratic program are Gurobi's [see
+ // MPBCfg-rho.txt]
+ if( ! Solver::has_Solver( "GRBMILPSolver" ) ) {
+  std::cout << "GRBMILPSolver is not in this build: nothing to do"
+            << std::endl;
+  return( 77 );
+  }
+
  const Index n = ( argc > 1 ) ? std::stoi( argv[ 1 ] ) : 5;
  const Index m = ( argc > 2 ) ? std::stoi( argv[ 2 ] ) : 8;
  const unsigned seed = ( argc > 3 ) ? std::stoi( argv[ 3 ] ) : 1;

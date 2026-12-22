@@ -323,6 +323,13 @@ static int solve( bool empty_X , double y0 , double & val ,
 
 int main( int argc , char ** argv )
 {
+ // the master problems are Gurobi's [see MPBCfg-easy.txt]
+ if( ! Solver::has_Solver( "GRBMILPSolver" ) ) {
+  std::cout << "GRBMILPSolver is not in this build: nothing to do"
+            << std::endl;
+  return( 77 );
+  }
+
  const bool verbose = ( argc > 1 );
  const std::string again = "solving again with t";
 

@@ -376,6 +376,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   components not evaluated in the iteration no longer add to it the raw
   constant of their linearization in the master problem
 
+- `BundleSolverML_test`, `zeroth_quadratic_e2e_test`, `reattach_test`,
+  `cutoff_test`, `linear_constraints_test`, `easy_tminor_test`,
+  `partial_dual_test` and the five `osbdo_*_test`, whose files name
+  `GRBMILPSolver`, and `integer_test`, whose files name `HiGHSMILPSolver`,
+  end with code 77, which `ctest` counts as a skip, in a build without that
+  Solver, where they failed
+
 - `BundleSolver`, `ParallelBundleSolver` and `BundleSolverML` keep in view
   all the `set_par()` and `get_*_par()` of their base, by index and by name,
   which those they redefine hid when the class is the static type of the

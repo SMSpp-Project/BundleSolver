@@ -73,7 +73,9 @@ its agents are geometric means, which no `:MILPSolver` represents.
 
 Every tester fails if the status of `BundleSolver` is not optimal or if its
 value differs from the reference by more than `tol` (default `1e-6`),
-relative to `max( 1 , | ref | )`.
+relative to `max( 1 , | ref | )`. The files below solve the subproblems,
+the master problem and the reference with `GRBMILPSolver`, so without it
+every tester ends with code 77, which `ctest` counts as a skip.
 
 - `gen_*.py` write the instances; with the default arguments they write the
   instances of the paper (of the notebooks of OSBDO for the intersection of

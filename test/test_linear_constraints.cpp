@@ -381,6 +381,14 @@ static void solve_all( const Data & d , Index n , const Instance & I ,
 
 int main( int argc , char ** argv )
 {
+ // the master problems and the Linear Program are Gurobi's [see
+ // MPBCfg.txt and MPBCfg-qcp.txt]
+ if( ! Solver::has_Solver( "GRBMILPSolver" ) ) {
+  std::cout << "GRBMILPSolver is not in this build: nothing to do"
+            << std::endl;
+  return( 77 );
+  }
+
  unsigned seed = 0;
  Index n = 10;
  Index m = 40;
