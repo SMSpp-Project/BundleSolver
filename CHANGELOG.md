@@ -40,6 +40,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- with `intMLLoss` 0, `BundleSolverML` records at each iteration only the
+  features, the scale and the type of the step and the best value of the
+  function, and no longer the subgradients of the bundle, their Gram
+  matrix, the linearization errors and z*, which entered neither the value
+  of the loss nor its gradient; the memory of a training no longer grows
+  with the bundle times the number of variables at each iteration, and the
+  losses and the weights learnt are the same; the comments and the Doxygen
+  of the loss say what it is, and those of `intMLWindow` say that a null
+  step enters it only as the last iteration of its window
+
 - bit 0 of `intFrcLstSS` evaluates the hard components at the returned
   point also after kStopTime, and with no time limit on that evaluation,
   which may go beyond `dblMaxTime` by one evaluation of all of them: the
