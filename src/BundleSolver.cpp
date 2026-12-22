@@ -6692,22 +6692,11 @@ bool BundleSolver::GetGi( Index wFi )
     }
    }
 
-  // helper: materialise a dense (NumVar-sized) physical copy of G1k either by
-  // scattering sparse coefficients into their global slots or, in dense mode,
-  // by a straight copy. MasterProblemBlock owns the conversion from this
-  // physical cut convention to the active primal/dual storage convention.
-  auto make_dense_g1 = [ & ]() -> std::vector< double > {
-   if( f_sparse_lambda ) {
-    std::vector< double > g( NumVar , 0.0 );
-    const auto & m = v_local2global[ wFi ];
-    for( Index li = 0 ; li < loc_NV ; ++li )
-     g[ m[ li ] ] = G1k[ li ];
-    return( g );
-    }
-   std::vector< double > g( NumVar );
-   for( Index j = 0 ; j < NumVar ; ++j )
-    g[ j ] = G1k[ j ];
-   return( g );
+  // helper: a physical copy of G1k as the master takes it [see master_cut()].
+  // MasterProblemBlock owns the conversion from this physical cut convention
+  // to the active primal/dual storage convention.
+  auto make_master_g1 = [ & ]() -> std::vector< double > {
+   return( master_cut( wFi , G1k , loc_NV ) );
    };
 
   // helper: accumulate G1k into the representative-subgradient sum G1,
@@ -6722,10 +6711,10 @@ bool BundleSolver::GetGi( Index wFi )
     vect_sum( G1 , G1k );
    };
 
-  auto dense_g = make_dense_g1();
+  auto master_g = make_master_g1();
   if( MasterPB ) {
    const int identical =
-    MasterPB->find_identical_cut( hard_k( wFi ) , dense_g , ! diagonal );
+    MasterPB->find_identical_cut( hard_k( wFi ) , master_g , ! diagonal );
    if( identical >= 0 )
     cp = Index( identical );
    }
@@ -6760,7 +6749,7 @@ bool BundleSolver::GetGi( Index wFi )
 
    const auto OldA1k = read_alpha_global( cp );
    const auto NewA1k =
-    MasterPB->get_stored_constant( hard_k( wFi ) , dense_g ,
+    MasterPB->get_stored_constant( hard_k( wFi ) , master_g ,
                                    Alfa1k_for_master , ! diagonal );
 
    assert( ( ItemVcblr[ cp ].first == wFi ) &&
@@ -6810,7 +6799,7 @@ bool BundleSolver::GetGi( Index wFi )
      // replace the cut at global bundle slot cp of HardCmps[ wFi ]
      // with the new ( G1k , Alfa1k ) pair
      MasterPB->modify_cut( hard_k( wFi ) , int( cp ) ,
-                           std::move( dense_g ) , Alfa1k_for_master );
+                           std::move( master_g ) , Alfa1k_for_master );
      }
 
     if( ! diagonal )   // a vertical row of the master has changed
@@ -6874,7 +6863,7 @@ bool BundleSolver::GetGi( Index wFi )
 
    // ( G1k , Alfa1k_for_master ) is the cut at slot wh of HardCmps[ wFi ]
    if( MasterPB )
-    MasterPB->add_cut( hard_k( wFi ) , int( wh ) , std::move( dense_g ) ,
+    MasterPB->add_cut( hard_k( wFi ) , int( wh ) , std::move( master_g ) ,
                        Alfa1k_for_master , ! diagonal );
 
    // now find a position in the global pool of component wFi where to store
@@ -7719,6 +7708,41 @@ void BundleSolver::DeleteMPB( void )
 
 /*--------------------------------------------------------------------------*/
 
+std::vector< double > BundleSolver::master_cut( Index k , const double * gk ,
+                                              Index loc_NV ) const
+{
+ if( ! f_sparse_lambda )
+  return( std::vector< double >( gk , gk + NumVar ) );
+
+ const auto & m = v_local2global[ k ];
+ if( MasterPB && MasterPB->has_hard_supports() ) {
+  // the map is increasing, hence the Variable not in the master come last
+  Index n = 0;
+  while( ( n < loc_NV ) && ( m[ n ] < NumVar ) )
+   ++n;
+  return( std::vector< double >( gk , gk + n ) );
+  }
+
+ std::vector< double > g( NumVar , 0.0 );
+ for( Index li = 0 ; li < loc_NV ; ++li )
+  if( m[ li ] < NumVar )
+   g[ m[ li ] ] = gk[ li ];
+ return( g );
+ }
+
+/*--------------------------------------------------------------------------*/
+
+// whether the cuts of the hard components are stored on their supports
+// [see MasterProblemBlock::configure()]; for the time being it is asked of
+// the environment, BUNDLE_MPB_LOCAL=1, so that the two can be compared
+static bool mpb_local_supports( void )
+{
+ const char * env = std::getenv( "BUNDLE_MPB_LOCAL" );
+ return( env && ( std::atoi( env ) != 0 ) );
+ }
+
+/*--------------------------------------------------------------------------*/
+
 void BundleSolver::InitMPB( void )
 {
  // configure() constructs the primal variables and Objective, so select the
@@ -7759,6 +7783,14 @@ void BundleSolver::InitMPB( void )
      easy_local2global.push_back( v_local2global[ k ] );
    }
 
+ // with the sparse Lambda, the cuts of each hard component may be stored on
+ // the Variable it depends on only [see MasterProblemBlock::configure()]
+ std::vector< std::vector< Index > > hard_local2global;
+ if( f_sparse_lambda && mpb_local_supports() )
+  for( Index k = 0 ; k < NrFi ; ++k )
+   if( ( IsEasy.size() != NrFi ) || ( ! IsEasy[ k ] ) )
+    hard_local2global.push_back( v_local2global[ k ] );
+
  const int n_hard = int( NrFi ) - int( easy_cmps.size() );
 
  // The MasterPB MP sense is dictated by the easy sub-Block grafted by
@@ -7794,7 +7826,8 @@ void BundleSolver::InitMPB( void )
                       ! f_convex ,
                       IsEasy ,
                       MPHScaling ,
-                      easy_local2global );
+                      easy_local2global ,
+                      hard_local2global );
 
  // the duals of the easy components are saved at each solve of the master
  // only if they are going to be asked for [see intDoEasy]
@@ -8057,14 +8090,7 @@ Index BundleSolver::BStrategy( Index wFi )
   if( ! f_convex )
    chgsign( gk.data() , loc_NV );
 
-  std::vector< double > g( NumVar , 0.0 );
-  if( f_sparse_lambda ) {
-   const auto & m = v_local2global[ wFi ];
-   for( Index li = 0 ; li < loc_NV ; ++li )
-    g[ m[ li ] ] = gk[ li ];
-   }
-  else
-   g = std::move( gk );
+  auto g = master_cut( wFi , gk.data() , loc_NV );
 
   const double alpha =
    rs( cw( wFi ) * fwFi->get_linearization_constant( gpp ) );
@@ -9174,25 +9200,25 @@ void BundleSolver::add_to_bundle( Index k , Index i )
  // the linearization in the global Variable: in sparse mode the C05Function
  // gives its coefficients in its own Variable, which are scattered to their
  // global slots through v_local2global[ k ]
- std::vector< double > G1( NumVar , 0.0 );
+ // New global coordinates are deliberately appended to the master only
+ // after all pending cut additions/replacements: their coefficients are
+ // installed by append_pending_variables() as PFB columns, hence they are
+ // left out here [see master_cut()]
+ std::vector< double > G1;
  if( f_sparse_lambda ) {
   const Index loc_NV = v_c05f[ k ]->get_num_active_var();
   std::vector< double > Gk( loc_NV );
   lin_coeffs( k , Gk.data() ,
                                                Range( 0 , loc_NV ) , i );
-  const auto & m = v_local2global[ k ];
-  for( Index li = 0 ; li < loc_NV ; ++li )
-   // New global coordinates are deliberately appended to the master only
-   // after all pending cut additions/replacements. Their coefficients are
-   // installed by append_pending_variables() as PFB columns.
-   if( m[ li ] < NumVar )
-    G1[ m[ li ] ] = Gk[ li ];
+  G1 = master_cut( k , Gk.data() , loc_NV );
   }
- else
+ else {
+  G1.resize( NumVar );
   lin_coeffs( k , G1.data() ,
                                                Range( 0 , NumVar ) , i );
+  }
  if( ! f_convex )
-  chgsign( G1.data() , NumVar );
+  chgsign( G1.data() , Index( G1.size() ) );
 
  // recover the physical raw constant. MasterPB owns the raw -> stored-b
  // translation/sign conversion for both diagonal and vertical cuts.
@@ -11077,11 +11103,15 @@ void BundleSolver::process_outstanding_Modification( void )
               "BundleSolver::process_outstanding_Modification: "
               "pending global Variable count is inconsistent" ) );
   MasterProblemBlock::AddedCutCoefficients coefficients;
+  // the new Variable entering the support of each hard component, if the
+  // master stores its cuts on it [see MasterProblemBlock::add_vars()]
+  std::vector< std::vector< Index > > new_support;
   if( MasterPB ) {
    coefficients.resize( NrFi - NrEasy );
 
    std::vector< Subset > local_indices;
    std::vector< std::vector< Index > > global_offsets;
+
    if( f_sparse_lambda ) {
     local_indices.resize( NrFi );
     global_offsets.resize( NrFi );
@@ -11108,6 +11138,13 @@ void BundleSolver::process_outstanding_Modification( void )
       local_indices[ k ].push_back( li );
       global_offsets[ k ].push_back( offset );
       }
+     }
+    if( MasterPB->has_hard_supports() ) {
+     new_support.resize( NrFi - NrEasy );
+     for( Index k = 0 ; k < NrFi ; ++k )
+      if( ! ( NrEasy && IsEasy[ k ] ) )
+       for( auto o : global_offsets[ k ] )
+        new_support[ hard_k( k ) ].push_back( first + o );
      }
     }
 
@@ -11162,7 +11199,8 @@ void BundleSolver::process_outstanding_Modification( void )
   if( MaxSol > 1 )
    LmbdBst.resize( NumVar , 0 );
   if( MasterPB )
-   MasterPB->add_vars( int( nadd ) , std::move( coefficients ) );
+   MasterPB->add_vars( int( nadd ) , std::move( coefficients ) ,
+                       new_support );
   };
 
  // at this point, the set of Variable in the BundleSolver/Master Problem

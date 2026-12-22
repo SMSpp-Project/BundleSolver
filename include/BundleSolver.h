@@ -3677,6 +3677,18 @@ public:
   }
 
  /*-------------------------------------------------------------------------*/
+ /// a cut of component k as the master takes it
+ /** \p gk holds the \p loc_NV coefficients of a cut of component k on its
+  * own Variable, i.e., on the global ones v_local2global[ k ] in sparse mode
+  * and on all of them otherwise. If the master stores the cuts on the
+  * supports of the components [see MasterProblemBlock::has_hard_supports()]
+  * the cut is given as it is, but for the Variable not in the master yet,
+  * which come last; otherwise it is scattered on the NumVar Variable. */
+
+ std::vector< double > master_cut( Index k , const double * gk ,
+                                   Index loc_NV ) const;
+
+ /*-------------------------------------------------------------------------*/
  /// index of component \p k among the "easy" ones
 
  /** The counterpart of hard_k() for the components MasterProblemBlock holds

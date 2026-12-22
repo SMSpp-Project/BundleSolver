@@ -147,6 +147,21 @@ if (TARGET SMS++::MILPSolver)
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 endif ()
 
+# ----- the supports of the hard components of the master ------------------- #
+# The same cuts in a master with rows on all the variables and in one with
+# the supports of the components, in the primal and in the dual form: the
+# two masters have to give the same results at each change
+if (TARGET SMS++::MILPSolver)
+    add_executable(mpb_supports_test test_mpb_supports.cpp)
+    target_link_libraries(mpb_supports_test PRIVATE
+                          SMS++::BundleSolver
+                          SMS++::MILPSolver)
+    # the test reads MPBCfg.txt from the working directory
+    add_test(NAME mpb_supports_test
+             COMMAND mpb_supports_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+endif ()
+
 # ----- the verdict of the easy components at the first master -------------- #
 # An easy LagBFunction next to a hard component, whose first master has an
 # empty bundle and t at dbltMinor: a master that is not unbounded at the

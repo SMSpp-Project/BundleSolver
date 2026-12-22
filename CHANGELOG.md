@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- the supports of the hard components in the master, asked for the time
+  being by `BUNDLE_MPB_LOCAL=1` in the environment: with sparse multipliers
+  each cut of a component is given to `MasterProblemBlock` on the Variable
+  of its multipliers alone (`master_cut()`), and `mpb_supports_test`
+  compares the master with dense rows and the one with the supports, primal
+  and dual, at each change
+
 - `test/osbdo/makefile`, which builds the four OSBDO testers
   `osbdo_{mcf,sc,ics,fl}_test`
 
