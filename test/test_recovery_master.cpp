@@ -277,6 +277,13 @@ static std::string status_name( int s )
 
 int main( int argc , char ** argv )
 {
+ // the master problems are Gurobi's [see MPBCfg.txt]
+ if( ! Solver::has_Solver( "GRBMILPSolver" ) ) {
+  std::cout << "GRBMILPSolver is not in this build: nothing to do"
+            << std::endl;
+  return( 77 );
+  }
+
  unsigned seed = 0;
  Index K = 4;
  Index n = 10;

@@ -55,7 +55,8 @@ code 77 as well.
   bundle and as one quadratic program, and compares (Gurobi).
 
 - `xref_tol_test` checks `dblMPXRefTol`: its default, its name, the values
-  it refuses.
+  it refuses; `m1_m2_test` checks that the condition | m1 | <= m2 on
+  `dblm1` and `dblm2`, set in either order, is checked by `compute()`.
 
 - `reattach_test` carries one `BundleSolver` across `Block` with different
   0-th components, each value against that of a `BundleSolver` attached to
@@ -84,6 +85,21 @@ code 77 as well.
 - `time_limit_test` and `mp_recovery_test` give the master problem to a
   Solver that fails, and check `dblMaxTime` and the recovery that empties
   the bundle (HiGHS).
+
+- `aggregation_test` aggregates a bundle of three items at almost each
+  iteration, with each stabilization of both forms of the master problem,
+  with and without a global lower bound, and checks the rows of the master
+  problem, the aggregated error and each bound against a Linear Program
+  (HiGHS).
+
+- `recovery_master_test` checks `dblRecMPThr` with a cutoff just below and
+  just above the optimal value: the important linearization of each
+  component is a convex combination, and the run is the same as without
+  the recovery master problem (Gurobi).
+
+- `tscale_test` solves the same polyhedral function at a few scales of its
+  value and of its variables, and checks that with `intTScale` the
+  iterations and the scaled value do not change (Gurobi).
 
 - `LSTMBlock_test` and `BundleSolverMLCheckpoint_test` check the recurrent
   layer of `BundleSolverML` and the round trip of its checkpoints (Torch,

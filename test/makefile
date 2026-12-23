@@ -18,9 +18,10 @@
 # module name: the testers that need Torch, then all the others
 MLNAME = BundleSolverML_test LSTMBlock_test BundleSolverMLCheckpoint_test
 NAME = $(MLNAME) zeroth_quadratic_test zeroth_quadratic_e2e_test \
-	xref_tol_test reattach_test integer_test cutoff_test \
+	xref_tol_test m1_m2_test reattach_test integer_test cutoff_test \
 	linear_constraints_test easy_tminor_test partial_dual_test \
-	time_limit_test mp_recovery_test
+	time_limit_test mp_recovery_test aggregation_test \
+	recovery_master_test tscale_test
 
 # basic directory
 DIR = .
@@ -114,6 +115,9 @@ $(DIR)/zeroth_quadratic_e2e_test: $(MOBJ) $(DIR)/test_zeroth_quadratic_e2e.o
 $(DIR)/xref_tol_test: $(MOBJ) $(DIR)/test_xref_tol.o
 	$(CC) -o $@ $(DIR)/test_xref_tol.o $(MOBJ) $(MLIB) $(SW)
 
+$(DIR)/m1_m2_test: $(MOBJ) $(DIR)/test_m1_m2.o
+	$(CC) -o $@ $(DIR)/test_m1_m2.o $(MOBJ) $(MLIB) $(SW)
+
 $(DIR)/reattach_test: $(MOBJ) $(DIR)/test_reattach.o
 	$(CC) -o $@ $(DIR)/test_reattach.o $(MOBJ) $(MLIB) $(SW)
 
@@ -137,6 +141,15 @@ $(DIR)/time_limit_test: $(MOBJ) $(DIR)/test_time_limit.o
 
 $(DIR)/mp_recovery_test: $(MOBJ) $(DIR)/test_mp_recovery.o
 	$(CC) -o $@ $(DIR)/test_mp_recovery.o $(MOBJ) $(MLIB) $(SW)
+
+$(DIR)/aggregation_test: $(MOBJ) $(DIR)/test_aggregation.o
+	$(CC) -o $@ $(DIR)/test_aggregation.o $(MOBJ) $(MLIB) $(SW)
+
+$(DIR)/recovery_master_test: $(MOBJ) $(DIR)/test_recovery_master.o
+	$(CC) -o $@ $(DIR)/test_recovery_master.o $(MOBJ) $(MLIB) $(SW)
+
+$(DIR)/tscale_test: $(MOBJ) $(DIR)/test_tscale.o
+	$(CC) -o $@ $(DIR)/test_tscale.o $(MOBJ) $(MLIB) $(SW)
 
 # dependencies: every .o from its .cpp + every recursively included .h- - - -
 
@@ -167,6 +180,9 @@ $(DIR)/test_zeroth_quadratic_e2e.o: $(DIR)/test_zeroth_quadratic_e2e.cpp $(MH)
 $(DIR)/test_xref_tol.o: $(DIR)/test_xref_tol.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
+$(DIR)/test_m1_m2.o: $(DIR)/test_m1_m2.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
 $(DIR)/test_reattach.o: $(DIR)/test_reattach.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
@@ -189,6 +205,15 @@ $(DIR)/test_time_limit.o: $(DIR)/test_time_limit.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 $(DIR)/test_mp_recovery.o: $(DIR)/test_mp_recovery.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_aggregation.o: $(DIR)/test_aggregation.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_recovery_master.o: $(DIR)/test_recovery_master.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_tscale.o: $(DIR)/test_tscale.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 # distclean target- - - - - - - - - - - - - - - - - - - - - - - - - - - - - -

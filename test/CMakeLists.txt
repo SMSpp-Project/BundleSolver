@@ -273,10 +273,11 @@ if (TARGET SMS++::MILPSolver)
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
     # the test reads BSPar-recmp.txt, BSCfg-cut.txt and MPBCfg.txt from the
-    # working directory
+    # working directory, and it is skipped without Gurobi
     add_test(NAME recovery_master_test
              COMMAND recovery_master_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(recovery_master_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
 # ----- the parameters of t relative to a reference value ------------------ #
@@ -289,10 +290,11 @@ if (TARGET SMS++::MILPSolver)
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
     # it reads BSPar-tscale.txt, BSCfg-cut.txt and MPBCfg.txt from the
-    # working directory
+    # working directory, and it is skipped without Gurobi
     add_test(NAME tscale_test
              COMMAND tscale_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(tscale_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
 # the examples of OSBDO, see osbdo/README.md

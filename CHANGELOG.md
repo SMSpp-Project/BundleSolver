@@ -378,10 +378,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `BundleSolverML_test`, `zeroth_quadratic_e2e_test`, `reattach_test`,
   `cutoff_test`, `linear_constraints_test`, `easy_tminor_test`,
-  `partial_dual_test` and the five `osbdo_*_test`, whose files name
-  `GRBMILPSolver`, and `integer_test`, whose files name `HiGHSMILPSolver`,
-  end with code 77, which `ctest` counts as a skip, in a build without that
-  Solver, where they failed
+  `partial_dual_test`, `recovery_master_test`, `tscale_test` and the five
+  `osbdo_*_test`, whose files name `GRBMILPSolver`, and `integer_test`,
+  whose files name `HiGHSMILPSolver`, end with code 77, which `ctest`
+  counts as a skip, in a build without that Solver, where they failed
 
 - `test/makefile` builds every tester of `test/CMakeLists.txt`, besides
   `LSTMBlock_test` and `BundleSolverMLCheckpoint_test` when Torch is there,
