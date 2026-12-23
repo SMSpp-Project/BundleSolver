@@ -260,6 +260,16 @@ if (TARGET SMS++::MILPSolver)
              COMMAND aggregation_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(aggregation_test PROPERTIES SKIP_RETURN_CODE 77)
+    # the domain of the first component cut by 5 and by 10 vertical rows,
+    # which share its bundle with the diagonal ones
+    add_test(NAME aggregation_test_vert5
+             COMMAND aggregation_test 0 10 40 5
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME aggregation_test_vert10
+             COMMAND aggregation_test 0 5 20 10
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(aggregation_test_vert5 aggregation_test_vert10
+                         PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
 # ----- the recovery master [see dblRecMPThr] ------------------------------- #

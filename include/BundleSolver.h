@@ -2707,8 +2707,10 @@ public:
   * may remove from its global pool some of them (say, those that are no
   * longer feasible for it) before the next compute() updates the bundle:
   * then the dual solution, which is made with them, cannot be given. Nor
-  * can it be when, for a component, no linearization has a nonzero
-  * multiplier, as a master problem that failed leaves them. */
+  * can it be when, for a component, no diagonal linearization has a
+  * positive multiplier (only vertical ones or the lower bounds are in the
+  * base, as also a master problem that failed leaves them): there is no
+  * point to combine. */
 
  bool has_dual_solution( void ) override;
 
@@ -2789,16 +2791,20 @@ public:
  /** Write the  "current" dual optimal solution in the Block. This is done
   * in two different ways for "easy" and "not easy" components:
   *
-  * - for "not easy" ones, the optimal solution of the master problem for
-  *   that component, which is a set of convex multipliers associated to
-  *   the linearizations currently in the pool, is used for forming the
-  *   "important linearization" of that component and adding them to the
-  *   corresponding linearizations pool; this is unless the optimal
-  *   aggregate linearization has been inserted in the bundle for other
-  *   reasons (making space in a full bundle), in which case the
+  * - for "not easy" ones, the optimal multipliers of the master problem
+  *   for the linearizations of that component, divided by the mass of the
+  *   diagonal ones, \f$ \lambda - \gamma_k \f$, so that the diagonal
+  *   coefficients are convex and the vertical ones conic on the same scale
+  *   [see MasterProblemBlock::get_aggregate_combination()], are used for
+  *   forming the "important linearization" of that component and adding
+  *   them to the corresponding linearizations pool; this is unless the
+  *   optimal aggregate linearization has been inserted in the bundle for
+  *   other reasons (making space in a full bundle), in which case the
   *   coefficients of the "important linearization" of that component are
-  *   just < 1 , index of the optimal aggregate linearization > (that is,
-  *   this costs nothing);
+  *   < 1 , index of the optimal aggregate linearization > and those of the
+  *   vertical linearizations of the base on the same scale (that is, this
+  *   costs nothing); with no diagonal linearization with a positive
+  *   multiplier the combination is empty [see has_dual_solution()];
   *
   * - for "easy" components, the dual solution for the dual problem that
   *   BundleSolver is solving is actually the primal optimal
@@ -2822,6 +2828,12 @@ public:
  void get_dual_solution_easy( Index k );
 
  void get_dual_solution_hard( Index k );
+
+ /// the tolerance on the masses of the rows of the aggregate
+ /** 1e-12 times the mass of the rows of each component, lambda (at least
+  * 1), or the multiplier of the level row in pure level. */
+
+ double aggregate_eps( void ) const;
 
 /*--------------------------------------------------------------------------*/
 
@@ -4879,6 +4891,13 @@ public:
  * stored in position whisZ[ k ], but the master problem has been re-solved
  * since and therefore Z[ k ] is no longer current. */
 
+ std::vector< LinearCombination > ZVert;
+ /**< ZVert[ k ] holds the pairs ( name in the bundle , coefficient ) of the
+  * vertical items in the base of the master that formed Z[ k ], their
+  * multipliers divided by the mass of the diagonal ones, as the dual
+  * solution has them [see get_dual_solution_hard()]; meaningful only while
+  * Zvalid[ k ], an item leaving the bundle leaving it too. */
+
  std::vector< bool > Zformed;  /**< Zformed[ k ] == true if an aggregate
                                 * of component k other than Z[ k ] has been
  * formed since the last master problem, i.e., a vertical one or a single
@@ -5495,6 +5514,18 @@ public:
  void InitMPB( void );
 
 /*--------------------------------------------------------------------------*/
+
+ /// the item to be replaced in a full bundle of component wFi
+ /** If all the items of component wFi are in base or not removable, they
+  * are replaced by their aggregate, which the C05Function stores in its
+  * global pool and the master gets back from there [see add_to_bundle()],
+  * as a new item is: the combination of the items of the base given by
+  * MasterProblemBlock::get_aggregate_combination(), i.e., the diagonal
+  * ones with their multipliers divided by their sum
+  * \f$ \lambda - \gamma_k \f$ (the vertical ones of the base stay in the
+  * bundle), or the vertical ones divided by theirs if there is no diagonal
+  * one, as with \f$ \lambda = 0 \f$. Returns the item to be replaced, InINF
+  * if there is none. */
 
  Index BStrategy( Index wFi );
 

@@ -28,6 +28,11 @@
  *   centre whose value is not known yet) changes no stored constant [see
  *   MasterProblemBlock::set_reference()];
  *
+ * - before each master problem, every row of the master, diagonal or
+ *   vertical, is a linearization in the global pool of its component, the
+ *   aggregates of a full bundle included, which are counted (they are the
+ *   rows that are neither pieces nor vertical rows of the data);
+ *
  * - before each master problem, the rows of the master that are pieces of a
  *   component give its value at the last point evaluated, i.e., the first
  *   new row of that point, the piece active there, is in the master, also
@@ -47,15 +52,24 @@
  *   MasterProblemBlock::get_component_mass()], and, when the global
  *   lower bound and the level row have no mass, the predicted decrease of
  *   the master is the sum of those of the components and of
- *   \f$ b^\top d^* \f$ [see MasterProblemBlock::get_FiBLambda()].
+ *   \f$ b^\top d^* \f$ [see MasterProblemBlock::get_FiBLambda()];
+ *
+ * - after each master problem, the combination of the rows of each
+ *   component that would replace them in a full bundle [see
+ *   MasterProblemBlock::get_aggregate_combination()] has nonnegative
+ *   coefficients summing to 1, of diagonal rows only or of vertical rows
+ *   only, and with all the rows its diagonal part sums to 1.
  *
  * The minimum of the problem is computed as that of a linear program, and
  * the bound of each run has to be below it and the value above it. The
  * status, the value and the bound of each run (a bundle of three items
  * converges slowly, and the runs stop at intMaxIter) and the largest
- * | lambda - 1 | of its master problems are printed, but the status is not
- * checked: the active set QP solver of HiGHS may fail on a master problem,
- * and then the run ends in kError.
+ * | lambda - 1 | of its master problems are printed, and the status is
+ * checked not to be kInfeasible or kUnbounded, the problem being feasible
+ * and bounded; kError is not checked against: the active set QP solver of
+ * HiGHS may fail on a master problem, and then the run ends in kError, and
+ * the checks that the bundle always has room and that the master has the
+ * row of the last point are skipped.
  *
  * The test is skipped (exit status 77) if HiGHSMILPSolver is not in the
  * build.
@@ -68,7 +82,8 @@
  *
  * With nv > 0 the domain of the first component is cut by nv random
  * vertical rows, which share its bundle with the diagonal ones, and each
- * run is also checked not to end for lack of room in the bundle.
+ * run is also checked not to end for lack of room in the bundle and to have
+ * aggregates in its master problems.
  *
  * Three instances are solved, from seed on, and then a fixed one whose
  * starting point is out of the domain of the first component, which has no
@@ -199,7 +214,10 @@ class AggregateProbe : public CDASolver {
   check_reference();
   check_rows();
   check_model();
-  return( real()->compute( changedvars ) );
+  const int rc = real()->compute( changedvars );
+  if( rc == kError )
+   ++MPErr;
+  return( rc );
   }
 
  bool has_var_solution( void ) override {
@@ -248,6 +266,24 @@ class AggregateProbe : public CDASolver {
  /// the largest error of the sum of the predicted decreases, relative
  static inline double DecrErr = 0;
 
+ /// the largest distance of a row of the master from the global pool of its
+ /// component, relative
+ static inline double PoolErr = 0;
+
+ /// the number of rows of the master that are neither pieces nor vertical
+ /// rows of the data, i.e., aggregates
+ static inline long AggRows = 0;
+
+ /// the largest | sum - 1 | of the coefficients of an aggregate combination
+ static inline double CombErr = 0;
+
+ /// the number of coefficients of an aggregate combination that are
+ /// negative or of a row of the wrong kind
+ static inline long CombBad = 0;
+
+ /// the number of master problems whose Solver returned kError
+ static inline long MPErr = 0;
+
  /// the largest | lambda - 1 | of a master problem
  static inline double LambdaDev = 0;
 
@@ -262,8 +298,8 @@ class AggregateProbe : public CDASolver {
  static inline double ModelGap = 0;
 
  static void reset( void ) {
-  RowViol = AggErr = DecrErr = LambdaDev = ModelGap = 0;
-  Rows = RefChg = 0;
+  RowViol = AggErr = DecrErr = LambdaDev = ModelGap = PoolErr = CombErr = 0;
+  Rows = RefChg = AggRows = CombBad = MPErr = 0;
   }
 
  SMSpp_insert_in_factory_h;
@@ -312,8 +348,9 @@ class AggregateProbe : public CDASolver {
    }
   }
 
- /// every diagonal row of the master, read back as the linearization
- /// ( g , alpha ) that add_cut() was given, against the function
+ /// every row of the master, read back as the linearization ( g , alpha )
+ /// that add_cut() was given, against the global pool of its component, and
+ /// every diagonal one against the function
 
  void check_rows( void ) {
   for( Index k = 0 ; k < K ; ++k )
@@ -345,19 +382,21 @@ class AggregateProbe : public CDASolver {
    }
 
   for( PolyhedralFunction::Index i = 0 ; i < pf.get_nrows() ; ++i ) {
-   if( pf.is_row_vertical( i ) )
-    continue;
+   const bool vert = pf.is_row_vertical( i );
    // the dual master stores - g [see MasterProblemBlock::add_cut()]
    std::vector< double > g( A[ i ] );
    if( ! mp->is_primal() )
     for( auto & gj : g )
      gj = - gj;
    // the stored constant is affine in the raw one
-   const double s0 = mp->get_stored_constant( int( k ) , g , 0.0 );
-   const double s1 = mp->get_stored_constant( int( k ) , g , 1.0 );
+   const double s0 = mp->get_stored_constant( int( k ) , g , 0.0 , vert );
+   const double s1 = mp->get_stored_constant( int( k ) , g , 1.0 , vert );
    if( s1 == s0 )
     continue;
    const double alpha = ( b[ i ] - s0 ) / ( s1 - s0 );
+   check_pool( k , g , alpha , vert );
+   if( vert )
+    continue;
    ++Rows;
    for( const auto & x : pts ) {
     double row = alpha;
@@ -371,6 +410,46 @@ class AggregateProbe : public CDASolver {
     RowViol = std::max( RowViol , viol );
     }
    }
+  }
+
+ /// the distance of the row ( g , alpha ) of the master from the closest
+ /// linearization of the same kind in the global pool of the k-th component,
+ /// and whether it is an aggregate, i.e., neither a piece nor a vertical row
+ /// of the data
+
+ void check_pool( Index k , const std::vector< double > & g , double alpha ,
+                  bool vert ) {
+  if( FP.size() != K )
+   return;
+  auto pf = FP[ k ];
+  const auto n = g.size();
+  auto dist = [ & ]( const std::vector< double > & h , double c ) {
+   double d = std::abs( alpha - c ) / std::max( 1.0 , std::abs( c ) );
+   for( Index j = 0 ; j < n ; ++j )
+    d = std::max( d , std::abs( g[ j ] - h[ j ] ) /
+                      std::max( 1.0 , std::abs( h[ j ] ) ) );
+   return( d );
+   };
+
+  double best = Inf< double >();
+  const auto np = pf->get_int_par( C05Function::intGPMaxSz );
+  std::vector< double > h( n );
+  for( Index p = 0 ; p < Index( np ) ; ++p ) {
+   if( ( ! pf->is_linearization_there( p ) ) ||
+       ( pf->is_linearization_vertical( p ) != vert ) )
+    continue;
+   pf->get_linearization_coefficients( h.data() ,
+                                      Function::Range( 0 , n ) , p );
+   best = std::min( best , dist( h , pf->get_linearization_constant( p ) ) );
+   }
+  PoolErr = std::max( PoolErr , best );
+
+  const auto & D = vert ? FH : FA[ k ];
+  const auto & c = vert ? Fe : Fc[ k ];
+  for( Index p = 0 ; p < ( ( vert && k ) ? 0 : D.size() ) ; ++p )
+   if( ( D[ p ].size() == n ) && ( dist( D[ p ] , c[ p ] ) <= 1e-9 ) )
+    return;
+  ++AggRows;
   }
 
  /// the rows of the master that are pieces of the component give its value
@@ -430,6 +509,8 @@ class AggregateProbe : public CDASolver {
                       ? mp->get_level_multiplier() : mp->get_lambda();
   if( ! mp->uses_pure_level_aggregation() )
    LambdaDev = std::max( LambdaDev , std::abs( mp->get_lambda() - 1 ) );
+  for( Index k = 0 ; k < K ; ++k )
+   check_combination( int( k ) , 1e-12 * std::max( 1.0 , std::abs( mass ) ) );
   if( ! ( mass > 1e-6 ) )
    return;
   for( Index k = 0 ; k < K ; ++k )
@@ -473,6 +554,31 @@ class AggregateProbe : public CDASolver {
   if( std::isfinite( sum ) && std::isfinite( v ) )
    DecrErr = std::max( DecrErr , std::abs( sum - v ) /
                        std::max( { 1.0 , std::abs( v ) , scale } ) );
+  }
+
+ /// the combination of the rows of the k-th component that would replace
+ /// them in a full bundle is a convex one of diagonal rows or of vertical
+ /// rows, and with all the rows its diagonal part is convex
+
+ void check_combination( int k , double eps ) {
+  auto mp = mpb();
+  for( bool all : { false , true } ) {
+   std::vector< std::pair< int , double > > comb;
+   const bool vertical = mp->get_aggregate_combination( k , comb , eps ,
+                                                        all );
+   if( comb.empty() )
+    continue;
+   double sum = 0;
+   for( const auto & [ slot , c ] : comb ) {
+    const bool diag = mp->is_subgradient( k , slot );
+    if( ( c < 0 ) || ( ( ! all ) && ( diag == vertical ) ) ||
+        ( all && vertical && diag ) )
+     ++CombBad;
+    if( diag != vertical )
+     sum += c;
+    }
+   CombErr = std::max( CombErr , std::abs( sum - 1 ) );
+   }
   }
 
  void check_aggregate( int k ) {
@@ -767,14 +873,19 @@ static Run solve( Index n , Index m , Index nv , unsigned seed , Index j ,
  Run r;
  r.mpfail = false;
  // the active set QP solver of HiGHS may fail on a master, and then
- // HiGHSMILPSolver throws: the run has no answer, which is not what is
- // checked here
+ // HiGHSMILPSolver returns kError or throws: the run has no answer, which
+ // is not what is checked here
  try {
   r.status = slvr->compute( false );
   }
  catch( std::runtime_error & e ) {
   cout << "the master Solver failed: " << e.what() << endl;
   r.status = Solver::kError;
+  r.mpfail = true;
+  }
+ if( AggregateProbe::MPErr > 0 ) {
+  cout << "the master Solver failed " << AggregateProbe::MPErr << " times"
+       << endl;
   r.mpfail = true;
   }
  r.value = slvr->get_var_value();
@@ -850,13 +961,30 @@ int main( int argc , char ** argv )
     check( r.value >= vlp - eps ,
 	   inst + ": the value is above the minimum (" +
 	   std::to_string( r.value - vlp ) + ")" );
+    check( ( r.status != Solver::kInfeasible ) &&
+	   ( r.status != Solver::kUnbounded ) ,
+	   inst + ": the run is not infeasible nor unbounded (" +
+	   std::to_string( r.status ) + ")" );
+    check( AggregateProbe::PoolErr <= TOL ,
+	   inst + ": the rows of the master are in the global pool (" +
+	   std::to_string( AggregateProbe::PoolErr ) + ")" );
+    if( nv )
+     check( AggregateProbe::AggRows > 0 ,
+	    inst + ": the master has aggregates (" +
+	    std::to_string( AggregateProbe::AggRows ) + ")" );
+    check( ( AggregateProbe::CombBad == 0 ) &&
+	   ( AggregateProbe::CombErr <= 1e-9 ) ,
+	   inst + ": the aggregates are convex combinations (" +
+	   std::to_string( AggregateProbe::CombBad ) + ", " +
+	   std::to_string( AggregateProbe::CombErr ) + ")" );
     if( nv )
      check( r.mpfail || ( r.status != Solver::kError ) ,
 	    inst + ": the bundle always has room (" +
 	    std::to_string( r.status ) + ")" );
-    check( AggregateProbe::ModelGap <= TOL ,
-	   inst + ": the master has the row of the last point (" +
-	   std::to_string( AggregateProbe::ModelGap ) + ")" );
+    if( ! r.mpfail )
+     check( AggregateProbe::ModelGap <= TOL ,
+	    inst + ": the master has the row of the last point (" +
+	    std::to_string( AggregateProbe::ModelGap ) + ")" );
     check( AggregateProbe::DecrErr <= TOL ,
 	   inst + ": the predicted decrease is the sum of those of the "
 	   "components (" + std::to_string( AggregateProbe::DecrErr ) + ")" );
@@ -875,6 +1003,18 @@ int main( int argc , char ** argv )
   check( r.mpfail || ( r.status != Solver::kError ) ,
 	 inst + ": the bundle always has room (" +
 	 std::to_string( r.status ) + ")" );
+  check( ( r.status != Solver::kInfeasible ) &&
+	 ( r.status != Solver::kUnbounded ) ,
+	 inst + ": the run is not infeasible nor unbounded (" +
+	 std::to_string( r.status ) + ")" );
+  check( AggregateProbe::PoolErr <= TOL ,
+	 inst + ": the rows of the master are in the global pool (" +
+	 std::to_string( AggregateProbe::PoolErr ) + ")" );
+  check( ( AggregateProbe::CombBad == 0 ) &&
+	 ( AggregateProbe::CombErr <= 1e-9 ) ,
+	 inst + ": the aggregates are convex combinations (" +
+	 std::to_string( AggregateProbe::CombBad ) + ", " +
+	 std::to_string( AggregateProbe::CombErr ) + ")" );
   const double eps = TOL * std::max( 1.0 , std::abs( vlp ) );
   check( r.bound <= vlp + eps ,
 	 inst + ": the bound is below the minimum (" +

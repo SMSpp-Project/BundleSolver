@@ -489,6 +489,10 @@ void BundleSolver::remove_cut_global( Index name )
  if( MasterPB && name < ItemVcblr.size() ) {
   const auto & loc = ItemVcblr[ name ];
   if( loc.second < Inf< Index >() ) {
+   // a vertical item next to the aggregate is no longer in the bundle
+   if( loc.first < ZVert.size() )
+    std::erase_if( ZVert[ loc.first ] ,
+                   [ name ]( const auto & p ) { return( p.first == name ); } );
    if( f_defer_cuts ) {
     if( v_deferred_cuts.size() < NrFi )
      v_deferred_cuts.resize( NrFi );
@@ -1933,6 +1937,7 @@ void BundleSolver::set_Block( Block * block )
  FreList = {};
  whisZ.resize( NrFi , InINF );
  Zvalid.resize( NrFi , false );
+ ZVert.resize( NrFi );
  Zformed.resize( NrFi , false );
 
  CurrNrEvls.resize( NrFi , 0 );
@@ -2749,33 +2754,35 @@ bool BundleSolver::has_dual_solution( void )
    continue;  // its dual solution is not made of linearizations
 
   if( Zvalid[ k ] ) {
-   // the optimal aggregated linearization is the only one used
+   // the optimal aggregated linearization and the vertical items of the
+   // base are the ones used [see get_dual_solution_hard()]
    if( ! v_c05f[ k ]->is_linearization_there(
 					   ItemVcblr[ whisZ[ k ] ].second ) )
     return( false );
+   for( const auto & p : ZVert[ k ] )
+    if( ! v_c05f[ k ]->is_linearization_there(
+					     ItemVcblr[ p.first ].second ) )
+     return( false );
    continue;
    }
 
   if( ! MasterPB )
    continue;
 
-  // the linearizations in the bundle with a nonzero multiplier, which make
+  // the linearizations in the bundle with a positive multiplier, which make
   // the dual solution [see get_dual_solution_hard()], must be in the pool,
-  // and there must be one at least: with none, as a master problem that
-  // failed leaves them, there is no convex combination to give
-  const auto & inv = InvItemVcblr[ k ];
-  bool any = false;
-  for( Index slot = 0 ; slot < Index( inv.size() ) ; ++slot ) {
-   const auto name = inv[ slot ];
-   if( ( name >= vBPar2.back() ) ||
-       ( MasterPB->get_theta( hard_k( k ) , int( name ) ) == 0 ) )
-    continue;
-   if( ! v_c05f[ k ]->is_linearization_there( slot ) )
-    return( false );
-   any = true;
-   }
-  if( ! any )
+  // and a diagonal one at least must be there: with only vertical ones or
+  // the lower bounds in the base, as also a master problem that failed
+  // leaves them, there is no point to combine
+  std::vector< std::pair< int , double > > comb;
+  if( MasterPB->get_aggregate_combination( hard_k( k ) , comb ,
+                                           aggregate_eps() , true ) ||
+      comb.empty() )
    return( false );
+  for( const auto & p : comb )
+   if( ! v_c05f[ k ]->is_linearization_there(
+					 ItemVcblr[ Index( p.first ) ].second ) )
+    return( false );
   }
 
  return( true );
@@ -2815,37 +2822,40 @@ void BundleSolver::get_dual_solution_hard( Index k )
  if( Zvalid[ k ] ) {
   // the optimal aggregated linearization for component k is in the
   // bundle (and, therefore, global pool) already: the optimal
-  // coefficients are very simple, it's just that one
-  lc.resize( 1 );
-  lc[ 0 ].first = ItemVcblr[ whisZ[ k ] ].second;
-  lc[ 0 ].second = 1;
+  // coefficients are very simple, it's just that one, with the vertical
+  // items of the base on the scale of the aggregate [see BStrategy()]
+  lc.emplace_back( ItemVcblr[ whisZ[ k ] ].second , 1 );
+  for( const auto & [ name , c ] : ZVert[ k ] )
+   lc.emplace_back( ItemVcblr[ name ].second , c );
   }
  else if( MasterPB ) {
-  // retrieve the optimal multipliers from MasterPB and copy them into the
-  // LinearCombination. The master indexes a cut by the global bundle name
-  // it was add_cut()-ed with, while a C05Function names a linearization by
-  // its position in the global pool: InvItemVcblr maps the latter into the
-  // former. The multipliers are scaled by the mass they share, so that the
-  // coefficients are those of a convex combination
-  const auto mass = MasterPB->uses_pure_level_aggregation()
-                    ? MasterPB->get_level_multiplier()
-                    : MasterPB->get_lambda();
-  const auto & inv = InvItemVcblr[ k ];
-  lc.reserve( inv.size() );
-  for( Index slot = 0 ; slot < Index( inv.size() ) ; ++slot ) {
-   const auto name = inv[ slot ];
-   if( name >= vBPar2.back() )
-    continue;  // the position in the global pool is not in the bundle
-   const auto th = MasterPB->get_theta( hard_k( k ) , int( name ) );
-   if( th == 0 )
-    continue;
-   lc.emplace_back( slot , mass > 0 ? th / mass : th );
-   }
+  // the multipliers of the master divided by the mass of the diagonal
+  // items, lambda - gamma_k, so that the diagonal coefficients are convex
+  // and the vertical ones conic on the same scale [see
+  // MasterProblemBlock::get_aggregate_combination()]; none if no diagonal
+  // item has a positive multiplier. The master names a cut by the global
+  // bundle name it was add_cut()-ed with, a C05Function a linearization by
+  // its position in the global pool
+  std::vector< std::pair< int , double > > comb;
+  if( ! MasterPB->get_aggregate_combination( hard_k( k ) , comb ,
+                                             aggregate_eps() , true ) )
+   for( const auto & [ name , c ] : comb )
+    lc.emplace_back( ItemVcblr[ Index( name ) ].second , c );
   }
+ std::sort( lc.begin() , lc.end() );
 
  v_c05f[ k ]->set_important_linearization( std::move( lc ) );
 
  }  // end( BundleSolver::get_dual_solution_hard() )
+
+/*--------------------------------------------------------------------------*/
+
+double BundleSolver::aggregate_eps( void ) const
+{
+ if( MasterPB->uses_pure_level_aggregation() )
+  return( 1e-12 * std::abs( MasterPB->get_level_multiplier() ) );
+ return( 1e-12 * std::max( std::abs( MasterPB->get_lambda() ) , 1.0 ) );
+ }
 
 /*--------------------------------------------------------------------------*/
 
@@ -8934,85 +8944,67 @@ Index BundleSolver::BStrategy( Index wFi )
  if( z_formed )  // the aggregate of the iteration is in the bundle: it is
   return( wh );   // safe to replace wh with anything the oracle provides
 
- // a valid Z[ wFi ] is not already in: aggregation has to be performed.
- // Walk InvItemVcblr[ wFi ] (the per-component slot list) collecting
- // ( name , theta ) pairs from MasterPB; the aggregation coefficients
- // are the optimal multipliers theta^k_i of the bundle B^k.
+ // a valid Z[ wFi ] is not already in: aggregation has to be performed,
+ // with the combination of the items in base that the master gives [see
+ // MasterProblemBlock::get_aggregate_combination()]: the diagonal items
+ // with their multipliers divided by their sum, the diagonal mass
+ // lambda - gamma_k, the individual lower bound of the component, which
+ // takes gamma_k, contributing nothing. A vertical item is stronger than a
+ // diagonal one, and an aggregate of vertical items is vertical, hence it
+ // is only built when there is no diagonal item in the base at all, which
+ // is the last resort
 
  if( ! MasterPB )
   return( wh );  // no master to query: fall back to the slot picked above
 
- const bool pure_level_aggregate = MasterPB->uses_pure_level_aggregation();
- const double aggregate_mass = pure_level_aggregate
+ const double aggregate_mass = MasterPB->uses_pure_level_aggregation()
                                ? MasterPB->get_level_multiplier()
                                : MasterPB->get_lambda();
- const double aggregate_mass_eps =
-  1e-12 * ( pure_level_aggregate ? std::abs( aggregate_mass )
-                               : std::max( std::abs( aggregate_mass ) ,
-					   1.0 ) );
  if( ! std::isfinite( aggregate_mass ) )
   return( InINF );
+ const double eps = aggregate_eps();
 
- // the aggregate that goes into the global pool is made of the diagonal
- // items alone, with the multipliers they have in the master problem
- // divided by their sum, the diagonal mass lambda - gamma_k [see below]:
- // the individual lower bound of the component takes gamma_k and
- // contributes nothing, its subgradient being the all-zero one. A vertical
- // item is stronger than a diagonal one, and an aggregate of vertical items
- // is vertical, hence it is only built when there is no diagonal item in
- // the base at all, which is the last resort
- LinearCombination diag;
- LinearCombination vert;
- diag.reserve( InvItemVcblr[ wFi ].size() );
- double diag_theta = 0;
- double vert_theta = 0;
- for( Index slot = 0 ; slot < InvItemVcblr[ wFi ].size() ; ++slot ) {
-  const auto name = InvItemVcblr[ wFi ][ slot ];
-  if( name >= vBPar2.back() )
-   continue;  // empty slot in the per-cmp pool
-  // the master indexes a cut by the global bundle name it was add_cut()-ed
-  // with, not by the per-component global-pool position
-  const auto th = MasterPB->get_theta( hard_k( wFi ) , int( name ) );
-  if( th <= 0 )
-   continue;
-  if( is_subgradient_global( name ) ) {
-   diag_theta += th;
-   diag.emplace_back( slot , th );
+ // the master names a cut by the global bundle name it was add_cut()-ed
+ // with, a C05Function a linearization by its position in the global pool
+ std::vector< std::pair< int , double > > comb;
+ bool vertical_aggregate =
+  MasterPB->get_aggregate_combination( hard_k( wFi ) , comb , eps , true );
+
+ // with lambda = 0, as with all the mass on the global lower bound, the
+ // multipliers of the diagonal items are errors: the aggregate is vertical
+ if( ( ! vertical_aggregate ) && ( aggregate_mass <= eps ) ) {
+  double vert_theta = 0;
+  for( auto & p : comb ) {
+   p.second = 0;
+   if( ! is_subgradient_global( Index( p.first ) ) ) {
+    p.second = MasterPB->get_theta( hard_k( wFi ) , p.first );
+    vert_theta += p.second;
+    }
    }
-  else {
-   vert_theta += th;
-   vert.emplace_back( slot , th );
-   }
+  if( ! ( vert_theta > eps ) )
+   comb.clear();
+  for( auto & p : comb )
+   p.second /= vert_theta;
+  vertical_aggregate = true;
   }
 
- // the diagonal multipliers sum to lambda - gamma_k, lambda = 1 - r + eta
- // (in pure level they carry the level mass eta, which is lambda there):
- // the combination is convex only if divided by that mass. Without an
- // individual lower bound and a level row it is the 1 - r the global lower
- // bound leaves, which is then used as such
- const double lambda_mass = pure_level_aggregate
-                            ? aggregate_mass
-                            : ( 1 - MasterPB->get_r() );
- const double diag_norm =
-  ( std::abs( diag_theta - lambda_mass ) <= aggregate_mass_eps )
-  ? lambda_mass : diag_theta;
+ LinearCombination coeff;   // by position in the global pool
+ LinearCombination zvert;   // the vertical items next to a diagonal one
+ for( const auto & p : comb ) {
+  if( p.second == 0 )
+   continue;
+  const auto name = Index( p.first );
+  if( vertical_aggregate || is_subgradient_global( name ) )
+   coeff.emplace_back( ItemVcblr[ name ].second , p.second );
+  else
+   zvert.emplace_back( name , p.second );
+  }
+ std::sort( coeff.begin() , coeff.end() );
 
- // the diagonal aggregate needs the mass lambda, the vertical one only its
- // own: with lambda = 0, as with all the mass on the global lower bound
- // while the component has no diagonal item in base, it is vertical
- const bool vertical_aggregate = ( aggregate_mass <= aggregate_mass_eps ) ||
-                                 ( diag_theta <= aggregate_mass_eps ) ||
-                                 ( diag_norm <= aggregate_mass_eps );
- if( vertical_aggregate && ( vert_theta <= aggregate_mass_eps ) )
+ if( coeff.empty() )
   // all the mass is on the lower bounds: the items in base have zero
   // multiplier, so wh can be replaced without any aggregation
   return( wh );
-
- LinearCombination coeff = vertical_aggregate ? std::move( vert )
-                                              : std::move( diag );
- const double norm = vertical_aggregate ? vert_theta : diag_norm;
- for( auto & p : coeff )
-  p.second /= norm;
 
  // a single item in the combination is its own aggregate: it is kept as it
  // is, as the aggregate of the iteration, and if it is wh another item in
@@ -9068,41 +9060,19 @@ Index BundleSolver::BStrategy( Index wFi )
  if( whZ == InINF )  // there is no removable item apart from wh
   return( InINF );   // nothing else to do except complaining very loudly
 
+ // the C05Function combines the linearizations into the one in the global
+ // pool position of whZ, and the master gets it back from there as it gets
+ // a new one [see add_to_bundle()], so that the row of the master is the
+ // one in the pool
+ const auto gpp = ItemVcblr[ whZ ].second;
+ inhibit_Modification( true );
+ v_c05f[ wFi ]->store_combination_of_linearizations( coeff , gpp );
+ inhibit_Modification( false );
+ add_to_bundle( wFi , gpp );
+
+ OOBase[ whZ ] = -1;  // it won't be removed in this iteration
+
  if( vertical_aggregate ) {
-  // the C05Function combines its vertical linearizations into the one in
-  // the global pool position of whZ, and the master gets it back from there
-  // exactly as GetGi() gets a new vertical one
-  const auto gpp = ItemVcblr[ whZ ].second;
-  auto fwFi = v_c05f[ wFi ];
-
-  inhibit_Modification( true );
-  fwFi->store_combination_of_linearizations( coeff , gpp );
-  inhibit_Modification( false );
-
-  const Index loc_NV = f_sparse_lambda ? fwFi->get_num_active_var() : NumVar;
-  std::vector< double > gk( loc_NV , 0.0 );
-  lin_coeffs( wFi , gk.data() , Range( 0 , loc_NV ) ,
-                                        gpp );
-  if( ! f_convex )
-   chgsign( gk.data() , loc_NV );
-
-  std::vector< double > g( NumVar , 0.0 );
-  if( f_sparse_lambda ) {
-   const auto & m = v_local2global[ wFi ];
-   for( Index li = 0 ; li < loc_NV ; ++li )
-    g[ m[ li ] ] = gk[ li ];
-   }
-  else
-   g = std::move( gk );
-
-  const double alpha =
-   rs( cw( wFi ) * fwFi->get_linearization_constant( gpp ) );
-
-  remove_cut_global( whZ );
-  MasterPB->add_cut( hard_k( wFi ) , int( whZ ) , std::move( g ) , alpha ,
-                     true );
-
-  OOBase[ whZ ] = -1;      // it won't be removed in this iteration
   Zformed[ wFi ] = true;  // the aggregate of the iteration is formed
   MPchgs = 2;              // a vertical row of the master has changed
 
@@ -9111,43 +9081,10 @@ Index BundleSolver::BStrategy( Index wFi )
   return( wh );
   }
 
- // tell the C05Function what is going to happen
- // note that this only happens when the bundle (for component wFi) is
- // "very full", and therefore also the global pool (for component wFi)
- // is such. The natural choice is to put the new aggregate linearization
- // in the same position in the global pool where whZ was.
- // materialise the V2 aggregate cut:
- //   g* = (1/mass) sum_i theta_i g_i
- //   a* = (1/mass) (sum_i theta_i a_i + gamma LB)
- // with the mass of the rows of the component, which makes it a convex
- // combination [see MasterProblemBlock::get_component_mass()];
- // get_aggregated_subgradient() already returns g*, i.e., it divides by it
- std::vector< double > tZ_buf =
-   MasterPB->get_aggregated_subgradient( hard_k( wFi ) );
- if( tZ_buf.empty() )
-  tZ_buf.assign( NumVar , 0.0 );
-
- const double Ai =
-  MasterPB->get_raw_aggregated_alpha_with_LB( hard_k( wFi ) ) /
-  MasterPB->get_component_mass( hard_k( wFi ) );
-
- // Read the complete aggregate before overwriting/removing its destination:
- // that destination may itself carry positive weight in the combination.
- inhibit_Modification( true );
- v_c05f[ wFi ]->store_combination_of_linearizations( coeff ,
-                                                   ItemVcblr[ whZ ].second );
- inhibit_Modification( false );
- remove_cut_global( whZ );
-
- // First remove any pre-existing cut at slot whZ, then re-add the
- // aggregated one
- MasterPB->remove_cut( hard_k( wFi ) , int( whZ ) );
- MasterPB->add_cut( hard_k( wFi ) , int( whZ ) , std::move( tZ_buf ) , Ai );
-
  whisZ[ wFi ] = whZ;      // Z[ wFi ] is in the bundle in position whZ
  Zvalid[ wFi ] = true;    // ... and it is valid
- OOBase[ whZ ] = -1;      // ... and it won't be removed in this iteration
  Xtra[ whZ ] = 0;         // ... and it is no extra item
+ ZVert[ wFi ] = std::move( zvert );  // the vertical items of the base
 
  BLOG( 2 , std::endl << "Aggregation performed into " << whZ );
 
@@ -9256,6 +9193,7 @@ void BundleSolver::guts_of_destructor( void )
  CurrNrEvls.clear();
 
  Zvalid.clear();
+ ZVert.clear();
  Zformed.clear();
  whisZ.clear();
  FreList = {};

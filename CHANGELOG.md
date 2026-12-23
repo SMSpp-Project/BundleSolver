@@ -25,7 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of the last point evaluated is in it; a last instance starts out of the
   domain of a component with no lower bound of its own, whose bundle fills
   with vertical items while the global lower bound, the cutoff, has all the
-  mass; `easy_tminor_test` checks that the predicted decrease of its hard
+  mass; the Solver of the master also checks that every row of the master
+  is a linearization in the global pool of its component, that with
+  vertical rows the master has aggregates and that the combination of
+  `MasterProblemBlock::get_aggregate_combination()` is a convex one, and
+  each run is checked not to end in `kInfeasible` or `kUnbounded`, while a
+  master Solver that returned `kError` is treated as one that threw; the
+  4th argument is 5 and 10 in `aggregation_test_vert5` and
+  `aggregation_test_vert10`; `easy_tminor_test` checks that the predicted decrease of its hard
   component is finite, by a Solver of the master (`EasyProbe` of
   `MPBCfg-easy.txt`)
 
@@ -148,6 +155,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bound so kept stops it; on by default [see Changed]
 
 ### Changed
+
+- `has_dual_solution()` is false when a hard component has no diagonal
+  linearization with a positive multiplier (only vertical ones or the lower
+  bounds in the base): there is no point to combine, while a combination of
+  vertical linearizations divided by lambda was given
 
 - when the bundle of a component is full, `BStrategy()` compares only items
   of the same kind: among those out of base for the longest time a
@@ -284,6 +296,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cmake/FindCPLEX.cmake` and `cmake/FindGUROBI.cmake`, which nothing used
 
 ### Fixed
+
+- the diagonal aggregate of a full bundle enters the master problem as the
+  row given to the global pool, the diagonal items of the base divided by
+  their mass, read back from the pool as the vertical aggregate is, while
+  the master received the combination of all the items of the base and of
+  the lower bound of the component divided by their mass, a different row
+  that also a reset of the bundle changed into the one of the pool; the
+  combination comes from `MasterProblemBlock::get_aggregate_combination()`,
+  and the dual solution divides the multipliers by the mass of the diagonal
+  items, lambda - gamma_k, instead of lambda, the vertical items of the
+  base staying on the same scale also next to the aggregate
 
 - with no stabilization (`intMPStbl` 3), or the trust region with an
   infinite t, and easy components, a cutting-plane master unbounded
