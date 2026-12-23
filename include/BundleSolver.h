@@ -1378,7 +1378,7 @@ public:
   *                    and there are easy components, then the only possibility
   *                    is to solve the dual representation.
   *
-  * - intRstAlg [2]: parameter to handle the reset of the algorithm when
+  * - intRstAlg [10]: parameter to handle the reset of the algorithm when
   *                  a new Block is set, bit-wise coded:
   *                  0 bit == 1 -> don't reset algorithmic parameters
   *                  1 bit == 1 -> set current point to using current values
@@ -1405,7 +1405,8 @@ public:
   *                                stability centre within the accuracy of
   *                                the bound so kept proves it optimal [see
   *                                FModChg()]; otherwise only shift() is
-  *                                read, as an interval is not there
+  *                                read, as an interval is not there. The
+  *                                default 10 has bits 1 and 3
   *
   * - intMPV2Form [0]: storage frame of the Master Problem, in both its
   *                    primal and its dual form: 0 selects the displacement
@@ -3043,10 +3044,10 @@ public:
      0 ,  // intTrgtMng
      0 ,  // intMPStbl (default value is Proximal)
      0 ,  // intMPPrimal (default value is dual)
-     2 ,  // intRstAlg, default value:
+    10 ,  // intRstAlg, default value:
           // RstAlg = 0  -  reset algorithmic parameters
           // RstCrr = 1  -  set current point to using values of the Variable
-          // RstShf = 0  -  only shift() of a FunctionMod is read
+          // RstShf = 1  -  bounds kept through a change known in an interval
      0 ,  // intMPV2Form (default value is displacement form)
      1 ,  // intMPHScaling (default value is the local row scaling)
      5 ,  // intMaxLevelNR

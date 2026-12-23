@@ -145,7 +145,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as that of a `LagBFunction` whose costs change, moves the lower estimates
   and the global lower bound by lo rather than dropping them, and in the
   next call a value at the stability centre within the accuracy of the
-  bound so kept stops it; 0 by default, which only reads `shift()`
+  bound so kept stops it; on by default [see Changed]
 
 ### Changed
 
@@ -162,6 +162,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - when an item after the first of a call to the oracle finds no room in the
   bundle, it is dropped with a warning instead of ending the run in kError
+
+- the default of `intRstAlg` is 10 (since SMS++ 0.9.0), i.e., 2 with bit 3
+  on, so that the lower estimates and the global lower bound are kept
+  through a change known in an interval unless asked otherwise; 2 gives
+  back the previous behaviour, which only reads `shift()`
 
 - with `intMLLoss` 0, `BundleSolverML` records at each iteration only the
   features, the scale and the type of the step and the best value of the
