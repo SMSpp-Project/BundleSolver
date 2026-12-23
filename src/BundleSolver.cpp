@@ -577,6 +577,7 @@ int BundleSolver::compute( bool changedvars )
  f_pool_ns = false;
  f_cutoff_LB_off = false;     // the cutoff may be the bound of the master
  f_mp_fail_its = 0;         // the master has not failed yet
+ f_mp_null_its = 0;         // nor given a null step after a failure
  f_level_recoveries = 0;
 
  // start timer now (so that processing Modification is included) - - - - - -
@@ -1717,9 +1718,15 @@ void BundleSolver::set_Block( Block * block )
      // a component whose sub-Block has a weight [see v_c05w] is not easy:
      // the master would have to multiply by it both the Objective of the
      // inner Block and its coupling with the multipliers, while as a hard
-     // component it has it in its linearizations
+     // component it has it in its linearizations; nor is one whose
+     // LagBFunction has a weight of its own (e.g., the probability of the
+     // scenario of a unit that a recursive LagrangianDualSolver makes a
+     // component), which multiplies the Objective of the inner Block in
+     // the value of the LagBFunction and which the master, that registers
+     // the inner Block as a sub-Block of its own, would not see
      if( ( ! MILPs->get_num_integer_vars() ) &&
-	 ( ! MILPs->get_numquadrows() ) && ( cw( k ) == 1 ) ) {
+	 ( ! MILPs->get_numquadrows() ) && ( cw( k ) == 1 ) &&
+	 ( LagB->get_objective_weight() == 1 ) ) {
       // the master registers the inner Block of the easy component as a
       // sub-Block and reads its Objective whole, constant term included,
       // so nothing of its value has to be compensated for from outside
@@ -4407,7 +4414,9 @@ void BundleSolver::FormD_once( void )
     * on until MaxIter. Each iteration in which the master fails deletes at
     * least one item, hence after as many of them, with no serious step in
     * between, as the items the bundle can hold the whole bundle has been
-    * renewed by the failures, and the master Solver is given up. */
+    * renewed by the failures, and the master Solver is given up. When the
+    * failures empty the bundle and the step is null it is given up sooner,
+    * as the bundle the next iteration builds is the same [see below]. */
    if( mp_failed && ( ++f_mp_fail_its > ItemVcblr.size() ) ) {
     BLOG( 1 , std::endl << "Bundle::FormD: MP failed in " << f_mp_fail_its
                         << " iterations since the last serious step" );
@@ -4805,6 +4814,30 @@ void BundleSolver::FormD_once( void )
    }
   }
  NrmD = sqrt( NrmD );
+
+ /* The recovery from a failure of the master Solver may delete every item
+  * it can, and the master of what is left then gives d* = 0: the trial
+  * point is the stability centre, whose items are all the next bundle has.
+  * If this happens at two iterations in a row, the items of the second come
+  * from the centre as well, the next master is the same as that of the
+  * second but for t, and so is its failure: rather than going round until
+  * the limit on f_mp_fail_its [see above], the master Solver is given up. */
+ if( mp_failed && ( NrmD == 0 ) &&
+     std::none_of( OOBase.begin() , OOBase.begin() + get_max_name() ,
+                   []( SIndex o ) {
+                    return( ( o > - Inf< SIndex >() ) &&
+                            ( o < Inf< SIndex >() ) );
+                    } ) ) {
+  if( ++f_mp_null_its > 1 ) {
+   BLOG( 1 , std::endl << "Bundle::FormD: MP failed with an empty bundle "
+                          "and d* = 0 at " << f_mp_null_its
+                       << " iterations in a row" );
+   Result = kError;
+   return;
+   }
+  }
+ else
+  f_mp_null_its = 0;
 
  // Reuse ||d*|| for the Euclidean norm when the stabilization provides a
  // scalar relation to MPB's aggregate, including the box/domain normals;
@@ -7566,6 +7599,7 @@ void BundleSolver::GotoLambda1( void )
 {
  f_level_recoveries = 0;
  f_mp_fail_its = 0;  // a serious step: the master failures start over
+ f_mp_null_its = 0;  // and so do the null steps after them
 
  // do the move - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // Lambda = Lambda1 and all associated data structures

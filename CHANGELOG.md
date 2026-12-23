@@ -376,6 +376,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   components not evaluated in the iteration no longer add to it the raw
   constant of their linearization in the master problem
 
+- `BundleSolver`, `ParallelBundleSolver` and `BundleSolverML` keep in view
+  all the `set_par()` and `get_*_par()` of their base, by index and by name,
+  which those they redefine hid when the class is the static type of the
+  call (e.g., `set_par( "intMaxIter" , 5 )` did not compile)
+
+- a component whose `LagBFunction` has an Objective weight of its own, as
+  each unit of each scenario of a recursive `LagrangianDualSolver` has the
+  probability of its scenario, is no longer made easy: the master problem
+  reads the Objective of the inner `Block` without that weight, and with
+  `intDoEasy` 1 the recursive dual of `TSSB_EC_CO_Test_TUB.nc4` gave
+  7.632e+06 for an optimum of 3.552e+06 (since SMS++ 0.9.0)
+
 - a null step proven on part of the components needs the lower target not
   below the model at the trial point, rather than strictly above it: with
   v* = 0, as when the master problem is the stability centre after the
@@ -397,6 +409,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `kError` and leaves the `BundleSolver` unlocked, and the `Block`
   read-unlocked if it was read-locked to process the `Modification`, so
   that the next `compute()` is no longer refused as called within itself
+
+- a master Solver that fails on every item of an iteration, which the
+  recovery deletes one by one down to the empty bundle, made `compute()`
+  repeat the same iteration until the limit on the master failures: the
+  master of the empty bundle gives d* = 0, the trial point is the
+  stability centre, whose items are those that made the master fail. Now
+  `compute()` stops with `kError` at the second such iteration in a row,
+  whose bundle is the one the next would build. On a Benders master with
+  HiGHS or MOSEK as master Solver and 8000 items it went on for 8000
+  iterations, and it now stops at the 3rd; `time_limit_test` expects
+  `kError` instead of `kStopIter` from its BundleSolver with no time limit
 
 - the Doxygen of `inttSPar1` says that the soft and hard t-strategies inhibit
   the decreases of t at a null step when |v*| <= tSPar2 EpsU eps, eps the

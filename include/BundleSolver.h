@@ -732,6 +732,13 @@ public:
   }
 
 /*--------------------------------------------------------------------------*/
+ using CDASolver::set_par;  // restore the hidden overloaded methods
+ using CDASolver::get_int_par;
+ using CDASolver::get_dbl_par;
+ using CDASolver::get_str_par;
+ using CDASolver::get_vint_par;
+ using CDASolver::get_vstr_par;
+
  /// set the int parameters of BundleSolver
  /** Set the int parameters specific of BundleSolver, together with the
   * parameters of CDASolver that BundleSolver actually "listens to". Note
@@ -4949,6 +4956,11 @@ public:
  ///< number of iterations, since the last serious step of this call to
  ///< compute(), in which the master has been solved only after deleting
  ///< items [see FormD()]
+
+ Index f_mp_null_its = 0;
+ ///< number of iterations in a row, since the last serious step of this
+ ///< call to compute(), in which the master has been solved only after
+ ///< deleting every item that can be deleted, giving d* = 0 [see FormD()]
 
  VarValue f_level_Delta = 0;
  ///< expected decrease used by level stabilization
