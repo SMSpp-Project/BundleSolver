@@ -10142,6 +10142,7 @@ void BundleSolver::FModChg( VarValue lo , VarValue hi , Index wFi )
    f_global_LB += lo;
   if( f_box_LB > -INFshift )
    f_box_LB += lo;
+  f_encl_a += lo;
   }
  else {
   if( LwFiLmb[ wFi ] > -INFshift ) {
@@ -10154,6 +10155,7 @@ void BundleSolver::FModChg( VarValue lo , VarValue hi , Index wFi )
    }
   f_global_LB = -INFshift;
   f_box_LB = -INFshift;
+  f_encl_g.clear();
   }
 
  // the level target is an absolute value that the function may no longer
