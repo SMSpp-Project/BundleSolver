@@ -38,7 +38,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it, is chosen by `classname()`, all of them if the Block of the Solver is;
   `partial_dual_test` checks it next to the positional format
 
+- bit 3 of `intRstAlg`: a component whose change is only known to lie in
+  an interval [ lo , hi ] at every point [see `FunctionMod::shift_lower()`],
+  as that of a `LagBFunction` whose costs change, moves the lower estimates
+  and the global lower bound by lo rather than dropping them, and in the
+  next call a value at the stability centre within the accuracy of the
+  bound so kept stops it; 0 by default, which only reads `shift()`
+
 ### Changed
+
+- with `intMLLoss` 0, `BundleSolverML` records at each iteration only the
+  features, the scale and the type of the step and the best value of the
+  function, and no longer the subgradients of the bundle, their Gram
+  matrix, the linearization errors and z*, which entered neither the value
+  of the loss nor its gradient; the memory of a training no longer grows
+  with the bundle times the number of variables at each iteration, and the
+  losses and the weights learnt are the same; the comments and the Doxygen
+  of the loss say what it is, and those of `intMLWindow` say that a null
+  step enters it only as the last iteration of its window
 
 - bit 0 of `intFrcLstSS` evaluates the hard components at the returned
   point also after kStopTime, and with no time limit on that evaluation,
@@ -142,6 +159,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cmake/FindCPLEX.cmake` and `cmake/FindGUROBI.cmake`, which nothing used
 
 ### Fixed
+
+- `BundleSolver`, `ParallelBundleSolver` and `BundleSolverML` keep in view
+  all the `set_par()` and `get_*_par()` of their base, by index and by name,
+  which those they redefine hid when the class is the static type of the
+  call (e.g., `set_par( "intMaxIter" , 5 )` did not compile)
+
+- a component whose `LagBFunction` has an Objective weight of its own, as
+  each unit of each scenario of a recursive `LagrangianDualSolver` has the
+  probability of its scenario, is no longer made easy: the master problem
+  reads the Objective of the inner `Block` without that weight, and with
+  `intDoEasy` 1 the recursive dual of `TSSB_EC_CO_Test_TUB.nc4` gave
+  7.632e+06 for an optimum of 3.552e+06 (since SMS++ 0.9.0)
 
 - a null step proven on part of the components needs the lower target not
   below the model at the trial point, rather than strictly above it: with

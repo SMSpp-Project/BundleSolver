@@ -48,133 +48,6 @@ using Index = Function::Index;
 /// rescaled by GRAD_CLIP_NORM / norm (typical values are 1 ... 10)
 static constexpr float GRAD_CLIP_NORM = 1.0f;
 
-static constexpr auto InINF = SMSpp_di_unipi_it::Inf< Index >();
-
-/*--------------------------------------------------------------------------*/
-/*----------------------------- FUNCTIONS ----------------------------------*/
-/*--------------------------------------------------------------------------*/
-
-static void chgsign( double * v , Index n )
-{
- for( const auto ev = v + n ; v < ev ; ++v )
-  *v = - *v;
- }
-
-/*--------------------------------------------------------------------------*/
-/*------------------------ CLASS BundleSolverML_Fi -------------------------*/
-/*--------------------------------------------------------------------------*/
-/* Custom autograd function used to attach the discounted search-direction
- * accumulator w_cum to the loss computation graph.
- *
- * The signature is apply( input , gs_scalar , fi_val ), where
- *
- * - input is the tensor whose gradient is sought (w_cum, of shape { N });
- *
- * - gs_scalar is a scalar tensor (gs.sum()), used as a constant multiplier
- *   in the backward pass, i.e., it is not differentiated;
- *
- * - fi_val is a double constant, not differentiated.
- *
- * The forward pass returns fi_val as a scalar (shape { }) with the same
- * dtype / device as input.
- *
- * The backward pass returns a null gradient for all the inputs: w_cum does
- * not require_grad() itself, as the gradient path towards the network
- * parameters runs through nn_out (which multiplies the output of this
- * function in the loss term of Backward()), not through w_cum directly.
- * Returning a null gradient is correct and avoids any shape mismatch
- * between w_cum (whose shape is set at the first recorded iteration) and
- * the bundle size at later iterations. */
-
-struct BundleSolverML_Fi
- : public torch::autograd::Function< BundleSolverML_Fi >
-{
- static torch::Tensor forward( torch::autograd::AutogradContext * ctx ,
-			       torch::Tensor input ,
-			       torch::Tensor gs_scalar ,
-			       double fi_val ) {
-  // save gs_scalar (shape { }) for backward: the shape is independent of
-  // the bundle size
-  ctx->save_for_backward( { gs_scalar } );
-  // return fi_val as a scalar tensor matching input's dtype / device
-  return( torch::tensor( fi_val , input.options() ).squeeze() );
-  }
-
- static torch::autograd::tensor_list backward(
-				torch::autograd::AutogradContext * ctx ,
-				torch::autograd::tensor_list grad_outputs ) {
-  return { torch::Tensor() ,   // grad w.r.t. input (w_cum), not needed
-	   torch::Tensor() ,   // grad w.r.t. gs_scalar, a constant
-	   torch::Tensor() };  // grad w.r.t. fi_val, a constant
-  }
- };
-
-/*--------------------------------------------------------------------------*/
-/*------------------------ CLASS BundleSolverML_W --------------------------*/
-/*--------------------------------------------------------------------------*/
-/* Custom autograd function for the projected search direction w.
- *
- * The forward pass returns sum( w ) so as to attach the computation graph;
- * the backward pass computes the gradient w.r.t. the step-size t via the
- * KKT projection
- *
- *   \f[ \lambda^* = ( e^T Q^{-1} \alpha ) / ( e^T Q^{-1} e ) \f]
- *
- * out of which
- *
- *   \f[ dw / dt = ( 1 / t^2 ) G^T Q^{-1} ( \lambda^* e - \alpha ) \f] */
-
-struct BundleSolverML_W
- : public torch::autograd::Function< BundleSolverML_W >
-{
- static torch::Tensor forward( torch::autograd::AutogradContext * ctx ,
-			       torch::Tensor w , torch::Tensor G ,
-			       torch::Tensor Q , torch::Tensor alpha ,
-			       torch::Tensor E , double ts ) {
-  torch::Tensor ts_tensor = torch::tensor( ts , Q.options() );
-  ctx->save_for_backward( { G , Q , alpha , E , ts_tensor } );
-  return( w.sum() );
-  }
-
- static torch::autograd::tensor_list backward(
-				torch::autograd::AutogradContext * ctx ,
-				torch::autograd::tensor_list grad_outputs ) {
-  auto saved = ctx->get_saved_variables();
-  torch::Tensor G = saved[ 0 ];
-  torch::Tensor Q = saved[ 1 ];
-  torch::Tensor alpha = saved[ 2 ];
-  torch::Tensor E = saved[ 3 ];
-  torch::Tensor ts = saved[ 4 ];
-  torch::Tensor grad_out = grad_outputs[ 0 ];
-
-  // regularize Q and compute its inverse via Cholesky factorization
-  auto I = torch::eye( Q.size( 0 ) , Q.options() );
-  auto Qreg = Q + 1e+1 * I;
-  auto L = torch::linalg_cholesky( Qreg );
-  auto Qinv = torch::cholesky_inverse( L );
-
-  // KKT projection: lambda* = ( e^T Q^{-1} alpha ) / ( e^T Q^{-1} e )
-  auto Qinvalpha = torch::matmul( Qinv , alpha );
-  auto QinvEt = torch::matmul( Qinv , E.t() );
-  auto M = torch::matmul( E , QinvEt );
-  auto Ik = torch::eye( M.size( 0 ) , M.options() );
-  auto Mreg = M + 1e-8 * Ik;
-  auto ek = torch::ones( { M.size( 0 ) } , Q.options() );
-  auto rhs = ek + torch::matmul( E , Qinvalpha );
-  auto lambda = torch::linalg_solve( Mreg , rhs );
-  auto proj = torch::matmul( E.t() , lambda ) - alpha;
-
-  // dw / dt = ( 1 / t^2 ) G^T Q^{-1} proj
-  double ts_val = ts.item< double >();
-  auto result = torch::matmul( G.transpose( 0 , 1 ) ,
-			       torch::matmul( Qinv , proj ) );
-  result = ( 1.0 / ( ts_val * ts_val ) ) * result * grad_out;
-
-  return { result , torch::Tensor() , torch::Tensor() , torch::Tensor() ,
-	   torch::Tensor() , torch::Tensor() };
-  }
- };
-
 /*--------------------------------------------------------------------------*/
 /*--------------------------------------------------------------------------*/
 /*------------------------- FACTORY MANAGEMENT -----------------------------*/
@@ -377,107 +250,24 @@ double BundleSolverML::Heuristic( Index whch )
   return( t_pred );
   }
 
- /* The objective loss needs the tensors out of which the search direction
-  * is differentiated w.r.t. t [see BundleSolverML_W]. */
- phi_vecs.push_back( input );
-
- // search direction w
- auto tZ = MasterPB->get_z_vector();
- w_vecs.push_back( torch::tensor( tZ ).requires_grad_( true ) );
-
- // how many items the bundle holds now, which is how many rows G has
- int col_num = 0;
- for( Index i = 0 ; i < get_max_name() ; ++i )
-  if( is_bundle_item( i ) )
-   col_num++;
-
- // subgradient matrix G, one row for each item in the bundle; the global
- // name of each of them is kept to read its linearization error below
- std::vector< Index > G_names;
- std::vector< std::vector< VarValue > > G_mat;
- std::vector< Index > comp_of_row;
- comp_of_row.reserve( col_num );
-
- G_mat.reserve( col_num );
+ /* The objective loss needs the prediction, its scale, the type of the
+  * step and the best value of f found so far [see objective_loss()]. An
+  * iteration whose bundle is still empty is not recorded. */
+ bool has_item = false;
  for( Index i = 0 ; i < get_max_name() ; ++i )
   if( is_bundle_item( i ) ) {
-   std::vector< VarValue > G( NumVar );
-   lin_coeffs( ItemVcblr[ i ].first ,
-	       G.data() , Range( 0 , NumVar ) , ItemVcblr[ i ].second );
-   if( ! f_convex )
-    chgsign( G.data() , NumVar );
-   G_mat.push_back( std::move( G ) );
-   G_names.push_back( i );
-   comp_of_row.push_back( ItemVcblr[ i ].first );
-   }
-
- if( G_mat.empty() ) {
-  // no linearization in the bundle yet: nothing to differentiate through,
-  // drop the entries recorded so far for this iteration
-  phi_vecs.pop_back();
-  w_vecs.pop_back();
-  return( t_pred );
-  }
-
- int rows = G_mat.size();
- int cols = G_mat[ 0 ].size();
- std::vector< double > flat;
- flat.reserve( rows * cols );
- for( const auto & row : G_mat )
-  flat.insert( flat.end() , row.begin() , row.end() );
-
- torch::Tensor G_tensor = torch::from_blob( flat.data() , { rows , cols } ,
-					    torch::kDouble ).clone();
- /* Indicator matrix E of the convexity constraints: one row per component
-  * that the bundle has an item of, compressed over the components actually
-  * present, which is what the projection in the backward pass solves with
-  * [see BundleSolverML_W::backward()]. */
- std::map< Index , long > comp2row;
- for( auto c : comp_of_row )
-  if( ! comp2row.count( c ) ) {
-   long next = long( comp2row.size() );
-   comp2row[ c ] = next;
-   }
-
- auto E_tensor = torch::zeros( { long( comp2row.size() ) , long( rows ) } ,
-			       torch::kDouble );
- for( size_t r = 0 ; r < comp_of_row.size() ; ++r )
-  E_tensor[ comp2row[ comp_of_row[ r ] ] ][ long( r ) ] = 1.0;
-
- Es.push_back( E_tensor );
-
- Gs.push_back( G_tensor );
-
- // aggregated subgradient (whisG1 indices)
- std::vector< int64_t > valid_indices;
- for( auto k : whisG1 ) {
-  if( k == InINF )
+   has_item = true;
    break;
-  if( Index( k ) < Index( cols ) )
-   valid_indices.push_back( int64_t( k ) );
-  }
+   }
+ if( ! has_item )
+  return( t_pred );
 
- torch::Tensor grad_sum;
- if( valid_indices.empty() )
-  grad_sum = torch::zeros( { rows } , torch::kDouble );
- else {
-  auto idx = torch::tensor( valid_indices , torch::kLong );
-  grad_sum = G_tensor.index_select( 1 , idx ).sum( 1 );
-  }
- Gs_aggreg.push_back( grad_sum );
+ phi_vecs.push_back( input );
 
  /* Step-type coefficient: +1 SS, -1 NS. Note that SSDone already reflects
   * the type of the current step when Heuristic() is called, while the
   * SS / NS counters do not, as they are updated later. */
  coeff_vecs.push_back( torch::tensor( SSDone ? 1.0f : -1.0f ) );
-
- // Gram matrix Q and linearization errors alpha
- torch::Tensor Q = torch::matmul( G_tensor , G_tensor.transpose( 0 , 1 ) );
- Qs.push_back( Q );
- std::vector< double > alpha( G_names.size() , 0 );
- for( Index i = 0 ; i < G_names.size() ; ++i )
-  alpha[ i ] = read_alpha_global( G_names[ i ] );
- alphaS.push_back( torch::tensor( alpha , torch::kDouble ) );
 
  tS.push_back( t_pred );
  sS.push_back( scale );
@@ -560,14 +350,6 @@ void BundleSolverML::dimensionless_features( double cs , double nd )
  features[ 18 ] = 0;
  features[ 19 ] = ( NrmZFctr > 0 ) && ( NrmZFctr < INFshift ) ?
                   lg( NrmZ / NrmZFctr ) : 0;            // || z* || / || g1 ||
- }
-
-/*--------------------------------------------------------------------------*/
-
-torch::Tensor BundleSolverML::w( size_t f , double t )
-{
- return( BundleSolverML_W::apply( w_vecs[ f ] , Gs[ f ] , Qs[ f ] ,
-				  alphaS[ f ] , Es[ f ] , t ) );
  }
 
 /*--------------------------------------------------------------------------*/
@@ -659,25 +441,24 @@ void BundleSolverML::Backward( void )
  }  // end( BundleSolverML::Backward )
 
 /*--------------------------------------------------------------------------*/
-/* The loss of intMLLoss == 0 is constructed as follows: for each recorded
- * iteration f that either is a SS or is the last one of the window
+/* The loss of intMLLoss == 0 on a window is
  *
- *   t_f    = s_f nn->forward( phi_vecs[ f ] ).sum()    [ re-evaluated ]
- *   w_curr = BundleSolverML_W::apply( ... )            [ scalar ]
- *   w_cum += 0.9^( total - ss_count ) * t_f * w_curr
- *   loss  += coeff * t_f * BundleSolverML_Fi( w_cum , gs_scalar , fi )
+ *   L = ( 1 / n ) \sum_{f \in F} ( c_f t_f \bar{f}_f + \lambda t_f^2 / 2 )
  *
- * with s_f the scale of the prediction [see Heuristic()], i.e., 1 with
- * intMLFeatures == 0, coeff = +1 for a SS and -1 for a NS, and fi the best
- * value of the function found so far. Since BundleSolverML_Fi returns the
- * constant fi and a null gradient, and BundleSolverML_W receives t_f as a
- * double, the gradient of the term w.r.t. the parameters of the network is
- * coeff * fi * d t_f, i.e., the loss is linear in t with the sign of fi.
- * The mean (rather than the sum) is taken, and fi is not multiplied in, so
- * that the magnitude of the loss does not grow with the iterations and with
- * the scale of f. With dblMLTPenalty = lambda > 0 each of these terms also
- * gets lambda t_f^2 / 2, so that with fi < 0 the term of a SS, which alone
- * pushes t up without end, has its minimum in t_f = |fi| / lambda. */
+ * where F holds the recorded iterations of the window that either are a SS
+ * or are the last one of the window, n = | F |, t_f = s_f N( \phi_f ) is
+ * the output N of the network re-evaluated on the recorded features
+ * \phi_f, with s_f the scale of the prediction [see Heuristic()], i.e., 1
+ * with intMLFeatures == 0, c_f = +1 for a SS and -1 for a NS, \bar{f}_f the
+ * best value of the function found up to f and \lambda = dblMLTPenalty.
+ * Since c_f and \bar{f}_f are constants, the gradient of each term w.r.t.
+ * the parameters of the network is ( c_f \bar{f}_f + \lambda t_f ) d t_f,
+ * i.e., without the penalty the loss is linear in t with the sign of
+ * c_f \bar{f}_f; with \lambda > 0 and \bar{f}_f < 0 the term of a SS, which
+ * alone pushes t up without end, has its minimum in
+ * t_f = | \bar{f}_f | / \lambda. A recurrent core is run on every recorded
+ * iteration, also those not in F, so that its state is the one it had when
+ * the prediction was made. */
 
 torch::Tensor BundleSolverML::objective_loss( size_t wstart , size_t wend ,
 					      size_t & n_used )
@@ -686,10 +467,15 @@ torch::Tensor BundleSolverML::objective_loss( size_t wstart , size_t wend ,
  torch::Tensor loss = torch::zeros( {} , torch::kFloat32 );
  const size_t last_idx = wend - 1;
 
- // scalar accumulator for the discounted search directions
- torch::Tensor w_cum = torch::zeros( {} , torch::kFloat32 );
-
  for( size_t f = wstart ; f < wend ; ++f ) {
+  if( ( f >= coeff_vecs.size() ) || ( ! coeff_vecs[ f ].defined() ) ||
+      ( f >= sS.size() ) || ( f >= FiS.size() ) ) {
+   std::cerr << "Backward: missing tensor at iteration " << f << std::endl;
+   if( rec )
+    nn->forward( phi_vecs[ f ] );
+   continue;
+   }
+
   const bool is_ss = ( coeff_vecs[ f ].item< float >() > 0 );
   if( ( ( ! is_ss ) && ( f != last_idx ) ) || ( sS[ f ] == 0 ) ) {
    if( rec )  // not in the loss, but it moves the state
@@ -697,15 +483,6 @@ torch::Tensor BundleSolverML::objective_loss( size_t wstart , size_t wend ,
    continue;
    }
   ++n_used;
-
-  if( ( ! w_vecs[ f ].defined() ) || ( ! Gs[ f ].defined() ) ||
-      ( ! Qs[ f ].defined() ) || ( f >= alphaS.size() ) ||
-      ( ! alphaS[ f ].defined() ) ) {
-   std::cerr << "Backward: missing tensor at iteration " << f << std::endl;
-   if( rec )
-    nn->forward( phi_vecs[ f ] );
-   continue;
-   }
 
   try {
    std::unique_ptr< torch::NoGradGuard > no_grad;
@@ -721,25 +498,14 @@ torch::Tensor BundleSolverML::objective_loss( size_t wstart , size_t wend ,
    if( sS[ f ] != 1 )
     nn_out = float( sS[ f ] ) * nn_out;
 
-   auto w_curr = BundleSolverML_W::apply( w_vecs[ f ] , Gs[ f ] , Qs[ f ] ,
-					  alphaS[ f ] , Es[ f ] ,
-					  nn_out.item< double >() );
-
-   const double discount = std::pow( 0.9 ,
-				     double( ( wend - wstart ) - n_used ) );
-   w_cum = w_cum + float( discount ) * nn_out * w_curr;
-
-   auto gs_scalar = Gs_aggreg[ f ].to( torch::kFloat32 ).sum();
-
    auto term = coeff_vecs[ f ] * nn_out *
-               BundleSolverML_Fi::apply( w_cum , gs_scalar , FiS[ f ] );
+               torch::tensor( FiS[ f ] , nn_out.options() );
    if( f_ML_tpen > 0 )
     term = term + float( 0.5 * f_ML_tpen ) * nn_out * nn_out;
    loss += term;
 
    BML_LOG( "Backward: iteration " << f << ( is_ss ? " [SS]" : " [last]" )
-	    << ", discount = " << discount << ", t = "
-	    << nn_out.item< float >() << ", contribution = "
+	    << ", t = " << nn_out.item< float >() << ", contribution = "
 	    << term.item< float >() << std::endl );
    }
   catch( const std::exception & e ) {

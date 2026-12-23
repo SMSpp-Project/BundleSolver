@@ -150,6 +150,7 @@ class LogisticFunction : public C05Function {
   }
 
  using C05Function::set_par;
+ using C05Function::get_int_par;
 
  int get_int_par( idx_type par ) const override {
   if( par == intGPMaxSz )
