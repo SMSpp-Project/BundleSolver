@@ -60,6 +60,17 @@
  *   coefficients summing to 1, of diagonal rows only or of vertical rows
  *   only, and with all the rows its diagonal part sums to 1.
  *
+ * - after each master problem, the step and the total are those of the
+ *   proximal master with the step scale \f$ \tilde{t} \f$ [see
+ *   MasterProblemBlock::get_step_scale()], i.e.,
+ *   \f[
+ *     d^* = - \tilde{t} z^* \; , \quad
+ *     - v^* = \Sigma^* + 2 D^*_{\tilde{t}}( z^* ) \; , \quad
+ *     \Delta^* = \Sigma^* + D^*_{\tilde{t}}( z^* ) \leq - v^* \; ,
+ *   \f]
+ *   with \f$ z^* \f$ and \f$ \Sigma^* \f$ the normalized aggregate and
+ *   error of the whole master, in both forms.
+ *
  * The minimum of the problem is computed as that of a linear program, and
  * the bound of each run has to be below it and the value above it. The
  * status, the value and the bound of each run (a bundle of three items
@@ -287,6 +298,10 @@ class AggregateProbe : public CDASolver {
  /// the largest | lambda - 1 | of a master problem
  static inline double LambdaDev = 0;
 
+ /// the largest error of d* = - t~ z*, - v* = Sigma* + 2 D*_{t~}( z* ) and
+ /// Delta* <= - v*, relative
+ static inline double StepErr = 0;
+
  /// the number of rows checked
  static inline long Rows = 0;
 
@@ -299,6 +314,7 @@ class AggregateProbe : public CDASolver {
 
  static void reset( void ) {
   RowViol = AggErr = DecrErr = LambdaDev = ModelGap = PoolErr = CombErr = 0;
+  StepErr = 0;
   Rows = RefChg = AggRows = CombBad = MPErr = 0;
   }
 
@@ -505,6 +521,7 @@ class AggregateProbe : public CDASolver {
 
  void check_aggregate( void ) {
   auto mp = mpb();
+  check_step();
   const double mass = mp->uses_pure_level_aggregation()
                       ? mp->get_level_multiplier() : mp->get_lambda();
   if( ! mp->uses_pure_level_aggregation() )
@@ -579,6 +596,35 @@ class AggregateProbe : public CDASolver {
     }
    CombErr = std::max( CombErr , std::abs( sum - 1 ) );
    }
+  }
+
+ /// the step and the total of the master are those of the proximal master
+ /// with the step scale t~ [see MasterProblemBlock::get_step_scale()]
+
+ void check_step( void ) {
+  auto mp = mpb();
+  if( mp->uses_pure_level_aggregation() && ( ! mp->aggregate_is_valid() ) )
+   return;
+  const double v = mp->get_FiBLambda();
+  const double ts = mp->get_step_scale();
+  if( ( ! std::isfinite( v ) ) || ( ! ( ts > 0 ) ) ||
+      ( ! std::isfinite( ts ) ) )
+   return;
+  const auto d = mp->get_d_vector();
+  const auto z = mp->get_z_vector();
+  double dz = 0;
+  double dn = std::max( 1.0 , ts );
+  for( Index j = 0 ; j < std::min( d.size() , z.size() ) ; ++j ) {
+   dz = std::max( dz , std::abs( d[ j ] + ts * z[ j ] ) );
+   dn = std::max( dn , std::abs( d[ j ] ) );
+   }
+  StepErr = std::max( StepErr , dz / dn );
+  const double sigma = mp->get_aggregated_alpha();
+  const double D = mp->get_conjugate_stabilization( ts );
+  const double scale = std::max( { 1.0 , std::abs( v ) , std::abs( sigma ) ,
+                                   D } );
+  StepErr = std::max( StepErr , std::abs( v + sigma + 2 * D ) / scale );
+  StepErr = std::max( StepErr , ( sigma + D + v ) / scale );
   }
 
  void check_aggregate( int k ) {
@@ -985,6 +1031,9 @@ int main( int argc , char ** argv )
      check( AggregateProbe::ModelGap <= TOL ,
 	    inst + ": the master has the row of the last point (" +
 	    std::to_string( AggregateProbe::ModelGap ) + ")" );
+    check( AggregateProbe::StepErr <= ATOL ,
+	   inst + ": the step is - t~ z* and - v* = Sigma* + 2 D*_{t~}( z* ) "
+	   ">= Delta* (" + std::to_string( AggregateProbe::StepErr ) + ")" );
     check( AggregateProbe::DecrErr <= TOL ,
 	   inst + ": the predicted decrease is the sum of those of the "
 	   "components (" + std::to_string( AggregateProbe::DecrErr ) + ")" );

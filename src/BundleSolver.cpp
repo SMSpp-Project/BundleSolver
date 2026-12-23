@@ -3784,9 +3784,7 @@ void BundleSolver::recovery_master( void )
  // the k-th component [see dblRecMPThr]
  const bool glb = ( f_LB_row > -INFshift );
  const double r = glb ? MasterPB->get_r() : 0;
- const double lambda = MasterPB->uses_pure_level_aggregation()
-                       ? MasterPB->get_level_multiplier() - r
-                       : MasterPB->get_lambda();
+ const double lambda = MasterPB->get_lambda();
  auto share = []( double m , double mass ) {
   return( mass > 0 ? m / mass : ( m > 0 ? 1.0 : 0.0 ) );
   };
@@ -3811,11 +3809,8 @@ void BundleSolver::recovery_master( void )
  // solution gives, R* being the aggregate z* times the mass it is divided by
  auto residual = [ this ]( void ) {
   try {
-   const double l = MasterPB->uses_pure_level_aggregation()
-                    ? MasterPB->get_level_multiplier() - MasterPB->get_r()
-                    : MasterPB->get_lambda();
    return( std::sqrt( MasterPB->get_dual_norm_squared() ) *
-           MasterPB->aggregate_mass() / l );
+           MasterPB->aggregate_mass() / MasterPB->get_lambda() );
    }
   catch( const std::exception & ) {
    return( NaNshift );
@@ -4804,9 +4799,18 @@ void BundleSolver::FormD_once( void )
  Zvalid.assign( NrFi , false );    // the z[ i ] are no longer valid
  Zformed.assign( NrFi , false );
 
- DST = read_DStart( t );  // D_t( z* )
+ // D_{t~}( z* ) under the level stabilizations, t~ the parameter of the
+ // proximal master whose step is d* [see
+ // MasterProblemBlock::get_step_scale()], and D_t( z* ) under the proximal
+ // one, where t~ is t, and under the trust region
+ {
+  const double ts = ( MasterPB && ( trust_region_radius() <= 0 ) &&
+                      ( MPStbl != MasterProblemBlock::kProximal ) )
+                    ? MasterPB->get_step_scale() : t;
+  DST = read_DStart( ( ts > 0 ) && std::isfinite( ts ) ? ts : t );
+  }
 
- // Delta* = D_t( z* ) + Sigma* is <= - v*, and a weaker requirement about
+ // Delta* = DST + Sigma* is <= - v*, and a weaker requirement about
  // how much the (total) function must increase for a NS to be declared;
  // however, this only holds if v* is "true", which means that all the
  // components have some diagonal linearization in their bundle; otherwise
@@ -4855,19 +4859,13 @@ void BundleSolver::FormD_once( void )
  // one of intWZNorm, which the stopping test reads
  NrmZ = NrmZ2 = 0;
  if( MasterPB ) {
+  // d* = - t~ z* in both forms, the initial level probe included [see
+  // MasterProblemBlock::get_step_scale()]
   double step_scale = 0.0;
-  if( MasterPB->uses_pure_level_aggregation() )
-   step_scale = MasterPB->get_level_multiplier();  // d* = -omega z*
-  else if( MPStbl == MasterProblemBlock::kProximal ||
-           MPStbl == MasterProblemBlock::kDoublyStabilized ||
-           MPStbl == MasterProblemBlock::kLevel ) {
-   // This includes the initial level probe. The primal getter returns
-   // -d*/t here; the dual getter also divides the raw aggregate by the
-   // mass of the rows [see MasterProblemBlock::aggregate_mass()].
-   step_scale = MasterPB->get_t();
-   if( ! UsesPrimalMaster() )
-    step_scale *= MasterPB->aggregate_mass();
-   }
+  if( MPStbl == MasterProblemBlock::kProximal ||
+      MPStbl == MasterProblemBlock::kDoublyStabilized ||
+      MPStbl == MasterProblemBlock::kLevel )
+   step_scale = MasterPB->get_step_scale();
 
   const bool scalar = ( step_scale > 0.0 ) && std::isfinite( step_scale );
   if( scalar )
@@ -9811,9 +9809,8 @@ BundleSolver::VarValue BundleSolver::box_lower_bound( void )
  if( trust_region )
   s = MasterPB->get_z_vector();
  else {
-  double scale = MasterPB->get_t();
-  if( ! UsesPrimalMaster() )
-   scale *= MasterPB->aggregate_mass();
+  // d* = - t~ z* [see MasterProblemBlock::get_step_scale()]
+  const double scale = MasterPB->get_step_scale();
   if( ! ( ( scale > 0 ) && std::isfinite( scale ) ) )
    return( -INFshift );
   s.resize( NumVar );

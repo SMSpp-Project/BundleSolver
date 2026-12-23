@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `aggregation_test` also checks that each master problem gives d* = - t~
+  z* and - v* = Sigma* + 2 D*_{t~}( z* ) >= Delta*, t~ its step scale
+  [see `MasterProblemBlock::get_step_scale()`], in both forms
+
 - `aggregation_test`, whose bundles of three items per component are
   aggregated at almost each iteration, with each stabilization of both forms
   of the master and with and without a global lower bound: a Solver of the
@@ -161,6 +165,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bounds in the base): there is no point to combine, while a combination of
   vertical linearizations divided by lambda was given
 
+- Delta* = Sigma* + D*_{t~}( z* ), which the null step target, the lower
+  cutoffs of the components and the noise reduction read, is taken at the
+  step scale t~ of the master under the quadratic stabilizations (t ( 1 +
+  eta ) doubly stabilized, eta in pure level) rather than at t, i.e., it
+  is that of the proximal master whose step is d* [see
+  `MasterProblemBlock::get_step_scale()`]; under the trust region it is
+  still at t
+
 - when the bundle of a component is full, `BStrategy()` compares only items
   of the same kind: among those out of base for the longest time a
   diagonal one goes first, by the largest alpha, and a vertical one is
@@ -307,6 +319,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the dual solution divides the multipliers by the mass of the diagonal
   items, lambda - gamma_k, instead of lambda, the vertical items of the
   base staying on the same scale also next to the aggregate
+
+- In the primal doubly stabilized form the norm of z*, Sigma* and
+  D*_{t*}( z* ) of the stopping test were those of ( 1 + eta ) z* and
+  ( 1 + eta ) Sigma*: both forms now read the normalized aggregate, - d* /
+  t~ in the primal one [see `MasterProblemBlock::get_step_scale()`], so
+  the stopping test and the t rules are the same in the two forms
 
 - with no stabilization (`intMPStbl` 3), or the trust region with an
   infinite t, and easy components, a cutting-plane master unbounded

@@ -1920,7 +1920,9 @@ public:
   *   function at the current stability center Lambda, v* < 0 is the
   *   predicted decrease at the new iterate Lambda1, and
   *   Delta* = D*_t( z* ) + Sigma* <= - v* is minus the optimal value of the
-  *   Master Problem (that of its dual). Typically, lower_target should be
+  *   Master Problem (that of its dual), with t the step scale t~ under the
+  *   quadratic stabilizations, i.e., that of the proximal Master Problem
+  *   whose step is d* [see MasterProblemBlock::get_step_scale()]. Typically, lower_target should be
   *   "just a bit above UpFi + v*", which is the lowest possible
   *   value of Fi( Lambda1 ). Whenever a lower bound on Fi( Lambda1 ) is
   *   found that is >= lower_target, a Null Step can be safely declared.
@@ -3564,7 +3566,10 @@ public:
  /// returns D*_{factor}( z* ), the conjugate of the stabilizing term at z*
  /** Returns MasterPB::get_conjugate_stabilization( factor ), i.e.,
   * ( factor / 2 ) * || z* ||_2^2, or factor * || z* ||_1 with the trust
-  * region; returns 0 if MasterPB is not yet available. */
+  * region, z* the normalized aggregate in both forms: Delta* is Sigma*
+  * plus the value at the step scale t~ of the master, t under the trust
+  * region [see MasterProblemBlock::get_step_scale()]. Returns 0 if MasterPB
+  * is not yet available. */
 
  VarValue read_DStart( double factor ) const {
   if( MasterPB )
@@ -5467,7 +5472,9 @@ public:
  Subset CurrNrEvls;      /**< how many times compute() has been called for
                           * each component in the current iteration */
 
- double DST;             ///< D_t( z* ), used to compute the crucial Delta*
+ double DST;             ///< D_{t~}( z* ), used to compute the crucial
+                         ///< Delta* = DST + Sigma*, t~ the step scale
+                         ///< [see MasterProblemBlock::get_step_scale()]
  double NrmD;            ///< Euclidean norm of the current direction d*
  double NrmDInf;         ///< infinity norm of the current direction d*
  double NrmZ;            ///< some norm of the aggregated subgradient z*
