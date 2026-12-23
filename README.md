@@ -44,12 +44,15 @@ them has shown it (unless the remaining evaluations are cheap with respect to
 a master problem). One can also aggregate the components into fewer ones
 before they enter the master problem, pass targets and accuracy to inexact
 oracles, and share the global pools of linearizations with the other `Solver`
-of the same functions. Furthermore, the integer variables can be kept integer,
-which turns the method into a stabilized Benders' approach along the lines of
-[6]. Both the bundle and the stability center are kept across calls of
-`compute()`, and the `Modification` of the `Block` (e.g., new costs or
-constraints of the sub-`Block`, or variables added and removed) are reflected
-in them; hence, a sequence of related problems is solved by re-optimization.
+of the same functions. A cutoff given with a margin (`dblCutOffGap`) ends a
+call only at a stability center that reaches it and that the master problem
+can hardly improve, rather than at the first point beyond it. Furthermore, the
+integer variables can be kept integer, which turns the method into a
+stabilized Benders' approach along the lines of [6]. Both the bundle and the
+stability center are kept across calls of `compute()`, and the `Modification`
+of the `Block` (e.g., new costs or constraints of the sub-`Block`, or
+variables added and removed) are reflected in them; hence, a sequence of
+related problems is solved by re-optimization.
 
 Also, the lower bound returned by `get_lb()` (`get_ub()` for a maximization)
 is certified. When the variables with a nonzero aggregated subgradient have

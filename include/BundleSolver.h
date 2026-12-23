@@ -511,6 +511,8 @@ public:
 
   dbltSPar5 ,     ///< factor of the gate of Kiwiel's control at a NS
 
+  dblCutOffGap ,  ///< margin of a cutoff reached by the stability centre
+
   dblLastBndSlvPar ///< first allowed new double parameter for derived classes
                    /**< Convenience value for easily allow derived classes
                     * to extend the set of double algorithmic parameters. */
@@ -700,6 +702,7 @@ public:
   PoolSepTol = get_dflt_dbl_par( dblPoolSepTol );
   RecMPThr = get_dflt_dbl_par( dblRecMPThr );
   IncrPred = get_dflt_dbl_par( dblIncrPred );
+  CutOffGap = get_dflt_dbl_par( dblCutOffGap );
 
   v_events.resize( max_event_number() );
   }
@@ -1938,6 +1941,28 @@ public:
   *   the bound is in the master but bounds nothing, and the hard
   *   components with no linearization keep their fictitious bound [see
   *   sync_fictitious_LB()]
+  *
+  * - dblCutOffGap [Inf< double >()]: margin of a cutoff reached by the
+  *   stability centre. With a finite cutoff L (dblUpCutOff for a concave
+  *   function, dblLwCutOff for a convex one) and a finite value g >= 0,
+  *   compute() does not stop as soon as a point reaches L, but only once
+  *   the stability centre, with value \f$ \bar{f} \f$, reaches it and the
+  *   improvement the last master solved in this call predicts,
+  *   \f$ - v^* \f$ (only if finite, i.e., if every component has a
+  *   linearization in the bundle), or the gap to the global lower bound of
+  *   the master, if any, is at most \f$ g | \bar{f} - L | \f$; with
+  *   neither, it does not stop there. The predicted improvement is an
+  *   uncertified surrogate of the distance to the optimum (the master is
+  *   stabilized, and the set may be unbounded): with
+  *   \f$ g = ( 1 - \sigma ) / \sigma \f$ the centre is worth about
+  *   \f$ \sigma \f$ times the value the model predicts, the stopping
+  *   rule of an inexact Dinkelbach / Newton method on the sign of a dual
+  *   function. With g finite the cutoff is not put in the master as a
+  *   lower bound, a trial point reaching it does not stop compute(), and
+  *   the "optimal at the bound" exit is off. It is ignored with integer
+  *   Variable and with level or doubly stabilized master problems. Inf,
+  *   the default, stops at once, as without it; NaN and negative values
+  *   are rejected.
   *
   * - dblEveryTTm [0]: periodicity of eEveryTTime events
   *
@@ -3288,7 +3313,7 @@ public:
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
 
  [[nodiscard]] double get_dflt_dbl_par( idx_type par ) const override {
-  static const std::array< double , 31 > dflt_dbl_par = {
+  static const std::array< double , 32 > dflt_dbl_par = {
    0 ,      // dblNZEps
    1e+2 ,   // dbltStar
    0 ,      // dblMinNrEvls
@@ -3319,7 +3344,8 @@ public:
    0.5 ,    // dblPoolSepTol
    1 ,      // dblRecMPThr (default value is never)
    0 ,      // dblIncrPred
-   1        // dbltSPar5
+   1 ,      // dbltSPar5
+   Inf< double >()  // dblCutOffGap
    };
 
   if( ( par >= dblLastParCDAS ) && ( par < dblLastBndSlvPar ) )
@@ -3471,7 +3497,8 @@ public:
    { "dblPoolSepTol" , BundleSolver::dblPoolSepTol } ,
    { "dblRecMPThr" , BundleSolver::dblRecMPThr } ,
    { "dblIncrPred" , BundleSolver::dblIncrPred } ,
-   { "dbltSPar5" , BundleSolver::dbltSPar5 }
+   { "dbltSPar5" , BundleSolver::dbltSPar5 } ,
+   { "dblCutOffGap" , BundleSolver::dblCutOffGap }
    };
 
   const auto it = dbl_pars_map.find( name );
@@ -3550,14 +3577,15 @@ public:
 
  [[nodiscard]] const std::string & dbl_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 31 > dbl_pars_str = {
+  static const std::array< std::string , 32 > dbl_pars_str = {
    "dblNZEps" , "dbltStar" , "dblMinNrEvls" , "dblBPar5" , "dblm1" ,
    "dblm2" , "dblm3" , "dblmxIncr" , "dblmnIncr" , "dblmxDecr" ,
    "dblmnDecr" , "dbltMaior" , "dbltMinor" , "dbltInit" , "dbltSPar2" ,
    "dbltSPar3" , "dblLStabM" , "dblLStabDlt" , "dblLStabIncr" ,
    "dblLStabSmall" , "dblCmpAggr" , "dblIncrCost" , "dblIntRad" ,
    "dbltSPar4" , "dbltEmpty" , "dblIntFeasTol" , "dblMPXRefTol" ,
-   "dblPoolSepTol" , "dblRecMPThr" , "dblIncrPred" , "dbltSPar5" };
+   "dblPoolSepTol" , "dblRecMPThr" , "dblIncrPred" , "dbltSPar5" ,
+   "dblCutOffGap" };
 
  if( ( idx >= dblLastParCDAS ) && ( idx < dblLastBndSlvPar ) )
    return( dbl_pars_str[ idx - dblLastParCDAS ] );
@@ -5321,6 +5349,10 @@ public:
  ///< true if the master has failed with the cutoff as its global lower
  ///< bound in this call to compute(), which then goes on without it
 
+ bool f_vstar_fresh = false;
+ ///< true if vStar.back() is finite and comes from a master solved in this
+ ///< iteration for the current function [see dblCutOffGap]
+
  Index f_mp_fail_its = 0;
  ///< number of iterations, since the last serious step of this call to
  ///< compute(), in which the master has been solved only after deleting
@@ -5493,6 +5525,7 @@ public:
  double MPXRefTol;   ///< lazy reference of the master [see dblMPXRefTol]
  double PoolSepTol;  ///< share of the margin [see dblPoolSepTol]
  double RecMPThr;    ///< threshold of the recovery master [see dblRecMPThr]
+ double CutOffGap;   ///< margin of a cutoff [see dblCutOffGap]
 
  double f_ev_ema = -1;  ///< average seconds of an evaluation of a component
 
@@ -6044,13 +6077,47 @@ public:
   return( f_convex ? f_up_cutoff : - f_lw_cutoff );
   }
 
+ /// true if the cutoff of the stability centre has a margin
+ /** That is, if dblCutOffGap is finite, there is a cutoff on the value of
+  * a point, no integer Variable and neither level nor doubly stabilized
+  * master problem [see dblCutOffGap]. */
+
+ bool gap_cutoff( void ) const {
+  return( ( CutOffGap < INFshift ) && ( cutoff_point() > - INFshift ) &&
+          f_int_var.empty() &&
+          ( MPStbl != MasterProblemBlock::kLevel ) &&
+          ( MPStbl != MasterProblemBlock::kDoublyStabilized ) );
+  }
+
+ /// the distance of the stability centre to the optimum of dblCutOffGap
+ /** The smaller of the improvement \f$ - v^* \f$ the last master
+  * predicts, if fresh [see f_vstar_fresh], and of the gap between the
+  * value at the stability centre and the global lower bound, if any; INF
+  * if neither is there. */
+
+ VarValue cutoff_gap_distance( void ) const {
+  VarValue D = f_vstar_fresh ? - vStar.back() : INFshift;
+  if( f_global_LB > - INFshift )
+   D = std::min( D , UpFiLmb.back() - f_global_LB );
+  return( D );
+  }
+
  /// true if the stability centre or the global lower bound reach a cutoff
+ /** With a margin [see gap_cutoff()], the stability centre reaches the
+  * cutoff L only if, besides, cutoff_gap_distance() is at most
+  * dblCutOffGap times its distance to L. */
 
  bool cutoff_reached( void ) const {
   const auto cp = cutoff_point();
   const auto cb = cutoff_bound();
-  return( ( ( cp > - INFshift ) && ( UpFiLmb.back() <= cp ) ) ||
-          ( ( cb < INFshift ) && ( f_global_LB >= cb ) ) );
+  if( ( cb < INFshift ) && ( f_global_LB >= cb ) )
+   return( true );
+  if( ! ( ( cp > - INFshift ) && ( UpFiLmb.back() <= cp ) ) )
+   return( false );
+  if( ! gap_cutoff() )
+   return( true );
+  const auto D = cutoff_gap_distance();
+  return( ( D < INFshift ) && ( D <= CutOffGap * ( cp - UpFiLmb.back() ) ) );
   }
 
  /// the global lower bound of the master

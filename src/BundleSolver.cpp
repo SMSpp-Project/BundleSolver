@@ -820,6 +820,8 @@ int BundleSolver::compute( bool changedvars )
  for( ; ; ) {
   // the iteration that has just ended, if any, for the vertical items
   close_vertical_iteration();
+  // v* is fresh only after a master of this iteration [see dblCutOffGap]
+  f_vstar_fresh = false;
 
   // check if time is over- - - - - - - - - - - - - - - - - - - - - - - - - -
   //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -998,6 +1000,14 @@ int BundleSolver::compute( bool changedvars )
   // at the first iteration of a call), or the global lower bound may have
   // proven that no point can be [see dblUpCutOff and dblLwCutOff]
 
+  // with a margin, the centre stops at the cutoff only when the master
+  // predicts little more [see dblCutOffGap]
+  if( gap_cutoff() && f_vstar_fresh ) {
+   BLOG( 1 , "cutoff gap: Fi = " << UpFiLmb.back() << " ~ Fi + v* = "
+             << UpFiLmb.back() + vStar.back() << " ~ L = " << cutoff_point()
+             << " ~ D = " << cutoff_gap_distance() << std::endl );
+   }
+
   if( cutoff_reached() ) {
    BLOG( 1 , " ~ stop (cutoff)" << std::endl );
    Result = kCutOff;
@@ -1010,7 +1020,7 @@ int BundleSolver::compute( bool changedvars )
   // the centre is only as good as asked up to the accuracy [see
   // global_LB_row()]
   if( ( f_cutoff_LB > -INFshift ) && ( ! level_gap_optimal ) &&
-      f_int_var.empty() && IsOptimal() &&
+      f_int_var.empty() && ( ! gap_cutoff() ) && IsOptimal() &&
       ( UpFiLmb.back() - max_error() <= f_cutoff_LB ) ) {
    BLOG( 1 , " ~ stop (cutoff, optimal at the bound)" << std::endl );
    Result = kCutOff;
@@ -1117,7 +1127,9 @@ int BundleSolver::compute( bool changedvars )
   // a point at least as good as asked [see dblUpCutOff and dblLwCutOff]
   // ends compute(): it becomes the stability centre, as at a serious step,
   // so that its value is the one get_lb() / get_ub() report
-  if( ( cutoff_point() > - INFshift ) &&
+  // with a margin, the point becomes the centre only by a serious step
+  // [see dblCutOffGap]
+  if( ( cutoff_point() > - INFshift ) && ( ! gap_cutoff() ) &&
       ( UpFiLmb1.back() <= cutoff_point() ) ) {
    if( ( UpFiLmb1.back() > - INFshift ) &&
        ( UpFiLmb1.back() < UpFiLmb.back() ) ) {
@@ -2697,6 +2709,12 @@ void BundleSolver::set_par( idx_type par , double value )
                "BundleSolver::set_par: IncrPred must be >= 0" ) );
    IncrPred = value;
    break;
+  case( dblCutOffGap ):
+   if( std::isnan( value ) || ( value < 0 ) )
+    throw( std::invalid_argument( "BundleSolver::set_par: dblCutOffGap "
+                                  "must be non-negative" ) );
+   CutOffGap = value;
+   break;
   case( dbltSPar4 ):
    if( value < 0 )
     throw( std::invalid_argument(
@@ -3157,6 +3175,7 @@ double BundleSolver::get_dbl_par( idx_type par ) const
   case( dblPoolSepTol ): return( PoolSepTol );
   case( dblRecMPThr ):   return( RecMPThr );
   case( dblIncrPred ):   return( IncrPred );
+  case( dblCutOffGap ):  return( CutOffGap );
   case( dbltSPar4 ):     return( tSPar4 );
   case( dbltSPar5 ):     return( tSPar5 );
   case( dbltEmpty ):     return( f_t_par[ 3 ] );
@@ -4008,8 +4027,10 @@ void BundleSolver::global_LB_row( void )
 
  // the cutoff, if it is above the true bound and has not been put aside
  const VarValue tlb = TrueLB ? LowerBound.back() : -INFshift;
- const VarValue cp = ( f_cutoff_LB_off || quad ) ? -INFshift
-                                                 : cutoff_point();
+ // (not with a margin, where the predicted decrease has to be free to go
+ // below it [see dblCutOffGap])
+ const VarValue cp = ( f_cutoff_LB_off || quad || gap_cutoff() )
+                     ? -INFshift : cutoff_point();
  f_cutoff_LB = ( cp > tlb ) ? cp : -INFshift;
 
  // the row is in the frame of the stability centre, hence it changes as
@@ -4110,6 +4131,7 @@ void BundleSolver::recovery_master( void )
 
 void BundleSolver::no_model_vStar( void )
 {
+ f_vstar_fresh = false;
  // the value that the master gives a component with the fictitious bound is
  // that of the bound, not of a model [see sync_fictitious_LB()]
  for( Index k = 0 ; k < NrFi ; ++k )
@@ -5066,6 +5088,9 @@ void BundleSolver::FormD_once( void )
    vStar.back() -= EasyRifFi;
   Sigma += EasyRifFi;
   }
+
+ // v* of this master, for the function the bundle has [see dblCutOffGap]
+ f_vstar_fresh = RifeqFi && ( vStar.back() < INFshift );
 
  // Validate before bound publication, aggregate-cut creation or stopping.
  // The error is meaningful only against a known reference function value.

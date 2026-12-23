@@ -172,6 +172,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test (10 in Kiwiel's paper). With the bit off, the default, nothing
   changes
 
+- `dblCutOffGap` of `BundleSolver`, the margin of a cutoff reached by the
+  stability centre, `Inf` by default: with a finite cutoff and a finite
+  value g, `compute()` stops at the cutoff only once the stability centre
+  reaches it and the improvement that the last master predicts (or the gap
+  to the global lower bound of the master) is at most g times the distance
+  of the centre from the cutoff; the cutoff is then not the lower bound of
+  the master, and neither a trial point beyond it nor the "optimal at the
+  bound" exit stops `compute()`. It is ignored with integer Variable and
+  with level or doubly stabilized master problems; NaN and negative values
+  are rejected. The tester is `cutoff_gap_test` of `tests/BundleSolver` in
+  the umbrella
+
 - bit 2 of `intFrcLstSS` of `BundleSolver`: at the beginning of
   `compute()` every non-easy component whose value at the stability centre
   is not known (after a Modification with `shift()` NaN, a reset of the
@@ -274,6 +286,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on, so that the lower estimates and the global lower bound are kept
   through a change known in an interval unless asked otherwise; 2 gives
   back the previous behaviour, which only reads `shift()`
+
+- the double parameters of `BundleSolverML` and of `ParallelBundleSolver`
+  move up by one index, after `dblCutOffGap` of `BundleSolver`; their names
+  are unchanged
 
 - with `intMLLoss` 0, `BundleSolverML` records at each iteration only the
   features, the scale and the type of the step and the best value of the
