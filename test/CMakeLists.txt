@@ -115,11 +115,11 @@ if (TARGET SMS++::MILPSolver)
     target_link_libraries(integer_test PRIVATE
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
-    # the test reads BSPar-int.txt, BSPar-int-prox.txt, BSPar-relax.txt,
-    # BSPar-par.txt, BSPar-int-upcut.txt, BSCfg-int.txt, BSCfg-int-prox.txt,
-    # BSCfg-par.txt, MPBCfg-int.txt, MPBCfg-int-upcut.txt,
-    # MPBCfg-int-upcut-lp.txt and MILPCfg-int.txt from the working directory,
-    # and it is skipped without HiGHS
+    # the test reads BSPar-int.txt, BSPar-int-prox.txt, BSPar-int-lvl.txt,
+    # BSPar-int-eps.txt, BSPar-relax.txt, BSPar-par.txt, BSPar-int-upcut.txt,
+    # BSCfg-int.txt, BSCfg-int-prox.txt, BSCfg-par.txt, MPBCfg-int.txt,
+    # MPBCfg-int-upcut.txt, MPBCfg-int-upcut-lp.txt and MILPCfg-int.txt from
+    # the working directory, and it is skipped without HiGHS
     add_test(NAME integer_test
              COMMAND integer_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
@@ -170,15 +170,16 @@ endif ()
 # empty bundle and t at dbltMinor: a master that is not unbounded at the
 # previous t is not taken for the easy components' answer, one that still is
 # gives kUnbounded; then a hard component with no bound, with and without a
-# cutoff, which must not make the first master unbounded
+# cutoff, which must not make the first master unbounded; and every component
+# easy, under each stabilization
 if (TARGET SMS++::MILPSolver)
     add_executable(easy_tminor_test test_easy_tminor.cpp)
     target_link_libraries(easy_tminor_test PRIVATE
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
-    # it reads BSPar-easy.txt, BSPar-easy-cp.txt, BSCfg-easy.txt and
-    # MPBCfg-easy.txt from the working directory, and it is skipped without
-    # Gurobi
+    # it reads BSPar-easy.txt, BSPar-easy-cp.txt, BSPar-easy-stbl.txt,
+    # BSCfg-easy.txt and MPBCfg-easy.txt from the working directory, and it
+    # is skipped without Gurobi
     add_test(NAME easy_tminor_test
              COMMAND easy_tminor_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})

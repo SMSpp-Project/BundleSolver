@@ -984,7 +984,8 @@ int BundleSolver::compute( bool changedvars )
   // Save only a successfully solved master's multiplier, before any
   // bundle/oracle/centre update can invalidate it. mu = 1 + lambda_level.
   const bool doubly_stabilized = f_int_var.empty() &&
-   ( MPStbl == MasterProblemBlock::kDoublyStabilized ) && ( ! f_tdisc_done );
+   ( master_stabilization() == MasterProblemBlock::kDoublyStabilized ) &&
+   ( ! f_tdisc_done );
   const auto ds_level_multiplier = doubly_stabilized
                                     ? MasterPB->get_level_multiplier() : 0.0;
   const auto ds_mu = 1.0 + ds_level_multiplier;
@@ -1749,7 +1750,8 @@ void BundleSolver::set_Block( Block * block )
  else {
   // with every component easy the master problem is the problem itself:
   // there is no bundle to build and no stopping test to pass, so the master
-  // is solved once and its solution is the answer
+  // is built with no stabilization [see master_stabilization()], solved
+  // once, and its solution is the answer
   if( NrEasy == NrFi )
    BLOG( 1 , "all the components are easy: the master problem is the problem"
              << std::endl );
@@ -3171,7 +3173,7 @@ void BundleSolver::guts_of_put_State( const BundleSolverState & state )
  f_lc_lmb_ok = in_X( state.Lambda );
  // Old states do not distinguish approximate-stationarity bounds from
  // independently certified ones. Re-establish a level bound from its model.
- f_global_LB = MPStbl == MasterProblemBlock::kLevel
+ f_global_LB = master_stabilization() == MasterProblemBlock::kLevel
                ? -INFshift : state.global_LB;
  f_level_target_LB = -INFshift;
  f_aggregate_valid = false;
@@ -3229,7 +3231,7 @@ bool BundleSolver::level_gap_closed( void ) const
   * accepted: a second sequence of empty levels converging to the same value
   * from far below is no longer a boundary effect, and refusing it would
   * restart the target for ever. */
- if( MPStbl != MasterProblemBlock::kLevel &&
+ if( master_stabilization() != MasterProblemBlock::kLevel &&
      UsesPrimalMaster() && ( ! MPV2Form ) && ( ! TrueLB ) &&
      ( f_level_restart_centre != value ) ) {
   const auto certificate_error = DSTS + Sigma;
@@ -3245,7 +3247,7 @@ bool BundleSolver::level_gap_closed( void ) const
 
 BundleSolver::VarValue BundleSolver::level_target_LB( void ) const
 {
- if( MPStbl != MasterProblemBlock::kLevel )
+ if( master_stabilization() != MasterProblemBlock::kLevel )
   return( reliable_level_LB() );
  auto lb = f_level_target_LB;
  if( TrueLB && LowerBound.back() > lb )
@@ -3333,7 +3335,7 @@ bool BundleSolver::refresh_level_after_master( bool force )
   const bool inconsistent_lb = lb > UpFiLmb.back() + tolerance;
   // at most once per centre [see level_gap_closed()]
   const bool unconfirmed_closed_gap =
-   force && MPStbl != MasterProblemBlock::kLevel &&
+   force && master_stabilization() != MasterProblemBlock::kLevel &&
    UsesPrimalMaster() && ( ! MPV2Form ) && ( ! TrueLB ) &&
    ( f_level_restart_centre != UpFiLmb.back() ) &&
    std::abs( gap ) <= tolerance &&
@@ -3665,7 +3667,7 @@ bool BundleSolver::level_refuted( void )
  const auto lev = std::max( f_level_value , f_cutoff_LB );
 
  MasterPB->set_f_lev( INFshift );
- const bool level = ( MPStbl == MasterProblemBlock::kLevel );
+ const bool level = ( master_stabilization() == MasterProblemBlock::kLevel );
  if( level )
   MasterPB->restore_initial_level_objective();
 
@@ -3706,7 +3708,7 @@ void BundleSolver::record_level_lower_bound( VarValue lb )
  if( f_global_LB < lb ) {
   f_global_LB = lb;
   }
- if( MPStbl == MasterProblemBlock::kLevel )
+ if( master_stabilization() == MasterProblemBlock::kLevel )
   f_level_target_LB = std::max( f_level_target_LB , lb );
  // Reject a new certificate too if a point evaluated earlier disproves it.
  discard_inconsistent_level_bound( std::min( UpFiBest ,
@@ -4051,18 +4053,8 @@ void BundleSolver::FormD_once( void )
   f_tr_open = false;
   tHasChgd = true;
   }
- if( ( MPStbl == MasterProblemBlock::kTrustRegion ) && RifeqFi &&
-     ( t > tMaior ) ) {
-  t = tMaior;
-  tHasChgd = true;
-  }
-
- // the rule is about the master problem having no subgradient to work with,
- // which cannot happen when every component is easy: the master then carries
- // the exact model of each of them. It is the problem itself only without the
- // proximal term, so t is taken to its maximum rather than to its minimum,
- // and one solve of the master gives the answer
- if( ( NrEasy == NrFi ) && ( t != tMaior ) ) {
+ if( ( master_stabilization() == MasterProblemBlock::kTrustRegion ) &&
+     RifeqFi && ( t > tMaior ) ) {
   t = tMaior;
   tHasChgd = true;
   }
@@ -4108,7 +4100,7 @@ void BundleSolver::FormD_once( void )
  // keeps it close to the centre, as the projection a quadratic term gives:
  // each MP starts from tMinor, enlarged only as much as needed to reach the
  // domain [see below], and t comes back once a point of the domain is known
- if( MPStbl == MasterProblemBlock::kTrustRegion ) {
+ if( master_stabilization() == MasterProblemBlock::kTrustRegion ) {
   if( UpFiLmb.back() >= INFshift ) {
    if( f_tr_t0 == 0 )  // the t an empty bundle has put aside, if any
     f_tr_t0 = std::isnan( Prevt ) ? t : Prevt;
@@ -4230,8 +4222,8 @@ void BundleSolver::FormD_once( void )
  // invoking the pure-level objective-removal machinery. A reset after model
  // modifications may require a new probe; a reliable LB takes precedence.
  const bool doubly_level_probe = MasterPB &&
-  ( MPStbl == MasterProblemBlock::kDoublyStabilized ) && ( ! f_tdisc_done ) &&
-  ( ! f_level_initialized ) && ( ! empty_bundle ) &&
+  ( master_stabilization() == MasterProblemBlock::kDoublyStabilized ) &&
+  ( ! f_tdisc_done ) && ( ! f_level_initialized ) && ( ! empty_bundle ) &&
   ( reliable_level_LB() <= -INFshift ) &&
   ( UpFiLmbdef == NrFi + 1 );
 
@@ -4312,20 +4304,11 @@ void BundleSolver::FormD_once( void )
     }
    MasterPB->set_box( Lbox , Ubox );
 
-   // with every component easy the master is the problem itself, and with
-   // the proximal term at tMaior it says so, unboundedness included; the
-   // trust region would instead cut it to a box, whose side is not an
-   // optimum, and hence it is dropped (and back as soon as a component is
-   // not easy, unless the master is being solved without it on purpose)
-   if( MPStbl == MasterProblemBlock::kTrustRegion ) {
-    if( NrEasy == NrFi ) {
-     if( MasterPB->get_t() < Inf< double >() )
-      MasterPB->set_t( Inf< double >() );
-     }
-    else
-     if( ( ! f_tr_open ) && ( MasterPB->get_t() == Inf< double >() ) )
-      MasterPB->set_t( t );
-    }
+   // the trust region is back unless the master is being solved without
+   // it on purpose
+   if( ( master_stabilization() == MasterProblemBlock::kTrustRegion ) &&
+       ( ! f_tr_open ) && ( MasterPB->get_t() == Inf< double >() ) )
+    MasterPB->set_t( t );
 
    const auto rc = MasterPB->solve_master();
    // an OK or a low-precision OK from the inner Solver counts as kOK;
@@ -4374,7 +4357,8 @@ void BundleSolver::FormD_once( void )
    * the box goes on growing past tMaior (which bounds t as a
    * stabilization: t goes back within it once a point of the domain is
    * known). The step of the MP without the box is never used. */
-  if( ( MPStbl == MasterProblemBlock::kTrustRegion ) && may_be_empty() ) {
+  if( ( master_stabilization() == MasterProblemBlock::kTrustRegion ) &&
+      may_be_empty() ) {
    const bool empty = UsesPrimalMaster() ? ( mps == Solver::kInfeasible )
                                          : ( mps == Solver::kUnbounded );
    if( f_tr_open && ( ! empty ) ) {  // the domain is not: the box is back
@@ -4446,7 +4430,7 @@ void BundleSolver::FormD_once( void )
    // has a solution, is solved, and if the model is at most the level there
    // the level is not empty [see level_refuted()]
    if( level_refuted() ) {
-    if( MPStbl == MasterProblemBlock::kLevel ) {
+    if( master_stabilization() == MasterProblemBlock::kLevel ) {
      recover_level_master( "empty level refuted" );
      return;
      }
@@ -4455,7 +4439,7 @@ void BundleSolver::FormD_once( void )
 
    // A conclusive empty-level status is the level method's bound update.
    // It does not require another optimization of the cutting-plane model.
-   if( MPStbl == MasterProblemBlock::kLevel )
+   if( master_stabilization() == MasterProblemBlock::kLevel )
     f_aggregate_valid = false;
    record_level_lower_bound( f_level_value );
    BLOG( 2 , " ~ empty-level LB = " << def << f_level_value << std::endl );
@@ -4464,7 +4448,7 @@ void BundleSolver::FormD_once( void )
     return;  // no fresh master solution: compute() uses the gap certificate
     }
    if( ! refresh_level_after_master( true ) ) {
-    if( MPStbl == MasterProblemBlock::kLevel ) {
+    if( master_stabilization() == MasterProblemBlock::kLevel ) {
      recover_level_master( "empty level refresh made no progress" );
      return;
      }
@@ -4606,7 +4590,7 @@ void BundleSolver::FormD_once( void )
   // Solver may fail, which deleting items cannot cure: the master is solved
   // again without it, i.e., as the proximal one, and the next level is
   // nearer to the value at the centre
-  if( ( MPStbl == MasterProblemBlock::kDoublyStabilized ) &&
+  if( ( master_stabilization() == MasterProblemBlock::kDoublyStabilized ) &&
       ( ! f_tdisc_done ) && f_level_initialized &&
       ( f_level_value < INFshift ) && ( ! mp_failed ) && ( ! ds_level_off ) ) {
    ds_level_off = true;
@@ -4757,7 +4741,7 @@ void BundleSolver::FormD_once( void )
 
  // Validate before bound publication, aggregate-cut creation or stopping.
  // The error is meaningful only against a known reference function value.
- if( MPStbl == MasterProblemBlock::kLevel && RifeqFi &&
+ if( master_stabilization() == MasterProblemBlock::kLevel && RifeqFi &&
      ( ! std::isfinite( Sigma ) ||
        Sigma < - max_error( UpRifFi.back() , RelAcc ) ) ) {
   recover_level_master( "linearization error" );
@@ -4862,9 +4846,9 @@ void BundleSolver::FormD_once( void )
   // d* = - t~ z* in both forms, the initial level probe included [see
   // MasterProblemBlock::get_step_scale()]
   double step_scale = 0.0;
-  if( MPStbl == MasterProblemBlock::kProximal ||
-      MPStbl == MasterProblemBlock::kDoublyStabilized ||
-      MPStbl == MasterProblemBlock::kLevel )
+  if( master_stabilization() == MasterProblemBlock::kProximal ||
+      master_stabilization() == MasterProblemBlock::kDoublyStabilized ||
+      master_stabilization() == MasterProblemBlock::kLevel )
    step_scale = MasterPB->get_step_scale();
 
   const bool scalar = ( step_scale > 0.0 ) && std::isfinite( step_scale );
@@ -4931,8 +4915,8 @@ void BundleSolver::FormD_once( void )
  // (RifeqFi), which a change of the 0-th component, say, makes no longer
  // true while that value is known: the master is then one of the old
  // function, and z* = 0 certifies nothing of the new one
- if( ( ( MPStbl != MasterProblemBlock::kLevel ) || initial_level_probe ) &&
-     RifeqFi && f_aggregate_valid &&
+ if( ( ( master_stabilization() != MasterProblemBlock::kLevel ) ||
+       initial_level_probe ) && RifeqFi && f_aggregate_valid &&
      ( UpFiLmb.back() < INFshift ) && ( vStar.back() < INFshift ) &&
      ( NrmZFctr < INFshift ) && ( NrmZ <= NrmZFctr * NZEps ) &&
      accurate_level_aggregate ) {
@@ -5502,10 +5486,13 @@ int BundleSolver::integer_master( double tm )
  // the stabilized master is only asked for a point that the model says is
  // better than the centre, and may stop at the first one it finds, while
  // the cutting-plane one gives a bound, and has to be solved to optimality
- // [see MasterProblemBlock::set_improvement_cutoff()]
- MasterPB->set_improvement_cutoff( ( tm < Inf< double >() ) && f_int_centre
-                                   ? double( max_error() )
-                                   : Inf< double >() );
+ // [see MasterProblemBlock::set_improvement_cutoff()]; the cutoff is
+ // (1 + 1e-3) eps rather than eps, so that a point where the Solver stops
+ // has v* < - eps, and none is set without a positive eps
+ const double e = max_error();
+ MasterPB->set_improvement_cutoff( ( tm < Inf< double >() ) &&
+                                   f_int_centre && ( e > 0 )
+                                   ? ( 1 + 1e-3 ) * e : Inf< double >() );
 
  // a kCutOff at a point that reaches the improvement cutoff is a point
  // better than the centre, a step; one at the bound, or at a point, of a
@@ -5808,7 +5795,9 @@ int BundleSolver::integer_level_direction( void )
  // or the last level set was empty, (19) of the paper
  if( ( f_int_vlev >= INFshift ) || f_int_lev_empty ||
      ( vup < f_int_vup_lev - max_error() ) ) {
-  f_int_vlev = vup - std::max( max_error() , LStabM * gap );
+  // the level at the fraction m_l of the gap above the lower bound, as in
+  // the continuous method
+  f_int_vlev = vup - std::max( max_error() , ( 1 - LStabM ) * gap );
   f_int_vup_lev = vup;
   }
  f_int_lev_empty = false;
@@ -8173,7 +8162,7 @@ void BundleSolver::update_t_ref( void )
   tr = ( fx != 0 ? std::abs( fx ) : 1 ) / ng2;
  // with the trust region t is a radius, i.e., a length: that of the step
  // that t_ref gives along the full subgradient
- if( MPStbl == MasterProblemBlock::kTrustRegion )
+ if( master_stabilization() == MasterProblemBlock::kTrustRegion )
   tr *= std::sqrt( ng2 );
  if( ! std::isfinite( tr ) )
   return;
@@ -8731,7 +8720,7 @@ void BundleSolver::InitMPB( void )
                       n_hard ,
                       easy_cmps ,
                       get_excluded_blocks() ,
-                      MPStbl ,
+                      master_stabilization() ,
                       ! f_convex ,
                       IsEasy ,
                       MPHScaling ,
@@ -9748,7 +9737,7 @@ bool BundleSolver::IsOptimal( double eps ) const
  if( Sigma < - err )
   return( false );
 
- if( MPStbl == MasterProblemBlock::kLevel )
+ if( master_stabilization() == MasterProblemBlock::kLevel )
   // A norm tolerance alone is not an objective-accuracy certificate. Also
   // exclude a zero synthesized from an unavailable projection aggregate.
   return( level_gap_closed() );
@@ -9797,8 +9786,9 @@ BundleSolver::VarValue BundleSolver::box_lower_bound( void )
   return( -INFshift );
 
  const bool trust_region = ( trust_region_radius() > 0 );
- if( ( ! trust_region ) && ( ( MPStbl != MasterProblemBlock::kProximal ) ||
-                             UsesPureLevelStabilization() ) )
+ if( ( ! trust_region ) &&
+     ( ( master_stabilization() != MasterProblemBlock::kProximal ) ||
+       UsesPureLevelStabilization() ) )
   return( -INFshift );
 
  const auto d = MasterPB->get_d_vector();

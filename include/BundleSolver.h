@@ -1102,7 +1102,9 @@ public:
   *
   *   - with 0 all components are treated as "hard" even if they could be
   *     treated as "easy", and with any nonzero value all the "easy"
-  *     components are treated as such;
+  *     components are treated as such; with every component easy the
+  *     Master Problem is the problem itself, and it is solved with no
+  *     stabilization whatever intMPStbl says;
   *
   *   - bit 1 (+2): the dual values of the easy components are saved at each
   *     solution of the Master Problem, so that get_var_solution() can write
@@ -1370,6 +1372,11 @@ public:
   *   no effect, and D*_t( z* ) is 0, so that the stopping test is Sigma* <=
   *   dblRelAcc * | Fi |, i.e., the gap between the value of the centre and
   *   the one of the master.
+  *   With every component easy [see intDoEasy] the Master Problem is the
+  *   problem itself, and it is built with no stabilization (3) whatever
+  *   intMPStbl says, so that one solve gives the optimum and the dual
+  *   values of the easy components, or kUnbounded or kInfeasible;
+  *   get_par( intMPStbl ) still gives the value that was set.
   *
   * - intMPPrimal [0]: tells which formulation should be used for the Master
   *                    Problem. If 1 then the primal version of the MP will be
@@ -1517,7 +1524,11 @@ public:
   *   bundle is never cleaned of the linearizations that are not in the
   *   optimal base, since without the multipliers of a continuous master
   *   there is no base, hence intBPar2 has to be large enough for all of
-  *   them. If no Variable is
+  *   them. The stabilized Master Problem is given the cutoff
+  *   \f$ F( \bar{x} ) - ( 1 + 10^{-3} ) \varepsilon \f$, \f$ \varepsilon \f$
+  *   = max_error(), so that a point where its Solver stops is better than
+  *   the centre by more than \f$ \varepsilon \f$ in the model [see
+  *   MasterProblemBlock::set_improvement_cutoff()]. If no Variable is
   *   integer, 1 is the same as 0.
   *
   * - intXtrLife [0]: if positive, an "extra" item, i.e., one fetched from a
@@ -2084,12 +2095,11 @@ public:
   *   Pure-level mode keeps the counter gate alone. Empty-level recovery
   *   is independent of these gates.
   *
-  *   With integer Variable the level is instead
+  *   With integer Variable the level has the same placement,
   *
-  *        L = Fi( Lambda ) - max( eps , m_l * ( Fi( Lambda ) - LB ) ) ,
+  *        L = Fi( Lambda ) - max( eps , (1 - m_l) * ( Fi( Lambda ) - LB ) )
   *
-  *   i.e., the expected decrease is m_l times the gap rather than
-  *   (1 - m_l) times it [see integer_level_direction()].
+  *   [see integer_level_direction()].
   *
   *   Under a Serious Step, if LB is reliable and the usual consecutive-SS gate
   *   controlled by intMnSSC allows a significant update, Delta is capped at
@@ -3762,11 +3772,14 @@ public:
   *   F^{lev} \, , \, x \in X \, , \, x_J \in \mathbb{Z} \} \; ,
   * \f]
   * whose point is the next trial point. The level is
-  * \f$ F^{lev} = F( \bar{x} ) - \max \{ \varepsilon , m_l \Delta \} \f$,
-  * with \f$ \Delta \f$ the gap between \f$ F( \bar{x} ) \f$ and the lower
-  * bound and \f$ m_l \f$ = dblLStabM, and it is moved only when the upper
-  * bound decreases by more than \f$ \varepsilon \f$ or the last level
-  * set was empty, as in (19) of the paper; an empty level set makes
+  * \f$ F^{lev} = F( \bar{x} ) - \max \{ \varepsilon ,
+  * ( 1 - m_l ) \Delta \} \f$, with \f$ \Delta \f$ the gap between
+  * \f$ F( \bar{x} ) \f$ and the lower bound and \f$ m_l \f$ = dblLStabM,
+  * i.e., at the fraction \f$ m_l \f$ of the gap above the lower bound as
+  * in the continuous level method; it is (19) of the paper with its
+  * \f$ \alpha \f$ set to \f$ 1 - m_l \f$, and it is moved only when the
+  * upper bound decreases by more than \f$ \varepsilon \f$ or the last
+  * level set was empty; an empty level set makes
   * \f$ F^{lev} \f$ the new lower bound, and the method stops when the gap
   * is at most \f$ \varepsilon \f$ = max_error(), which has to be positive
   * since a level can never prove that it is the optimal value. Since each
@@ -3987,15 +4000,27 @@ public:
  /*-------------------------------------------------------------------------*/
 
  bool UsesLevelStabilization( void ) const {
-  return( MPStbl == MasterProblemBlock::kLevel ||
-          ( MPStbl == MasterProblemBlock::kDoublyStabilized &&
+  return( master_stabilization() == MasterProblemBlock::kLevel ||
+          ( master_stabilization() == MasterProblemBlock::kDoublyStabilized &&
             ! f_tdisc_done ) );
   }
 
  /*-------------------------------------------------------------------------*/
 
  bool UsesPureLevelStabilization( void ) const {
-  return( MPStbl == MasterProblemBlock::kLevel );
+  return( master_stabilization() == MasterProblemBlock::kLevel );
+  }
+
+/*--------------------------------------------------------------------------*/
+ /// the stabilization the Master Problem is built with
+ /** That of intMPStbl, except with every component easy, when the Master
+  * Problem is the problem itself and has no stabilization
+  * (MasterProblemBlock::kNone). */
+
+ [[nodiscard]] MasterProblemBlock::stabilization_type
+  master_stabilization( void ) const {
+  return( ( NrEasy > 0 ) && ( NrEasy == NrFi )
+          ? MasterProblemBlock::kNone : MPStbl );
   }
 
 /*--------------------------------------------------------------------------*/
@@ -4008,9 +4033,9 @@ public:
   * MasterProblemBlock::has_trust_region()]; 0 for the other ones. */
 
  [[nodiscard]] VarValue trust_region_radius( void ) const {
-  if( MPStbl == MasterProblemBlock::kNone )
+  if( master_stabilization() == MasterProblemBlock::kNone )
    return( INFshift );
-  return( MPStbl == MasterProblemBlock::kTrustRegion ? t : 0 );
+  return( master_stabilization() == MasterProblemBlock::kTrustRegion ? t : 0 );
   }
 
  /*-------------------------------------------------------------------------*/
@@ -4046,7 +4071,7 @@ public:
 
  bool easy_says_it( void ) const {
   const bool stabilized =
-   ( MPStbl != MasterProblemBlock::kNone ) &&
+   ( master_stabilization() != MasterProblemBlock::kNone ) &&
    ( UsesLevelStabilization() || ( t < INFshift ) );
   return( f_easy_first_MP || ( ! stabilized ) );
   }

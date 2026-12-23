@@ -42,10 +42,23 @@
  * also now that the thread ending an evaluation is given the next component
  * before the linearizations of the one it has evaluated are gathered.
  *
- * Finally, the two BundleSolver of BSPar-int-upcut.txt, whose master is
+ * The instance whose integer coordinates are all binary is also solved by
+ * the two BundleSolver of BSPar-int-lvl.txt, with the level stabilization
+ * and the level at the fraction 0.5 and 0.25 of the gap above the lower
+ * bound [see dblLStabM], which have to give the optimal value.
+ *
+ * Then the two BundleSolver of BSPar-int-upcut.txt, whose master is
  * given a dblUpCutOff that the first bound reaches, and stops with kCutOff
  * at the incumbent of HiGHS or, on the continuous relaxation, with no
  * point, have to stop with kError [see BundleSolver::integer_master()].
+ *
+ * Finally, \f$ | x - 1 | \f$ over the integers in [ -R , R ], from
+ * x = 0, is solved by the two BundleSolver of BSPar-int-eps.txt, with the
+ * trust region and \f$ \varepsilon \f$ = max_error() 1 and 1e-9: the
+ * point 1 has the predicted decrease -1 at the first stabilized master,
+ * which with \f$ \varepsilon = 1 \f$ is no longer a cutoff the master
+ * Solver may stop at; the first has to stop at a value within 1 of the
+ * optimum 0, and the second at the optimum, both with kOK.
  *
  * Both the master and the mixed-integer program are solved by HiGHS, so
  * that the test needs no licence.
@@ -411,6 +424,13 @@ int main( int argc , char ** argv )
                solve_monolithic( all , "MPBCfg-int.txt" , all ) , 1e-6 ,
                "all binary, proximal" + sd );
 
+  // the level at the fraction m_l of the gap above the lower bound
+  const auto lvl = solve_with_bundle( all , "BSPar-int-lvl.txt" , all );
+  const double bin = solve_monolithic( all , "MPBCfg-int.txt" , all );
+  for( std::size_t h = 0 ; h < lvl.size() ; ++h )
+   check_close( lvl[ h ].first , bin , 1e-6 , "all binary, level, dblLStabM "
+                + std::string( h ? "0.25" : "0.5" ) + sd );
+
   check_all( solve_with_bundle( all , "BSPar-int.txt" , half ) ,
                solve_monolithic( all , "MPBCfg-int.txt" , half ) , 1e-6 ,
                "half binary" + sd );
@@ -447,6 +467,25 @@ int main( int argc , char ** argv )
    if( ! ok )
     ++failed;
    }
+  }
+
+ // | x - 1 |, whose model at the centre 0 is 1 - x: the point 1 has the
+ // predicted decrease -1 = - eps with eps = 1
+ K = 1;
+ A = { { 1 } , { -1 } };
+ c = { -1 , 1 };
+ b_lin = { 0 };
+ const auto eps = solve_with_bundle( { true } , "BSPar-int-eps.txt" );
+ for( std::size_t h = 0 ; h < eps.size() ; ++h ) {
+  const bool ok = ( h < rcs.size() ) && ( rcs[ h ] == Solver::kOK ) &&
+                  ( eps[ h ].first >= - 1e-9 ) &&
+                  ( eps[ h ].first <= ( h ? 1e-9 : 1 + 1e-9 ) );
+  cout << ( ok ? GREEN( ok ) : RED( KO ) ) << "   | x - 1 |, eps "
+       << ( h ? "1e-9" : "1" ) << ": status " << ( h < rcs.size() ? rcs[ h ] : -1 )
+       << ", value " << eps[ h ].first << ", " << eps[ h ].second
+       << " iterations" << endl;
+  if( ! ok )
+   ++failed;
   }
 
  cout << ( failed ? RED( Shit happened!! ) : GREEN( All tests passed!! ) )

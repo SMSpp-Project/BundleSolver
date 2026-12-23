@@ -173,6 +173,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `MasterProblemBlock::get_step_scale()`]; under the trust region it is
   still at t
 
+
+- With every component easy the master problem is solved with no
+  stabilization whatever `intMPStbl` says, so that the solution is the
+  optimum and its dual is exact; before, only the trust region dropped its
+  box, and the proximal, level and doubly stabilized masters returned the
+  proximal point at `dbltMaior`; `easy_tminor_test` solves a problem with
+  only an easy component under each stabilization (`BSPar-easy-stbl.txt`),
+  whose optimum, point, unboundedness and emptiness have to be exact
+- With integer variables and the level stabilization the expected decrease
+  is max{eps, (1 - `dblLStabM`) gap}, the placement of the continuous level
+  method; before it was max{eps, `dblLStabM` gap}, the same at the default
+  0.5; `integer_test` solves the binary instance with the level and
+  `dblLStabM` 0.5 and 0.25 (`BSPar-int-lvl.txt`)
 - when the bundle of a component is full, `BStrategy()` compares only items
   of the same kind: among those out of base for the longest time a
   diagonal one goes first, by the largest alpha, and a vertical one is
@@ -325,6 +338,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ( 1 + eta ) Sigma*: both forms now read the normalized aggregate, - d* /
   t~ in the primal one [see `MasterProblemBlock::get_step_scale()`], so
   the stopping test and the t rules are the same in the two forms
+
+- With integer variables, the cutoff of the stabilized master is
+  f(x̄) - (1 + 1e-3) eps rather than f(x̄) - eps: a point at which the
+  master Solver stopped could have a predicted decrease of exactly -eps, and
+  then be taken as a proof that the centre is optimal in the region;
+  `integer_test` solves | x - 1 | with eps 1 and 1e-9
+  (`BSPar-int-eps.txt`)
 
 - with no stabilization (`intMPStbl` 3), or the trust region with an
   infinite t, and easy components, a cutting-plane master unbounded
