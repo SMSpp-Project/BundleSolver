@@ -22,12 +22,13 @@
  * part of that approach. The convex multipliers that form the direction are
  * still computed by the classical Master problem of the base BundleSolver,
  * rather than by the attention-based recurrent network of the paper. By
- * default the network sees dimensionless features and learns t with an
- * objective-based, time-discounted loss differentiated through the search
- * direction; as options it learns t from the outcome of each step [see
- * intMLLoss], i.e., from the sign of the directional derivative of the
- * function at the trial point along the direction, and it sees features
- * divided by fixed scales [see intMLFeatures, Backward() and Heuristic()].
+ * default the network sees dimensionless features and learns t with a
+ * loss linear in t, weighted by the type of the step and by the best value
+ * of the function found so far; as options it learns t from the outcome of
+ * each step [see intMLLoss], i.e., from the sign of the directional
+ * derivative of the function at the trial point along the direction, and
+ * it sees features divided by fixed scales [see intMLFeatures, Backward()
+ * and Heuristic()].
  *
  * The network can be trained online: after each compute() the caller can
  * invoke Backward(), which computes a loss out of the recorded iterations,
@@ -167,8 +168,8 @@ namespace SMSpp_di_unipi_it
  *
  * Note that copy and move operations are deleted to protect the Torch
  * nn::Module internals, which manage reference-counted parameter tensors;
- * all the tensors needed by the loss are stored in per-iteration vectors
- * (phi_vecs, w_vecs, Gs, ..., or tU and csS) and consumed during
+ * what the loss needs is stored in per-iteration vectors (phi_vecs, tS,
+ * sS, and coeff_vecs and FiS or tU and csS) and consumed during
  * Backward(). */
 
 class BundleSolverML : public BundleSolver
@@ -341,9 +342,8 @@ class BundleSolverML : public BundleSolver
   * network gives tau, the factor by which t changes, so that the same
   * network applies to instances of different size and scale. It also
   * records what the loss of intMLLoss needs in the subsequent Backward()
-  * call: the tensors (G, Q, alpha, w, ...) out of which the search
-  * direction is differentiated, or the outcome of the step that has just
-  * been done.
+  * call: the type of the step and the best value of the function found so
+  * far, or the outcome of the step that has just been done.
   *
   * @param whch  unused, kept for interface compatibility with BundleSolver
   *
@@ -356,10 +356,10 @@ class BundleSolverML : public BundleSolver
  /** Iterates over all the recorded iterations, accumulates a scalar loss,
   * back-propagates it through the active network and applies an Adam
   * update to its parameters. With intMLLoss == 0 the loss is weighted by
-  * the step type and discounted over time; with intMLLoss == 1 it pairs
-  * each prediction of t with the outcome of the step it has produced, and
-  * decreases t where the step went too far and increases it where it did
-  * not go far enough. If a shared network is
+  * the step type and by the best value of the function found so far; with
+  * intMLLoss == 1 it pairs each prediction of t with the outcome of the
+  * step it has produced, and decreases t where the step went too far and
+  * increases it where it did not go far enough. If a shared network is
   * active the update affects all the solvers sharing the same Net. This is
   * meant to be called once per solve, after compute() returns. */
 
@@ -374,13 +374,7 @@ class BundleSolverML : public BundleSolver
 
  void ClearBuffers( void ) {
   phi_vecs.clear();
-  w_vecs.clear();
   coeff_vecs.clear();
-  Gs.clear();
-  Es.clear();
-  Gs_aggreg.clear();
-  Qs.clear();
-  alphaS.clear();
   tS.clear();
   sS.clear();
   FiS.clear();
@@ -388,21 +382,6 @@ class BundleSolverML : public BundleSolver
   csS.clear();
   f_ML_iter = 0;
   }
-
-/*--------------------------------------------------------------------------*/
- /// constructs the search direction tensor for iteration f with step t
- /** Wraps the custom autograd function computing the search direction so
-  * that the computation is differentiable w.r.t. the output of the
-  * network (used with intMLLoss == 0).
-  *
-  * @param f  iteration index into the recorded tensor vectors
-  *
-  * @param t  step-size value
-  *
-  * @return a scalar tensor representing sum( w ), connected to the
-  *         autograd graph */
-
- torch::Tensor w( size_t f , double t );
 
 /*--------------------------------------------------------------------------*/
 /*---------------------- PARAMETERS OF THE SOLVER --------------------------*/
@@ -435,7 +414,9 @@ class BundleSolverML : public BundleSolver
   *   of intMLWindow iterations (default Inf< int >(), i.e., one window),
   *   each giving one Adam step of Backward(); a recurrent core keeps its
   *   state across the windows but the gradient does not cross them
-  *   (truncated back-propagation through time);
+  *   (truncated back-propagation through time). With intMLLoss == 0 a NS
+  *   enters the loss only if it is the last iteration of its window, hence
+  *   with the default almost no NS does, and with 1 every one does;
   *
   * - intMLModel: the recurrent core of the network, 0 = none (a
   *   feed-forward network, the default), 1 = RNN, 2 = GRU, 3 = LSTM; the
@@ -445,11 +426,14 @@ class BundleSolverML : public BundleSolver
   * - intMLHidden: the hidden size of the recurrent core (default 16),
   *   ignored when intMLModel is 0;
   *
-  * - intMLLoss: the loss of Backward(), 0 (the default) = the
-  *   objective-based one, differentiated through the search direction and
-  *   discounted over time, 1 = the step one, \f$ \sum_f c_{f+1} \log t_f \f$
-  *   with \f$ c_{f+1} \f$ the cosine between the new subgradient and the
-  *   step produced by t_f [see Backward()];
+  * - intMLLoss: the loss of Backward(), 0 (the default) = the objective
+  *   one, \f$ \sum_f c_f t_f \bar{f}_f \f$ over the SS and the last
+  *   iteration of each window, with \f$ c_f = \pm 1 \f$ for a SS / NS and
+  *   \f$ \bar{f}_f \f$ the best value of the function found up to f
+  *   [see dblMLTPenalty], 1 = the step one,
+  *   \f$ \sum_f c_{f+1} \log t_f \f$ with \f$ c_{f+1} \f$ the cosine
+  *   between the new subgradient and the step produced by t_f [see
+  *   Backward()];
   *
   * - intMLFeatures: the features of the network, 0 = divided by fixed
   *   scales, the network giving t, 1 (the default) = dimensionless, the
@@ -596,6 +580,8 @@ class BundleSolverML : public BundleSolver
   * the global Torch RNG and re-initializes the privately-owned network. */
 
  using BundleSolver::set_par;  // keep the other set_par() overloads visible
+ using BundleSolver::get_int_par;
+ using BundleSolver::get_dbl_par;
 
  void set_par( idx_type par , int value ) override {
   switch( par ) {
@@ -793,15 +779,7 @@ class BundleSolverML : public BundleSolver
 
  // those of intMLLoss == 0
 
- std::vector< torch::Tensor > w_vecs;      ///< search direction tensors w
  std::vector< torch::Tensor > coeff_vecs;  ///< step-type signs: +1 SS, -1 NS
- std::vector< torch::Tensor > Gs;          ///< subgradient matrices G
- std::vector< torch::Tensor > Es;          ///< convexity-constraint
-                                           ///< indicators, one row per
-                                           ///< component
- std::vector< torch::Tensor > Gs_aggreg;   ///< aggregated subgradient vectors
- std::vector< torch::Tensor > Qs;          ///< Gram matrices Q = G G^T
- std::vector< torch::Tensor > alphaS;      ///< linearization error vectors
  std::vector< double > FiS;                ///< best upper bounds on f*
 
  // those of intMLLoss == 1

@@ -59,6 +59,135 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the dual master (`BSPar-metric.txt`), and changes the metric between
   two calls
 
+- the estimate of `set_value_estimate()` serves the next `compute()` of
+  `BundleSolver`, and `BundleSolver::set_value_estimate()` keeps only its
+  end below the function that is minimized (the lower one for a convex
+  function, the upper one for a concave one), the other being neither read
+  nor kept: that end is a global lower bound, as that of the `Block`, the
+  larger of the two being the one that the master problem, the level and
+  the stopping test use; at the start of the following `compute()` the
+  bounds proved within the accuracy of the estimate go and those clearly
+  above it stay, so that the estimate serves one call only
+- `intModelEst` (default 0): with 1, each hard component is given, before
+  each `compute()`, the value of its model at the point (at least its lower
+  bound) by `set_value_estimate()`, the lower end for a convex component and
+  the upper one for a concave one; `value_estimate_test` (CMake and
+  makefile, `BSPar-estimate.txt`) checks both, with each stabilization of
+  the master, a valid and a wrong estimate
+
+- `aggregation_test` also checks that each master problem gives d* = - t~
+  z* and - v* = Sigma* + 2 D*_{t~}( z* ) >= Delta*, t~ its step scale
+  [see `MasterProblemBlock::get_step_scale()`], in both forms
+
+- `aggregation_test`, whose bundles of three items per component are
+  aggregated at almost each iteration, with each stabilization of both forms
+  of the master and with and without a global lower bound: a Solver of the
+  master checks that its rows are below the function, that the aggregated
+  error of each component is that of its aggregate, that the predicted
+  decrease is the sum of those of the components and that a reference value
+  +INF changes no stored constant, and the bound of each run is checked
+  against the minimum of the problem, computed as that of a linear program
+  (`BSPar-agg-lp.txt`); its 4th argument cuts the domain of the first
+  component by vertical rows, and then each run is also checked not to end
+  for lack of room in the bundle; two more runs take two new rows per
+  component at each point (`intBPar3`, with the local pool of
+  `BCfg-agg.txt`), and the Solver of the master checks that the first row
+  of the last point evaluated is in it; a last instance starts out of the
+  domain of a component with no lower bound of its own, whose bundle fills
+  with vertical items while the global lower bound, the cutoff, has all the
+  mass; the Solver of the master also checks that every row of the master
+  is a linearization in the global pool of its component, that with
+  vertical rows the master has aggregates and that the combination of
+  `MasterProblemBlock::get_aggregate_combination()` is a convex one, and
+  each run is checked not to end in `kInfeasible` or `kUnbounded`, while a
+  master Solver that returned `kError` is treated as one that threw; the
+  4th argument is 5 and 10 in `aggregation_test_vert5` and
+  `aggregation_test_vert10`; `easy_tminor_test` checks that the predicted decrease of its hard
+  component is finite, by a Solver of the master (`EasyProbe` of
+  `MPBCfg-easy.txt`)
+
+- `m1_m2_test`, the condition | `dblm1` | <= `dblm2` with the two set in
+  either order
+
+- `intMPAlphaRef` of `BundleSolver`, which with r > 0 has the constants of
+  the rows of the master problem recomputed from the raw constants of the
+  linearizations at every r-th move of its reference, with a compensated
+  scalar product and sum [see `MasterProblemBlock::set_alpha_refresh()`],
+  rather than shifted by the move; 0, the default, always shifts them
+
+- `intBoxLB` of `BundleSolver`, which lower bound over the box of the
+  variables `box_lower_bound()` gives: 0, the default, the Hölder bound on
+  the aggregate z*, -inf as soon as a coordinate with z*_j != 0 has an
+  infinite bound; 1, the minimum by sign of the aggregate of the rows only,
+  z* plus the multipliers of the box [see
+  `MasterProblemBlock::get_box_multipliers()`], never below the former and
+  finite on a Lagrangian dual as soon as the convexified primal solution is
+  feasible; 2, the same over an enclosure of the minima given by an
+  aggregate that points strictly to the finite bound of every coordinate
+  with one infinite bound (the residual of a strictly feasible primal
+  solution), finite whatever the sign of the current aggregate;
+  `linear_constraints_test` has it in its 9th to 12th BundleSolver
+
+- `intPoolSep` and `dblPoolSepTol` of `BundleSolver`, the separation from
+  the global pools before the oracles are called: at each trial point the
+  largest linearization of each hard component among those removed from
+  the bundle and kept in its pool enters the bundle if it exceeds the model
+  value by more than `dblPoolSepTol` times the margin of the null step,
+  shared among the components, and it gives the lower estimate of the
+  component; with bit 1 the null step is declared with no oracle call when
+  these rows prove it (or a vertical one has entered), and with bit 2 a
+  group is valued by the pools of its members; with `intPoolSep` != 0 the
+  linearizations removed from the bundle stay in the pool, `intBPar7` 2
+  and 3 acting as 0; 0, the default, does nothing
+
+- `dblRecMPThr` of `BundleSolver`, the share of the mass of the dual master
+  problem taken by its lower bound rows (the global one, which is also the
+  cutoff, and those of the components) above which, before `compute()`
+  returns, the master problem is solved once more without them, so that
+  the dual solution is a convex combination whose residual is not
+  amplified by the mass of the bounds; 1, the default, never does it, and
+  `recovery_master_test` checks it against 0 with a cutoff just below the
+  optimal value
+
+- `intTScale` of `BundleSolver`, which makes `dbltInit`, `dbltMinor`,
+  `dbltMaior`, `dbltEmpty` and `dbltStar` relative to a reference value of
+  t, computed at the first master problem in which every hard component has
+  a diagonal linearization: the step of Polyak (f - LB) / ||g||^2 with a
+  valid lower bound, otherwise ||x|| / ||g|| or |f| / ||g||^2, so that the
+  method does not change when f or the variables are scaled; another bit
+  takes t* from the t of the serious steps of the call, which makes the
+  stopping test scale free alone; 0, the default, leaves the parameters
+  absolute, and `tscale_test` solves a polyhedral function at six scales
+  with three BundleSolver
+
+- `dblIncrPred` of `BundleSolver`, which goes on evaluating the components
+  when those evaluated so far show a null step but the value of f at the
+  trial point predicted from their past model errors (the average of e_k /
+  (-v*) of each component) is still that of a serious step, and stops at
+  once when the step is null whatever the others give; 0, the default,
+  takes the null step as soon as it is shown, as before; the parallel inner
+  loops apply it too
+
+- `intIncrOrder` of `BundleSolver`, which with 1 makes the sequential inner
+  loop evaluate first the component with the largest ratio between its
+  average model error and its average time of evaluation, a component with
+  no measure or not evaluated for as many inner loops as there are hard
+  components first; 0, the default, is the round-robin as before
+
+- formulae 1 and 2 of the beta_k of the cutoffs (bits 5- of `intTrgtMng`):
+  1 is that of van Ackooij and Frangioni (2018, section 3.6), |v_k^*| /
+  (|f_k(x)| + 1) normalized, 2 the same times the average time of
+  evaluation of the component; 0, the default, is the uniform one as before
+
+- bit 11 (+2048) of `inttSPar1`, which at a null step decreases t by
+  Kiwiel's proximity control (1990): only if the linearization errors at
+  the stability center of the new subgradients exceed `dbltSPar5` times
+  the predicted decrease -v*, and then to the minimizer of the quadratic
+  through f at the center, the slope v* and f at the trial point, within
+  [t `dblmxDecr`, t]; `dbltSPar5`, 1 by default, is the factor of the
+  test (10 in Kiwiel's paper). With the bit off, the default, nothing
+  changes
+
 - `test/osbdo/makefile`, which builds the four OSBDO testers
   `osbdo_{mcf,sc,ics,fl}_test`
 
@@ -88,6 +217,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it, is chosen by `classname()`, all of them if the Block of the Solver is;
   `partial_dual_test` checks it next to the positional format
 
+- bit 3 of `intRstAlg`: a component whose change is only known to lie in
+  an interval [ lo , hi ] at every point [see `FunctionMod::shift_lower()`],
+  as that of a `LagBFunction` whose costs change, moves the lower estimates
+  and the global lower bound by lo rather than dropping them, and in the
+  next call a value at the stability centre within the accuracy of the
+  bound so kept stops it; on by default [see Changed]
+
 ### Changed
 
 - an unbounded cutting-plane master problem (no stabilization, or the
@@ -97,6 +233,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   again, before `BundleSolver` gives up with `kError`: in the Kelley cases
   of `PolyhedralFunctionBlock_test` the cuts left after a Modification
   deleted some rows did not bound the model while those in the pool did
+
+- `has_dual_solution()` is false when a hard component has no diagonal
+  linearization with a positive multiplier (only vertical ones or the lower
+  bounds in the base): there is no point to combine, while a combination of
+  vertical linearizations divided by lambda was given
+
+- Delta* = Sigma* + D*_{t~}( z* ), which the null step target, the lower
+  cutoffs of the components and the noise reduction read, is taken at the
+  step scale t~ of the master under the quadratic stabilizations (t ( 1 +
+  eta ) doubly stabilized, eta in pure level) rather than at t, i.e., it
+  is that of the proximal master whose step is d* [see
+  `MasterProblemBlock::get_step_scale()`]; under the trust region it is
+  still at t
+
+
+- With every component easy the master problem is solved with no
+  stabilization whatever `intMPStbl` says, so that the solution is the
+  optimum and its dual is exact; before, only the trust region dropped its
+  box, and the proximal, level and doubly stabilized masters returned the
+  proximal point at `dbltMaior`; `easy_tminor_test` solves a problem with
+  only an easy component under each stabilization (`BSPar-easy-stbl.txt`),
+  whose optimum, point, unboundedness and emptiness have to be exact
+- With integer variables and the level stabilization the expected decrease
+  is max{eps, (1 - `dblLStabM`) gap}, the placement of the continuous level
+  method; before it was max{eps, `dblLStabM` gap}, the same at the default
+  0.5; `integer_test` solves the binary instance with the level and
+  `dblLStabM` 0.5 and 0.25 (`BSPar-int-lvl.txt`)
+- when the bundle of a component is full, `BStrategy()` compares only items
+  of the same kind: among those out of base for the longest time a
+  diagonal one goes first, by the largest alpha, and a vertical one is
+  chosen by the largest alpha / || g ||, the distance of the stability
+  centre from its boundary, instead of alpha, which changes with the scale
+  of the ray; when all are in base, which kind is freed depends only on
+  how many diagonal items are there, as before, save that one diagonal item
+  in base is enough when an aggregate of the component is already in the
+  bundle, which holds its multiplier; a vertical item with a null g is
+  freed first
+
+- when an item after the first of a call to the oracle finds no room in the
+  bundle, it is dropped with a warning instead of ending the run in kError
+
+- the default of `intRstAlg` is 10 (since SMS++ 0.9.0), i.e., 2 with bit 3
+  on, so that the lower estimates and the global lower bound are kept
+  through a change known in an interval unless asked otherwise; 2 gives
+  back the previous behaviour, which only reads `shift()`
+
+- with `intMLLoss` 0, `BundleSolverML` records at each iteration only the
+  features, the scale and the type of the step and the best value of the
+  function, and no longer the subgradients of the bundle, their Gram
+  matrix, the linearization errors and z*, which entered neither the value
+  of the loss nor its gradient; the memory of a training no longer grows
+  with the bundle times the number of variables at each iteration, and the
+  losses and the weights learnt are the same; the comments and the Doxygen
+  of the loss say what it is, and those of `intMLWindow` say that a null
+  step enters it only as the last iteration of its window
+
+- bit 0 of `intFrcLstSS` evaluates the hard components at the returned
+  point also after kStopTime, and with no time limit on that evaluation,
+  which may go beyond `dblMaxTime` by one evaluation of all of them: the
+  information of the components is then that of the returned point after
+  every return with a solution, as a dual solution taken from them (e.g.,
+  by `LagrangianDualSolver`) needs; before, a time limit reached in that
+  evaluation, or before it, left them at the last trial point
 
 - the Doxygen of `intTrgtMng` gives the cutoffs of each component in
   formula, those of the incremental bundle method of van Ackooij and
@@ -189,6 +388,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The products of `ResetAlfa()`, which read the coefficients of every item
+  of the bundle and did not use them, and the vector of the changes of the
+  components that `GotoLambda1()` built and did not use
+
 - `cmake/FindCPLEX.cmake` and `cmake/FindGUROBI.cmake`, which nothing used
 
 ### Fixed
@@ -197,12 +400,223 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and t is already set, as the bit says (the algorithmic parameters are
   not reset); before, t went back to `dbltInit` at every Block set, also
   when a `LagrangianDualSolver` registers it again after changing the
-  factors of the relaxed rows
+  factors of the relaxed rows; with `intTScale` the t kept is absolute,
+  as that of a State, and the next reference value of t only sets the
+  bounds
+
+- with concave components, maximized as - f, the quadratic 0-th component
+  (a `DQuadFunction`) is accepted with nonpositive coefficients q, and the
+  master gets rho = - 2 q, the quadratic part of - f, while it was rejected
+  for q < 0 and would have given rho = 2 q; `zeroth_quadratic_e2e_test`
+  also maximizes the negation of each instance and checks the optimum
+
+- a change of the quadratic coefficients of the quadratic 0-th component
+  reaches the master, which kept those read by `set_Block()`;
+  `zeroth_quadratic_e2e_test` changes them between two `compute()`, of a
+  convex and of a concave function, and checks the new optimum
+
+- with a quadratic 0-th component the cutoff no longer enters the row of
+  the master that bounds the value of its model: the cutoff is a value of
+  the whole function, the row lacks the quadratic term, and it could cut
+  off the optimum; the global lower bound, which there has to be one of
+  the function without the quadratic part, stays in the row, tightened by
+  the value of the quadratic part at the stability centre
+
+- with the primal master in the iterate form (`intMPV2Form` 1), the global
+  lower bound, the cutoff and the level are decreased by the constant of the
+  0-th component, which the row of the value of the master has not; a
+  constant above 0 made the row too strong, and it could cut off the optimum
+
+- a Variable added to or removed from the quadratic 0-th component reaches
+  the master with its rho, and the map of its Variable in Lambda follows
+  the changes of Lambda (`map_zeroth_quadratic()`); a Variable added to or
+  removed from the 0-th component, linear or quadratic, forgets the best
+  value and the global lower bounds, as a change of its coefficients does,
+  the minimum being possibly lower after an addition and the value of the
+  best point different after a removal, while they were kept and the
+  next `compute()` could stop at once with the optimum of the old function;
+  `zeroth_quadratic_e2e_test` adds one and removes it between two
+  `compute()`, of a convex and of a concave function
+
+- the box of the master starts from both bounds of the type of each
+  `ColVariable` (`ColVariable::get_lb()`), so that a unitary one, in
+  [ -1 , 1 ], is no longer left unbounded below
+
+- the diagonal aggregate of a full bundle enters the master problem as the
+  row given to the global pool, the diagonal items of the base divided by
+  their mass, read back from the pool as the vertical aggregate is, while
+  the master received the combination of all the items of the base and of
+  the lower bound of the component divided by their mass, a different row
+  that also a reset of the bundle changed into the one of the pool; the
+  combination comes from `MasterProblemBlock::get_aggregate_combination()`,
+  and the dual solution divides the multipliers by the mass of the diagonal
+  items, lambda - gamma_k, instead of lambda, the vertical items of the
+  base staying on the same scale also next to the aggregate
+
+- In the primal doubly stabilized form the norm of z*, Sigma* and
+  D*_{t*}( z* ) of the stopping test were those of ( 1 + eta ) z* and
+  ( 1 + eta ) Sigma*: both forms now read the normalized aggregate, - d* /
+  t~ in the primal one [see `MasterProblemBlock::get_step_scale()`], so
+  the stopping test and the t rules are the same in the two forms
+
+- With integer variables, the cutoff of the stabilized master is
+  f(x̄) - (1 + 1e-3) eps rather than f(x̄) - eps: a point at which the
+  master Solver stopped could have a predicted decrease of exactly -eps, and
+  then be taken as a proof that the centre is optimal in the region;
+  `integer_test` solves | x - 1 | with eps 1 and 1e-9
+  (`BSPar-int-eps.txt`)
+
+- with no stabilization (`intMPStbl` 3), or the trust region with an
+  infinite t, and easy components, a cutting-plane master unbounded
+  because of the cutting-plane model of a hard component is no longer
+  reported as `kUnbounded`, which it does not prove: `FormD()` solves it
+  again in a bounded box around the centre, which bounds the models but
+  not a direction of the easy components that leaves the point where it
+  is, and returns `kUnbounded` only if it is still unbounded, `kError`
+  otherwise, as without easy components; `easy_tminor_test` has two more
+  cases, with the cutting-plane master (`BSPar-easy-cp.txt`, which
+  changes `BSCfg-easy.txt`, the ComputeConfig of `BSPar-easy.txt`)
+
+- an empty level set, i.e., an unbounded dual master, is a lower bound only
+  if the master without the level row agrees, i.e., if its model value is
+  not below the level, otherwise the level row is removed (in the level
+  stabilization the master is the one that was there before it); the
+  active set QP solver of HiGHS declares unbounded a dual level master
+  that is not, and the doubly stabilized method returned a lower bound
+  above the minimum
+
+- when the master problem of the doubly stabilized method fails, its level
+  row is removed and the master solved again before any item is deleted,
+  as a level whose multiplier is large makes the master hard to solve
+  while the items do not; the run ended in kError
+
+- the aggregate written by `BStrategy()` is divided by the mass of the rows
+  of its component [see `MasterProblemBlock::get_component_mass()`], so
+  that it is a convex combination of the rows also where lambda is small
+
+- the aggregate row that `BStrategy()` writes into the master when a bundle
+  is full is divided by the mass of the rows once, as its constant is:
+  `MasterProblemBlock::get_aggregated_subgradient()` divides by it already,
+  so that a level row next to the proximal term or a global lower bound,
+  which make the mass other than 1, gave a row that was no linearization of
+  the function
+
+- when the bundle of a component is full and a single item in base has a
+  positive multiplier, `BStrategy()` keeps it as it is, being its own
+  aggregate, and if it is the one chosen to be freed it frees another item
+  in base, a diagonal one first, items of the same kind compared as the
+  item chosen is, where it gave no place; the position of the last
+  aggregate is reused only if it is not the item being freed, which then
+  lost the aggregate, and only for a diagonal aggregate and while it holds
+  the last one, which a new item of the iteration that took its place no
+  longer is, where a later item of the same point wrote the aggregate over
+  it; a vertical aggregate, or a single item kept as it is, is the
+  aggregate of the component until the master problem is solved again, as
+  a diagonal one, where a later item formed another one from the same
+  multipliers; with the trust region a vertical item out of base is freed
+  only if no diagonal one out of base can be, as `SimpleBStrat()` keeps
+  them; with a null mass lambda, as when the global lower bound takes all of
+  it while the bundle is full of vertical items in base, the vertical
+  aggregate is formed, which does not need lambda, where `BStrategy()` gave
+  no place and the run ended in kError
+
+- the condition | `dblm1` | <= `dblm2` is checked by `compute()`, which
+  throws `std::invalid_argument` if it does not hold, instead of by
+  `set_par( dblm2 )` alone: `dblm1` set after `dblm2` was accepted above it,
+  and `dblm2` could not be set below the current | `dblm1` | before this was
+  lowered
+
+- `Heuristic4()` has || g ||^2 in the denominator of its formula, where it
+  had || g ||
+
+- `UpdtaBP3()` applies the rules 2-4 of `intBPar6` only with a finite upper
+  estimate of the function at the current point, as the Doxygen says,
+  computes the new number of items as a signed one before clipping it to
+  [`intBPar4`, `intBPar3`], so that a negative `dblBPar5` no longer gives a
+  negative `Index`, and with rule 1 counts the iterations by
+  max{ | `dblBPar5` | , 1 }, never by 0
+
+- `set_Block()` no longer has the branch of `intBPar2` 0, which `set_par()`
+  refuses
+
+- the comments and the Doxygen say what the code does: the file comment of
+  `BundleSolver.h` and the class one on the 0-th component and the bounds,
+  the accuracy of bit 3 of `intTrgtMng` (`EpsU` / 1.01, never below
+  `dblRelAcc` / 1.01), `dblmxDecr` and `dblmnDecr` in (0, 1] and the
+  order in which `dblmnIncr` and `dblmnDecr` are clipped, `intMaxSol`,
+  whose best point `get_var_solution()` writes instead of the centre,
+  `intMPV2Form` on the constants of the dual master in the iterate form,
+  the masks of the heuristics, the scaling of the aggregate in
+  `BStrategy()`, and `GotoLambda1()` and `GotoLambda()`, whose
+  `set_reference()` shifts the constants of the rows of the master
+
+- the t heuristics 1, 3 and 4 read the Euclidean norm of z*, which their
+  formulas need, whatever `intWZNorm`, which chooses the norm of the
+  stopping test only, and heuristics 1 to 3 test the convexity of their
+  quadratic against a threshold relative to the magnitude of its terms
+  instead of the absolute 1e-16
+
+- the alpha of heuristic 2 is the linearization error of the new
+  subgradient in the stability center, as its formula needs, instead of
+  that in the trial point (about 0 with an exact oracle), and the
+  components not evaluated in the iteration no longer add to it the raw
+  constant of their linearization in the master problem
+
+- `BundleSolverML_test`, `zeroth_quadratic_e2e_test`, `reattach_test`,
+  `cutoff_test`, `linear_constraints_test`, `easy_tminor_test`,
+  `partial_dual_test`, `recovery_master_test`, `tscale_test` and the five
+  `osbdo_*_test`, whose files name `GRBMILPSolver`, and `integer_test`,
+  whose files name `HiGHSMILPSolver`, end with code 77, which `ctest`
+  counts as a skip, in a build without that Solver, where they failed
+
+- `test/makefile` builds every tester of `test/CMakeLists.txt`, besides
+  `LSTMBlock_test` and `BundleSolverMLCheckpoint_test` when Torch is there,
+  and no longer only `BundleSolverML_test`
+
+- `BundleSolver`, `ParallelBundleSolver` and `BundleSolverML` keep in view
+  all the `set_par()` and `get_*_par()` of their base, by index and by name,
+  which those they redefine hid when the class is the static type of the
+  call (e.g., `set_par( "intMaxIter" , 5 )` did not compile)
+
+- a component whose `LagBFunction` has an Objective weight of its own, as
+  each unit of each scenario of a recursive `LagrangianDualSolver` has the
+  probability of its scenario, is no longer made easy: the master problem
+  reads the Objective of the inner `Block` without that weight, and with
+  `intDoEasy` 1 the recursive dual of `TSSB_EC_CO_Test_TUB.nc4` gave
+  7.632e+06 for an optimum of 3.552e+06 (since SMS++ 0.9.0)
+
+- a null step proven on part of the components needs the lower target not
+  below the model at the trial point, rather than strictly above it: with
+  v* = 0, as when the master problem is the stability centre after the
+  recovery from its failures, the target is the model, and the null step
+  was refused, which made `time_limit_test` end in kError in place of
+  kStopIter
+
+- a null step proven on part of the components needs the lower target to
+  be above the model at the trial point, so that it is proven by what the
+  components return: with an inexact oracle an aggregate linearization
+  error sigma* < 0 within the accuracy may give a model with no descent
+  (v* >= 0) that is above the target before any evaluation, and every
+  iteration was a null step that left the master problem as it was; the
+  backward pass of `batch-man0euvre` with the Lagrangian dual had the stage
+  10 of its 6th iteration stop at 10000 iterations because of it, and now
+  all the components are evaluated and a noise reduction increases t
 
 - an exception crossing `compute()` (e.g., of a component) ends the call
   with `kError` and leaves the `BundleSolver` unlocked, and the `Block`
   read-unlocked if it was read-locked to process the `Modification`, so
   that the next `compute()` is no longer refused as called within itself
+
+- a master Solver that fails on every item of an iteration, which the
+  recovery deletes one by one down to the empty bundle, made `compute()`
+  repeat the same iteration until the limit on the master failures: the
+  master of the empty bundle gives d* = 0, the trial point is the
+  stability centre, whose items are those that made the master fail. Now
+  `compute()` stops with `kError` at the second such iteration in a row,
+  whose bundle is the one the next would build. On a Benders master with
+  HiGHS or MOSEK as master Solver and 8000 items it went on for 8000
+  iterations, and it now stops at the 3rd; `time_limit_test` expects
+  `kError` instead of `kStopIter` from its BundleSolver with no time limit
 
 - the Doxygen of `inttSPar1` says that the soft and hard t-strategies inhibit
   the decreases of t at a null step when |v*| <= tSPar2 EpsU eps, eps the
