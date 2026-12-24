@@ -46,11 +46,17 @@ if (TARGET SMS++::MILPSolver)
     add_test(NAME osbdo_fl_level_test
              COMMAND osbdo_fl_test fl-400-20-4.txt BSPar-level.txt
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    # the level master with lambda fixed [see BSPar-level-sc.txt]
+    add_test(NAME osbdo_sc_level_test
+             COMMAND osbdo_sc_test sc-5.txt BSPar-level-sc.txt LPPar.txt
+                                   LPPar_inner.txt
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     # each tester is skipped without Gurobi, which the files they are given
     # name
     set_tests_properties(osbdo_mcf_test osbdo_mcf_seq_test osbdo_sc_test
                          osbdo_ics_test osbdo_fl_test osbdo_mcf_level_test
                          osbdo_ics_level_test osbdo_fl_level_test
+                         osbdo_sc_level_test
                          PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 

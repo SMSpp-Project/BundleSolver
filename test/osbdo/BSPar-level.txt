@@ -1,11 +1,11 @@
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # - - - - - - - - - - - - - - -  BSPar-level.txt  - - - - - - - - - - - - - -
 #
-# The BundleSolver of BSPar.txt with the level stabilization and at most
-# 100 iterations: its incremental evaluation (the default) goes on while the
-# serious step is still possible, and the small instances take 18 to 44
-# iterations, which were 125 to 642 when a null step shown on part of the
-# components ended it
+# The BundleSolver of BSCfg-level.txt, with the level stabilization and at
+# most 100 iterations: its incremental evaluation (the default) goes on
+# while the serious step is still possible, and the small instances of mcf,
+# ics and fl take 18 to 44 iterations, which were 125 to 642 when a null
+# step shown on part of the components ended it
 #
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -19,45 +19,7 @@ BundleSolver # name of Solver
 
 1  # number of ComputeConfig in this BlockSolverConfig
 
-ComputeConfig # exact type of the ComputeConfig object
-
-0  # f_diff == 0 ==> all non-provided parameters are set to the default value
-
-3  # number of integer parameters
-
-# now all the integer parameters
-intMaxIter     100 # MaxIter, max number of iterations for each call
-intLogVerb       0 # LogVerb, log verbosity of main Bundle algorithm
-intMPStbl        1 # level stabilization
-
-1  # number of double parameters
-
-# now all the double parameters
-dblRelAcc     1e-6 # relative accuracy required to solution
-
-1  # number of string parameters
-
-# now all the string parameters
-strMPBSolverCfg  MPBCfg.txt # BlockSolverConfig for the MasterProblemBlock's
-                            # Solver
-
-0  # number of vector-of-int parameters
-
-# now all the vector-of-int parameters
-# [none]
-
-0  # number of vector-of-double parameters
-
-# now all the vector-of-double parameters
-# [none]
-
-0  # number of vector-of-string parameters
-
-# now all the vector-of-string parameters
-# [none]
-
-# pointer to the "extra" Configuration
-*  # [none]
+*BSCfg-level.txt # the ComputeConfig
 
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # - - - - - - - - - - - - - - END BSPar-level.txt - - - - - - - - - - - - - -

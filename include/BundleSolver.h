@@ -1157,10 +1157,11 @@ public:
   *     easy component cannot be scaled, lambda is 1 and the global lower
   *     bound has no effect there, which gives a model that may be cheaper
   *     to solve [see MasterProblemBlock::use_easy_size_variables()]; the
-  *     level master (intMPStbl == 1) is then a proximal one, which no
-  *     level makes empty, and its stopping test is the proximal one [see
-  *     LevelIsProximal()]. As which components are easy, it is read when
-  *     the Block is set;
+  *     level master (intMPStbl == 1) is then the proximal one with the t
+  *     of the solver, which no level makes empty, and its stopping test
+  *     and its noise reduction, which increases t, are the proximal ones
+  *     [see LevelIsProximal()]. As which components are easy, it is read
+  *     when the Block is set;
   *
   *   - bit 4 (+16): an easy component whose inner Block neither owns nor
   *     takes a size Variable is scaled through a copy of its inner Block
@@ -1169,8 +1170,9 @@ public:
   *     its place and that follows the changes of the inner Block; a change
   *     the copy cannot follow puts the inner Block back, unscaled, with
   *     lambda fixed to 1 [see MasterProblemBlock::use_easy_mirrors()].
-  *     Without it such a component is not scaled. It has no effect with
-  *     bit 3, and it is read when the Block is set.
+  *     Without it such a component is not scaled, and lambda is fixed to 1
+  *     as with bit 3. It has no effect with bit 3, and it is read when the
+  *     Block is set.
   *
   *   Hence 1 treats the easy components as such without keeping any of
   *   their dual values, and 7 also keeps all of them, as needed by whoever
@@ -1495,7 +1497,11 @@ public:
   *   instead of being shortened, and the level L = Fi( Lambda ) - Delta is
   *   set again. The count is reset by a Serious Step or by a change of the
   *   Master Problem; when it reaches intMaxLevelNR the solver stops with
-  *   kLowPrecision.
+  *   kLowPrecision. It does not apply to the level master with lambda
+  *   fixed to 1 [see bits 3 and 4 of intDoEasy], which is a proximal one
+  *   that no level changes: there a Null Step that leaves the Master
+  *   Problem unchanged is followed by the proximal noise reduction, which
+  *   increases t [see LevelIsProximal()].
   *
   * - intCmpAggrSeed [42]: the seed of the random generator that assigns the
   *                       components to the aggregated ones the master
@@ -4163,9 +4169,13 @@ public:
   * lambda fixed to 1, and under the pure level its level row has the
   * multiplier 1 + r whatever the level is [see
   * MasterProblemBlock::is_lambda_fixed()]: the master is the proximal one
-  * with the step scale 1 + r, which no level makes empty, so that its
-  * aggregate, of mass at least 1, is read as that of a proximal master by
-  * the stopping test and by the global lower bound. */
+  * with the step scale t ( 1 + r ), which no level makes empty, so that
+  * its aggregate, of mass at least 1, is read as that of a proximal master
+  * by the stopping test and by the global lower bound, and a null step
+  * that does not change it is followed by the noise reduction of the
+  * proximal master, which increases t. The level changes nothing in it:
+  * the first finite one stays in the master, and it is neither updated
+  * after a step nor installed again. */
 
  bool LevelIsProximal( void ) const {
   return( UsesPureLevelStabilization() && MasterPB &&

@@ -3339,6 +3339,12 @@ void BundleSolver::install_level_stabilization( void )
   return;
   }
 
+ // with lambda fixed the level only shifts the objective of the master,
+ // whose solution does not depend on it [see LevelIsProximal()]: the first
+ // finite one stays
+ if( LevelIsProximal() && ( MasterPB->get_level() < INFshift ) )
+  return;
+
  // never below the cutoff that is the global lower bound of the master:
  // there the level would be empty because of that row alone, which proves
  // nothing, while above it an empty level proves that min f is above it
@@ -3450,6 +3456,11 @@ void BundleSolver::update_level_after_step( bool serious_step ,
                                            VarValue old_ref )
 {
  if( ! ( UsesLevelStabilization() && f_level_initialized ) )
+  return;
+
+ // with lambda fixed the master does not depend on the level, which is
+ // therefore left as it is [see LevelIsProximal()]
+ if( LevelIsProximal() )
   return;
 
  auto lb = level_target_LB();
@@ -5333,7 +5344,8 @@ int BundleSolver::continuous_step( Index cnt , bool doubly_stabilized ,
                             ( NrmDInf < radius * ( 1 - 1e-6 ) ) &&
                             ( UpFiLmb1.back() < UpTrgt );
 
- if( ( ! MPchgs ) && ( ! UsesPureLevelStabilization() ) &&
+ if( ( ! MPchgs ) &&
+     ( ( ! UsesPureLevelStabilization() ) || LevelIsProximal() ) &&
      ( ! model_optimum ) ) {
   if( ! noise_reduction() ) {
    BLOG( 1 , "            stop: NR required but t maximum" << std::endl );
@@ -10183,12 +10195,19 @@ bool BundleSolver::IsOptimal( double eps ) const
  // A norm tolerance alone is not an objective-accuracy certificate. Also
  // exclude a zero synthesized from an unavailable projection aggregate. The
  // pure level master with lambda fixed is a proximal one, whose aggregate
- // is that of the test below [see LevelIsProximal()]
+ // is that of the tests below [see LevelIsProximal()]; otherwise the pair
+ // ( z* , Sigma ) of the level master, divided by the multiplier of the
+ // level row, is an aggregate as well, valid on the whole space, and the
+ // test with t* certifies the centre as that of the proximal master does;
+ // not at the initial probe, whose stop has to come with the lower bound
+ // it declares [see level_gap_closed()], which the next call starts from
  if( master_stabilization() == MasterProblemBlock::kLevel ) {
   if( level_gap_closed() )
    return( true );
   if( ! LevelIsProximal() )
-   return( false );
+   return( f_aggregate_valid && MasterPB &&
+           ( ! MasterPB->has_initial_level_objective() ) &&
+           ( tStar > 0 ) && ( DSTS + Sigma <= err ) );
   }
 
  // the bound of box_lower_bound() is a true one: within err of the value

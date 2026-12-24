@@ -378,6 +378,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- under the pure level stabilization with lambda fixed to 1 (an easy
+  component that is not scaled, see bits 3 and 4 of `intDoEasy`), when the
+  master is a proximal one that no level changes [see `LevelIsProximal()`],
+  a null step after which the master is unchanged asks the proximal noise
+  reduction, which increases t, instead of that of the level, which
+  doubled Delta without changing the master, so that the same iterates
+  came back until `intMaxLevelNR` stopped the solver in `kLowPrecision`
+  (with an inexact oracle, whose QP are solved within a tolerance, the
+  model value at the trial point can be below the lower target, and the
+  null step was taken as uninformative); the level is installed once and
+  neither updated after a step nor installed again, while its long-term
+  escapes took it to 1e88, a coefficient of omega in the master; and the
+  stopping test with `dbltStar` on the aggregate of the level master, when
+  it is valid, also certifies the centre without lambda fixed, save at the
+  initial proximal probe, whose stop has to come with the lower bound that
+  the next call starts from (`value_estimate_test` checks it with the
+  primal master);
+  `osbdo_sc_level_test` (`BSPar-level-sc.txt`, at most 1000 iterations)
+  solves the instance of sc in 448 iterations, where it ended in
+  `kLowPrecision` after 438, and `BSPar-level.txt` takes its
+  `ComputeConfig` from `BSCfg-level.txt`, which the new file overrides
+
 - the groups of components of `dblCmpAggr` get the absolute accuracies of
   their members (`dblAbsAcc`, `dblAAccLin` and `dblAAccMlt`, the tightest
   of them, `dblAAccMlt` at most 1e-7), which they share out among the
