@@ -4689,6 +4689,17 @@ public:
                         bool diag );
 
 /*--------------------------------------------------------------------------*/
+ /// reads into f_rho0 the rho of the quadratic 0-th component f_qf
+ /** f_rho0[ i ] = 2 q_i, q_i the quadratic coefficient of the i-th Variable
+  * of f_qf, for a convex f, and - 2 q_i for a concave one, which is
+  * minimized as - f; throws std::logic_error if some of them is negative.
+  * Called by set_Block() and by every change of the coefficients of f_qf,
+  * after which compute() gives them to the master [see
+  * MasterProblemBlock::set_zeroth_quadratic()]. */
+
+ void read_zeroth_quadratic( void );
+
+/*--------------------------------------------------------------------------*/
  /// computes the reference value of t [see intTScale]
  /** Called by FormD_once() when every hard component has a diagonal
   * linearization; changes f_t_ref, the effective parameters and, unless
@@ -5454,8 +5465,10 @@ public:
   * DQuadFunction has the coefficients - rho / 2 <= 0. The master carries
   * it, in its stabilization if it is the proximal one and as it is under
   * the trust region and with none [see
-  * MasterProblemBlock::set_zeroth_quadratic()], so the only thing that changes here is that the gradient of the
-  * component is no longer constant, being b + rho * lambda. Coefficients are
+  * MasterProblemBlock::set_zeroth_quadratic()], so the only thing that
+  * changes here is that the gradient of the component is no longer
+  * constant, being b + rho * lambda, and that a change of the coefficients
+  * of f_qf changes f_rho0 [see read_zeroth_quadratic()]. Coefficients are
   * allowed to be zero, and the component need not span the whole Lambda:
   * v_qf2global maps the position of each of its Variable, in the order the
   * DQuadFunction keeps them, to the index of that Variable in LamVcblr. */

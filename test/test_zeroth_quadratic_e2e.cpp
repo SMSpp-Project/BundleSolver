@@ -23,7 +23,9 @@
  * Each instance is also given negated, as the maximization of the concave
  * - f, whose 0-th component has the coefficients - rho / 2 and whose
  * polyhedral one is min_i { - a_i^\top x - c_i }: the bundle minimizes - f
- * again, and it has to give the optimum of f negated.
+ * again, and it has to give the optimum of f negated. Last, the quadratic
+ * coefficients are changed between two compute(), both of f and of - f,
+ * and the second one has to give the optimum of the new instance.
  *
  * \author Donato Meoli \n
  *         Dipartimento di Informatica \n
@@ -134,12 +136,16 @@ static void make_instance( Index n , Index m , unsigned seed )
 
 /// the problem as the bundle sees it: the quadratic 0-th component in the
 /// Objective of the root, the polyhedral one in a sub-Block; with concave,
-/// the maximization of - f
+/// the maximization of - f; with rho2, each Solver solves it, the quadratic
+/// coefficients are changed to those of rho2 and the values returned are
+/// those of the second compute()
 
 static std::vector< double > solve_with_bundle( Index n ,
                                                  const std::vector< double > &
                                                  rho , const char * bsc_fn ,
-                                                 bool concave = false )
+                                                 bool concave = false ,
+                                                 const std::vector< double > *
+                                                 rho2 = nullptr )
 {
  const double sg = concave ? -1 : 1;
  const auto sense = concave ? Objective::eMax : Objective::eMin;
@@ -158,8 +164,8 @@ static std::vector< double > solve_with_bundle( Index n ,
   triples[ i ] = std::make_tuple( &(*x)[ i ] , sg * b_lin[ i ] ,
                                   sg * rho[ i ] / 2.0 );
 
- auto obj0 = new FRealObjective( root , new DQuadFunction(
-                                              std::move( triples ) ) );
+ auto f0 = new DQuadFunction( std::move( triples ) );
+ auto obj0 = new FRealObjective( root , f0 );
  obj0->set_sense( sense , eNoMod );
  root->set_objective( obj0 , eNoMod );
 
@@ -192,6 +198,16 @@ static std::vector< double > solve_with_bundle( Index n ,
  for( auto slvr : root->get_registered_solvers() ) {
   slvr->compute( false );
   values.push_back( slvr->get_var_value() );
+  }
+
+ if( rho2 ) {
+  for( Index i = 0 ; i < n ; ++i )
+   f0->modify_term( i , sg * b_lin[ i ] , sg * (*rho2)[ i ] / 2.0 );
+  values.clear();
+  for( auto slvr : root->get_registered_solvers() ) {
+   slvr->compute( false );
+   values.push_back( slvr->get_var_value() );
+   }
   }
 
  bsc->clear();
@@ -310,6 +326,28 @@ int main( int argc , char ** argv )
   for( Index s = 0 ; s < neg.size() ; ++s )
    check_close( neg[ s ] , - mono , 1e-6 , "max - f, a rho per coordinate, "
                 "Solver " + std::to_string( s + 1 ) );
+  }
+
+ // the quadratic coefficients changed between two compute(): from 1 to a
+ // rho per coordinate, and from that to 10
+
+ { std::vector< double > from( n , 1.0 ) , to( n );
+  for( Index j = 0 ; j < n ; ++j )
+   to[ j ] = 1.0 + j;
+  for( int r = 0 ; r < 2 ; ++r ) {
+   const double mono = solve_monolithic( n , to , "MPBCfg-rho.txt" );
+   for( bool concave : { false , true } ) {
+    const auto two = solve_with_bundle( n , from , "BSPar-rho.txt" , concave ,
+                                        & to );
+    for( Index s = 0 ; s < two.size() ; ++s )
+     check_close( two[ s ] , concave ? - mono : mono , 1e-6 ,
+                  std::string( concave ? "max - f, " : "" ) +
+                  "rho changed " + std::to_string( r + 1 ) + ", Solver " +
+                  std::to_string( s + 1 ) );
+    }
+   from = to;
+   to.assign( n , 10.0 );
+   }
   }
 
  cout << ( failed ? RED( Shit happened!! ) : GREEN( All tests passed!! ) )

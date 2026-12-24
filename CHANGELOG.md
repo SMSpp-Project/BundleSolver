@@ -343,6 +343,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for q < 0 and would have given rho = 2 q; `zeroth_quadratic_e2e_test`
   also maximizes the negation of each instance and checks the optimum
 
+- a change of the quadratic coefficients of the quadratic 0-th component
+  reaches the master, which kept those read by `set_Block()`;
+  `zeroth_quadratic_e2e_test` changes them between two `compute()`, of a
+  convex and of a concave function, and checks the new optimum
+
 - the box of the master starts from both bounds of the type of each
   `ColVariable` (`ColVariable::get_lb()`), so that a unitary one, in
   [ -1 , 1 ], is no longer left unbounded below

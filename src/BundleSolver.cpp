@@ -1487,26 +1487,12 @@ void BundleSolver::set_Block( Block * block )
 
  /* A separable quadratic 0-th component is carried by the master in its
   * stabilization [see MasterProblemBlock::set_zeroth_quadratic()], which is
-  * why it costs nothing. The master minimizes, hence with a concave f (read
-  * from the sub-Block above, which is why this comes after them) it gets
-  * - f, whose quadratic part has the coefficients - q. */
+  * why it costs nothing; its rho needs f_convex, read from the sub-Block
+  * above, which is why this comes after them [see
+  * read_zeroth_quadratic()]. */
 
  if( f_qf ) {
-  const auto & tr = f_qf->get_v_var();
-  f_rho0.assign( tr.size() , 0 );
-  for( decltype( tr.size() ) i = 0 ; i < tr.size() ; ++i ) {
-   const double qi = rs( std::get< 2 >( tr[ i ] ) );
-   if( qi < 0 )
-    throw( std::logic_error(
-               "BundleSolver::set_Block: the quadratic 0-th component must "
-               "be convex (concave) when the sub-Block are, i.e., its "
-               "coefficients nonnegative (nonpositive)" ) );
-
-   /* A DQuadFunction is the sum of q_i x_i^2 + l_i x_i, so the coefficient
-    * read here is q = rho / 2: what the master wants is rho, the term being
-    * ( rho / 2 ) x^2 [see full_subgradient() for the gradient]. */
-   f_rho0[ i ] = 2.0 * qi;
-   }
+  read_zeroth_quadratic();
 
   if( ! f_qf->get_num_active_var() ) {  // no Variable: no component
    f_qf = nullptr;
@@ -8216,6 +8202,29 @@ bool BundleSolver::full_subgradient( std::vector< VarValue > & tg ,
 
 /*--------------------------------------------------------------------------*/
 
+void BundleSolver::read_zeroth_quadratic( void )
+{
+ /* The master minimizes, hence with a concave f it gets - f, whose quadratic
+  * part has the coefficients - q. A DQuadFunction is the sum of
+  * q_i x_i^2 + l_i x_i, so the coefficient read here is q = rho / 2: what
+  * the master wants is rho, the term being ( rho / 2 ) x^2 [see
+  * full_subgradient() for the gradient]. */
+ const auto & tr = f_qf->get_v_var();
+ f_rho0.assign( tr.size() , 0 );
+ for( decltype( tr.size() ) i = 0 ; i < tr.size() ; ++i ) {
+  const double qi = rs( std::get< 2 >( tr[ i ] ) );
+  if( qi < 0 )
+   throw( std::logic_error(
+              "BundleSolver::read_zeroth_quadratic: the quadratic 0-th "
+              "component must be convex (concave) when the sub-Block are, "
+              "i.e., its coefficients nonnegative (nonpositive)" ) );
+  f_rho0[ i ] = 2.0 * qi;
+  }
+
+ }  // end( read_zeroth_quadratic )
+
+/*--------------------------------------------------------------------------*/
+
 void BundleSolver::apply_t_scale( void )
 {
  const double s = ( TScale & 1 ) ? f_t_ref : 1;
@@ -10649,6 +10658,10 @@ void BundleSolver::process_outstanding_Modification( void )
     if( std::isnan( shift ) ) {  // is a C05FunctionModLin*
      Fi0Chgd = true;             // changing the coefficients
      Fi0Lmb = INFshift;          // the value is no longer known
+     // the quadratic ones may have changed: the master gets them anew
+     // together with the linear part, Fi0Lmb saying it is out of date
+     if( f_qf )
+      read_zeroth_quadratic();
      if( UpFiLmbdef == NrFi + 1 ) {  // the total upper bound was known
       UpFiLmb.back() = INFshift;     // it is no longer so
       UpFiLmbdef = NrFi;             // it will have to be recomputed
