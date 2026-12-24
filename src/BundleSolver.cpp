@@ -1408,32 +1408,6 @@ void BundleSolver::set_Block( Block * block )
                 "the objective is neither a LinearFunction nor a "
                 "DQuadFunction" ) );
 
-    /* A separable quadratic 0-th component is carried by the master in its
-     * stabilization [see MasterProblemBlock::set_zeroth_quadratic()], which
-     * is why it costs nothing. */
-
-    if( f_qf ) {
-     const auto & tr = f_qf->get_v_var();
-     f_rho0.assign( tr.size() , 0 );
-     for( decltype( tr.size() ) i = 0 ; i < tr.size() ; ++i ) {
-      const double qi = std::get< 2 >( tr[ i ] );
-      if( qi < 0 )
-       throw( std::logic_error(
-                  "BundleSolver::set_Block: the quadratic 0-th component "
-                  "must be convex, i.e., its coefficients nonnegative" ) );
-
-      /* A DQuadFunction is the sum of q_i x_i^2 + l_i x_i, so the coefficient
-       * read here is q = rho / 2: what the master and the gradient want is
-       * rho, the term being ( rho / 2 ) x^2 and the gradient b + rho * x. */
-      f_rho0[ i ] = 2.0 * qi;
-      }
-
-     if( ! f_qf->get_num_active_var() ) {  // no Variable: no component
-      f_qf = nullptr;
-      f_rho0.clear();
-      }
-     }
-
     if( f_lf && ( ! f_lf->get_num_active_var() ) )
      f_lf = nullptr;  // the LinearFunction has no Variable
 
@@ -1510,6 +1484,35 @@ void BundleSolver::set_Block( Block * block )
                "dynamic Constraint in sub-Block are not allowed" ) );
    }  // end( for each sub-Block )
   }  // end( there are sub-Block )
+
+ /* A separable quadratic 0-th component is carried by the master in its
+  * stabilization [see MasterProblemBlock::set_zeroth_quadratic()], which is
+  * why it costs nothing. The master minimizes, hence with a concave f (read
+  * from the sub-Block above, which is why this comes after them) it gets
+  * - f, whose quadratic part has the coefficients - q. */
+
+ if( f_qf ) {
+  const auto & tr = f_qf->get_v_var();
+  f_rho0.assign( tr.size() , 0 );
+  for( decltype( tr.size() ) i = 0 ; i < tr.size() ; ++i ) {
+   const double qi = rs( std::get< 2 >( tr[ i ] ) );
+   if( qi < 0 )
+    throw( std::logic_error(
+               "BundleSolver::set_Block: the quadratic 0-th component must "
+               "be convex (concave) when the sub-Block are, i.e., its "
+               "coefficients nonnegative (nonpositive)" ) );
+
+   /* A DQuadFunction is the sum of q_i x_i^2 + l_i x_i, so the coefficient
+    * read here is q = rho / 2: what the master wants is rho, the term being
+    * ( rho / 2 ) x^2 [see full_subgradient() for the gradient]. */
+   f_rho0[ i ] = 2.0 * qi;
+   }
+
+  if( ! f_qf->get_num_active_var() ) {  // no Variable: no component
+   f_qf = nullptr;
+   f_rho0.clear();
+   }
+  }
 
  // build LamVcblr as the union of "active" Variables across all v_c05f[ h ]
  // (and f_lf, if any), in first-encounter order. Each v_c05f[ h ] is
@@ -8156,11 +8159,13 @@ bool BundleSolver::full_subgradient( std::vector< VarValue > & tg ,
    tg[ i ] = cf[ i ].second;
   }
  else
-  if( f_qf ) {     // the quadratic one is, whose gradient is b + rho * lambda
+  if( f_qf ) {     // the quadratic one is, whose gradient is b + 2 q lambda
+   // as the linearizations, the gradient is that of f, whose 2 q is rho
+   // for a convex f and - rho for a concave one [see f_rho0]
    auto & tr = f_qf->get_v_var();
    for( Index i = 0 ; i < tr.size() ; ++i )
     tg[ v_qf2global[ i ] ] = std::get< 1 >( tr[ i ] ) +
-                    f_rho0[ i ] * std::get< 0 >( tr[ i ] )->get_value();
+                  rs( f_rho0[ i ] ) * std::get< 0 >( tr[ i ] )->get_value();
    }
 
  if( ! rows )

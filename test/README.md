@@ -52,7 +52,9 @@ code 77 as well.
   problem carries the quadratic 0-th component ( rho / 2 ) || x ||^2 [see
   `MasterProblemBlock::set_zeroth_quadratic()`], with no Solver;
   `zeroth_quadratic_e2e_test` solves the same regularised risk with the
-  bundle and as one quadratic program, and compares (Gurobi).
+  bundle and as one quadratic program, and compares (Gurobi); it also
+  maximizes the negation of each instance, a concave function, and checks
+  that the optimum is negated.
 
 - `xref_tol_test` checks `dblMPXRefTol`: its default, its name, the values
   it refuses; `m1_m2_test` checks that the condition | m1 | <= m2 on

@@ -337,6 +337,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- with concave components, maximized as - f, the quadratic 0-th component
+  (a `DQuadFunction`) is accepted with nonpositive coefficients q, and the
+  master gets rho = - 2 q, the quadratic part of - f, while it was rejected
+  for q < 0 and would have given rho = 2 q; `zeroth_quadratic_e2e_test`
+  also maximizes the negation of each instance and checks the optimum
+
 - the box of the master starts from both bounds of the type of each
   `ColVariable` (`ColVariable::get_lb()`), so that a unitary one, in
   [ -1 , 1 ], is no longer left unbounded below

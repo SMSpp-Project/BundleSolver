@@ -251,7 +251,9 @@ namespace SMSpp_di_unipi_it
  *
  * - all the C05Function in all the Objective are either all convex or all
  *   concave (note that a linear function is both convex and concave and
- *   therefore is fine in both cases).
+ *   therefore is fine in both cases), and so is the DQuadFunction of the
+ *   0-th component, if any: its quadratic coefficients are all nonnegative
+ *   with convex sub-Block and all nonpositive with concave ones.
  *
  * A special treatment is given to the case where some of the C05Function
  * actually are LagBFunction whose inner Block only contains ColVariable, whose
@@ -5447,10 +5449,12 @@ public:
  /* The 0-th component may also be a separable quadratic one,
   * b . lambda + ( 1 / 2 ) sum_j rho_j lambda_j^2, which is what a regularised
   * risk has in front of the sum: f_qf is then the DQuadFunction it is written
-  * as and f_rho0 the rho, f_lf being nullptr. The master carries it, in its
-  * stabilization if it is the proximal one and as it is under the trust
-  * region and with none [see MasterProblemBlock::set_zeroth_quadratic()],
-  * so the only thing that changes here is that the gradient of the
+  * as and f_rho0 the rho, f_lf being nullptr; with a concave f, which is
+  * maximized by minimizing - f, f_rho0 is the rho of - f, i.e., the
+  * DQuadFunction has the coefficients - rho / 2 <= 0. The master carries
+  * it, in its stabilization if it is the proximal one and as it is under
+  * the trust region and with none [see
+  * MasterProblemBlock::set_zeroth_quadratic()], so the only thing that changes here is that the gradient of the
   * component is no longer constant, being b + rho * lambda. Coefficients are
   * allowed to be zero, and the component need not span the whole Lambda:
   * v_qf2global maps the position of each of its Variable, in the order the

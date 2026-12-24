@@ -20,8 +20,10 @@
  * general-purpose solver handles. Every value has to agree with the
  * monolithic one.
  *
- * With rho = 0 the same instance is solved again, which is the case that has
- * to keep behaving exactly as it did before the quadratic component existed.
+ * Each instance is also given negated, as the maximization of the concave
+ * - f, whose 0-th component has the coefficients - rho / 2 and whose
+ * polyhedral one is min_i { - a_i^\top x - c_i }: the bundle minimizes - f
+ * again, and it has to give the optimum of f negated.
  *
  * \author Donato Meoli \n
  *         Dipartimento di Informatica \n
@@ -131,12 +133,17 @@ static void make_instance( Index n , Index m , unsigned seed )
 /*--------------------------------------------------------------------------*/
 
 /// the problem as the bundle sees it: the quadratic 0-th component in the
-/// Objective of the root, the polyhedral one in a sub-Block
+/// Objective of the root, the polyhedral one in a sub-Block; with concave,
+/// the maximization of - f
 
 static std::vector< double > solve_with_bundle( Index n ,
                                                  const std::vector< double > &
-                                                 rho , const char * bsc_fn )
+                                                 rho , const char * bsc_fn ,
+                                                 bool concave = false )
 {
+ const double sg = concave ? -1 : 1;
+ const auto sense = concave ? Objective::eMax : Objective::eMin;
+
  auto root = new AbstractBlock();
 
  auto x = new std::vector< ColVariable >( n );
@@ -148,12 +155,12 @@ static std::vector< double > solve_with_bundle( Index n ,
  // DQuadFunction whose quadratic coefficient is rho_j / 2
  DQuadFunction::v_coeff_triple triples( n );
  for( Index i = 0 ; i < n ; ++i )
-  triples[ i ] = std::make_tuple( &(*x)[ i ] , b_lin[ i ] ,
-                                  rho[ i ] / 2.0 );
+  triples[ i ] = std::make_tuple( &(*x)[ i ] , sg * b_lin[ i ] ,
+                                  sg * rho[ i ] / 2.0 );
 
  auto obj0 = new FRealObjective( root , new DQuadFunction(
                                               std::move( triples ) ) );
- obj0->set_sense( Objective::eMin , eNoMod );
+ obj0->set_sense( sense , eNoMod );
  root->set_objective( obj0 , eNoMod );
 
  // the hard component, in a sub-Block of its own
@@ -162,10 +169,21 @@ static std::vector< double > solve_with_bundle( Index n ,
  for( Index i = 0 ; i < n ; ++i )
   vars[ i ] = &(*x)[ i ];
 
- auto PF = new PolyhedralFunction( std::move( vars ) , MultiVector( A ) ,
-                                   RealVector( c ) , - BND );
+ MultiVector As( A );
+ RealVector cs( c );
+ if( concave ) {
+  for( auto & Ai : As )
+   for( auto & aij : Ai )
+    aij = - aij;
+  for( auto & ci : cs )
+   ci = - ci;
+  }
+
+ auto PF = new PolyhedralFunction( std::move( vars ) , std::move( As ) ,
+                                   std::move( cs ) , - sg * BND ,
+                                   ! concave );
  auto objs = new FRealObjective( sub , PF );
- objs->set_sense( Objective::eMin , eNoMod );
+ objs->set_sense( sense , eNoMod );
  sub->set_objective( objs , eNoMod );
  root->add_nested_Block( sub );
 
@@ -270,6 +288,11 @@ int main( int argc , char ** argv )
   for( Index s = 0 ; s < bundle.size() ; ++s )
    check_close( bundle[ s ] , mono , 1e-6 , "rho = " + std::to_string( rho ) +
                 ", Solver " + std::to_string( s + 1 ) );
+  const auto neg = solve_with_bundle( n , rhos , "BSPar-rho.txt" , true );
+  for( Index s = 0 ; s < neg.size() ; ++s )
+   check_close( neg[ s ] , - mono , 1e-6 , "max - f, rho = " +
+                std::to_string( rho ) + ", Solver " +
+                std::to_string( s + 1 ) );
   }
 
  // the coefficients need not be all equal: a Benders master where only some
@@ -283,6 +306,10 @@ int main( int argc , char ** argv )
   for( Index s = 0 ; s < bundle.size() ; ++s )
    check_close( bundle[ s ] , mono , 1e-6 , "a rho per coordinate, Solver " +
                 std::to_string( s + 1 ) );
+  const auto neg = solve_with_bundle( n , rhos , "BSPar-rho.txt" , true );
+  for( Index s = 0 ; s < neg.size() ; ++s )
+   check_close( neg[ s ] , - mono , 1e-6 , "max - f, a rho per coordinate, "
+                "Solver " + std::to_string( s + 1 ) );
   }
 
  cout << ( failed ? RED( Shit happened!! ) : GREEN( All tests passed!! ) )
