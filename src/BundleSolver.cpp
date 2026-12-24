@@ -142,6 +142,33 @@
 
 using namespace SMSpp_di_unipi_it;
 
+/*--------------------------------------------------------------------------*/
+
+namespace {
+
+/// a scoped active lock on f_mod_lock
+/** It spins on the flag until it sets it and clears it when it is destroyed,
+ * so that the flag is given back however the scope is left, also by an
+ * exception (say, the std::bad_alloc of a push_back()). */
+
+class ModLock {
+ public:
+  explicit ModLock( std::atomic_flag & flag ) : f_flag( flag ) {
+   while( f_flag.test_and_set( std::memory_order_acquire ) )
+    ;
+   }
+
+  ModLock( const ModLock & ) = delete;
+  ModLock & operator=( const ModLock & ) = delete;
+
+  ~ModLock() { f_flag.clear( std::memory_order_release ); }
+
+ private:
+  std::atomic_flag & f_flag;  ///< the flag that is held
+ };
+
+}  // end( anonymous namespace )
+
 using Index = BundleSolver::Index;
 using SIndex = int;
 using VarValue = BundleSolver::VarValue;
@@ -10816,11 +10843,8 @@ Lst_sp_Mod::size_type BundleSolver::num_outstanding_Modification( void )
 
 bool BundleSolver::mod_outstanding( void )
 {
- while( f_mod_lock.test_and_set( std::memory_order_acquire ) )
-  ;  // try to acquire lock, spin on failure
- const bool any = ! v_mod.empty();
- f_mod_lock.clear( std::memory_order_release );  // release lock
- return( any );
+ ModLock lck( f_mod_lock );
+ return( ! v_mod.empty() );
  }
 
 /*--------------------------------------------------------------------------*/
@@ -10930,15 +10954,14 @@ void BundleSolver::process_outstanding_Modification( void )
 
  Lst_sp_Mod v_mod_tmp;
 
- while( f_mod_lock.test_and_set( std::memory_order_acquire ) )
-  ;  // try to acquire lock, spin on failure
+ {
+  ModLock lck( f_mod_lock );  // also if flatten_Modification_list() throws
 
- for( auto mod : v_mod )
-  flatten_Modification_list( v_mod_tmp , mod );
+  for( auto mod : v_mod )
+   flatten_Modification_list( v_mod_tmp , mod );
 
- v_mod.clear();
-
- f_mod_lock.clear( std::memory_order_release );  // release lock
+  v_mod.clear();
+  }
 
  /* What happens to a member of an aggregated component arrives here twice:
   * once from the member itself, which speaks to the Observer it had and

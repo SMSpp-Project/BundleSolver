@@ -378,6 +378,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- the active locks on the queue of the `Modification` of `BundleSolver`
+  are given back also when an operation under them throws (say, the
+  `std::bad_alloc` of a `push_back()` in the flattening of the queue), by a
+  scoped lock, while it was left held and every later `add_Modification()`
+  spun forever
+
 - under the pure level stabilization with lambda fixed to 1 (an easy
   component that is not scaled, see bits 3 and 4 of `intDoEasy`), when the
   master is a proximal one that no level changes [see `LevelIsProximal()`],
