@@ -435,6 +435,8 @@ public:
 
  intIncrOrder ,    ///< order of the incremental evaluation
 
+ intVrtMng ,       ///< how long the vertical linearizations are kept
+
  intLastBndSlvPar  ///< first allowed new int parameter for derived classes
                    /**< Convenience value for easily allow derived classes
                     * to extend the set of int algorithmic parameters. */
@@ -684,6 +686,7 @@ public:
   PoolSep = get_dflt_int_par( intPoolSep );
   TScale = get_dflt_int_par( intTScale );
   IncrOrder = get_dflt_int_par( intIncrOrder );
+  VrtMng = get_dflt_int_par( intVrtMng );
   LastNS = false;
   CmpAggr = get_dflt_dbl_par( dblCmpAggr );
   IncrCost = get_dflt_dbl_par( dblIncrCost );
@@ -777,6 +780,27 @@ public:
   *                   4 = as 3 + print every function value computed
   *                   5 = as 4 + print the tentative point at every iteration
   *                   6 = as 5 + print all the UB/LB at the tentative point
+  *   From 1 on, each call ends with the line "Call", the line "BUNDLESTAT"
+  *   and, if the components are grouped [see dblCmpAggr] or the pools are
+  *   searched [see intPoolSep], a line on each; if some vertical item has
+  *   entered the bundle or some bundle has been found full, two more lines
+  *
+  *     vertical: G new (R again) of N rows, D removed, F freed, A in Z
+  *               aggregates, P% of the slots at most
+  *     bundle full: K times in C components; null steps: longest run L,
+  *                  V vertical of its W rows
+  *
+  *   (each on one line), i.e., G of the N new items of the call are
+  *   vertical, R of them with the same coefficients (element-wise) as a
+  *   vertical item removed or freed before in the call; D vertical items
+  *   are removed (out of base for too long, or to save a failed master
+  *   problem), F freed to make room for a new item, A folded into Z
+  *   vertical aggregates; the vertical items fill at most P% of the slots
+  *   of the bundle at the start of an iteration; K times a new item finds
+  *   the bundle of its component full, in C distinct components; the
+  *   longest run of consecutive iterations that do not move the stability
+  *   centre is L long, and V of the W new items of its iterations are
+  *   vertical. The same numbers are given by get_vertical_stats().
   *
   * - intBPar1 [10]: if an item has had a zero multiplier for the last
   *                  intBPar1 steps, it is eliminated; if intBPar1 is "too
@@ -1477,8 +1501,9 @@ public:
   *                       components to the aggregated ones the master
   *   problem sees [see dblCmpAggr]; the same seed gives the same groups.
   *
-  * - intCmpAggrRule [0]: how the non-easy components are assigned to the
-  *                      aggregated ones [see dblCmpAggr]:
+  * - intCmpAggrRule [0]: how the groups of non-easy components are formed
+  *                      and run [see dblCmpAggr]; bits 0 and 1 say how
+  *   the components are assigned to the groups:
   *
   *   0 = at random, with the seed intCmpAggrSeed;
   *
@@ -1496,7 +1521,11 @@ public:
   *       Variable as possible.
   *
   *   Ties (e.g., all the supports equal) keep the original order of the
-  *   components.
+  *   components. Bit 2 (+4) says how the groups are run: without it, the
+  *   absolute accuracies of a group (the tightest of those of its members,
+  *   dblAAccMlt at most 1e-7) are shared out among its members in
+  *   proportion to what each of them was worth at its last evaluation, and
+  *   with it in equal parts [see C05SumFunction::set_equal_shares()].
   *
   * - intTDisc [0]: if positive and intMPStbl == 2 (doubly stabilized), the
   *                first intTDisc iterations of every call of compute() are
@@ -1750,6 +1779,29 @@ public:
   *   hard components, comes first, so that each one is evaluated within a
   *   bounded number of iterations; ties go round-robin. The parallel inner
   *   loops always go round-robin.
+  *
+  * - intVrtMng [0]: how long the vertical linearizations (the feasibility
+  *                  cuts of the components) stay in the bundle:
+  *
+  *   0 = as the diagonal ones: one out of base for intBPar1 iterations is
+  *       removed, unless the stabilization is the trust region, which keeps
+  *       them out of base [see SimpleBStrat()], and when the bundle of the
+  *       component is full one may be freed or folded into a vertical
+  *       aggregate [see BStrategy()];
+  *
+  *   1 = never removed for age, whatever the stabilization, as the trust
+  *       region does with 0; they may still be freed or aggregated when the
+  *       bundle of the component is full, a diagonal item out of base
+  *       being freed first;
+  *
+  *   2 = never removed, freed nor aggregated, the rule of the first
+  *       versions of the code: a bundle full of vertical items has no room
+  *       for the next one, and compute() ends with kError ("no space in the
+  *       bundle"). With a finite intBPar2 this does not guarantee anything
+  *       more than 1, the feasible region needing not be a polyhedron.
+  *
+  *   What happens to the vertical items in a compute() is summarized in its
+  *   log [see intLogVerb] and by get_vertical_stats().
   *
   * Before each compute() of a hard component, the BundleSolver gives it the
   * value of its model at the point (at least the lower bound of the
@@ -3053,6 +3105,33 @@ public:
 
  Index get_CNSCntr( void ) { return( CNSCntr ); }
 
+/*--------------------------------------------------------------------------*/
+ /// what has happened to the vertical items in the last compute()
+ /** The numbers of the two lines of the log on the vertical items [see
+  * intLogVerb], counted in the last (or current) call of compute(), which
+  * starts them from zero; regenerated is only counted with intLogVerb >= 1
+  * and a log, as it needs the coefficients of the items gone. */
+
+ struct VerticalStats {
+  long generated = 0;    ///< new vertical items
+  long regenerated = 0;  ///< of which identical to one removed or freed
+  long rows = 0;         ///< new items, diagonal or vertical
+  long removed = 0;      ///< vertical items removed
+  long freed = 0;        ///< vertical items freed for a new item
+  long aggregated = 0;   ///< vertical items folded into an aggregate
+  long aggregates = 0;   ///< vertical aggregates formed
+  long full = 0;         ///< times a new item found its bundle full
+  long full_cmps = 0;    ///< components whose bundle has been found full
+  long ns_run = 0;       ///< the longest run of iterations without a move
+  long ns_run_rows = 0;  ///< the new items of its iterations
+  long ns_run_vert = 0;  ///< of which vertical
+  double max_share = 0;  ///< largest fraction of slots of vertical items
+  };
+
+ [[nodiscard]] VerticalStats get_vertical_stats( void ) const {
+  return( f_vrt );
+  }
+
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
  /// returns the predicted improvement of the model at the tentative point
 
@@ -3116,7 +3195,7 @@ public:
 /*--------------------------------------------------------------------------*/
 
  [[nodiscard]] int get_dflt_int_par( idx_type par ) const override {
-  static const std::array< int , 33 > dflt_int_par = {
+  static const std::array< int , 34 > dflt_int_par = {
     10 ,  // intBPar1
    100 ,  // intBPar2
      1 ,  // intBPar3
@@ -3151,7 +3230,8 @@ public:
      0 ,  // intBoxLB (default value is the Hölder bound)
      0 ,  // intPoolSep (default value is no separation from the pools)
      0 ,  // intTScale (default value is absolute t parameters)
-     0    // intIncrOrder (default value is round-robin)
+     0 ,  // intIncrOrder (default value is round-robin)
+     0    // intVrtMng (default value is vertical items as diagonal ones)
      };
 
   if( ( par >= intLastParCDAS ) && ( par < intLastBndSlvPar ) )
@@ -3300,7 +3380,8 @@ public:
    { "intBoxLB" , BundleSolver::intBoxLB } ,
    { "intPoolSep" , BundleSolver::intPoolSep } ,
    { "intTScale" , BundleSolver::intTScale } ,
-   { "intIncrOrder" , BundleSolver::intIncrOrder }
+   { "intIncrOrder" , BundleSolver::intIncrOrder } ,
+   { "intVrtMng" , BundleSolver::intVrtMng }
    };
 
   const auto it = int_pars_map.find( name );
@@ -3404,7 +3485,7 @@ public:
 
  [[nodiscard]] const std::string & int_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 33 > int_pars_str = {
+  static const std::array< std::string , 34 > int_pars_str = {
    "intBPar1" , "intBPar2" , "intBPar3" , "intBPar4" , "intBPar6" ,
    "intBPar7" , "intMnSSC" , "intMnNSC" , "inttSPar1" , "intMaxNrEvls" ,
    "intDoEasy" , "intWZNorm" , "intFrcLstSS" , "intTrgtMng" ,
@@ -3412,7 +3493,7 @@ public:
    "intMPHScaling" , "intMaxLevelNR" , "intCmpAggrSeed" , "intCmpAggrRule" ,
    "intTDisc" , "intIntVars" , "intXtrLife" , "intXtrOnNS" ,
    "intMPFixQuad" , "intMPAlphaRef" , "intBoxLB" , "intPoolSep" ,
-   "intTScale" , "intIncrOrder" };
+   "intTScale" , "intIncrOrder" , "intVrtMng" };
 
   if( ( idx >= intLastParCDAS ) && ( idx < intLastBndSlvPar ) )
    return( int_pars_str[ idx - intBPar1 ] );
@@ -4666,6 +4747,34 @@ public:
  void SimpleBStrat( void );
 
 /*--------------------------------------------------------------------------*/
+ /* Whether the vertical items out of base are kept rather than removed for
+  * age [see intVrtMng], as the trust region always does. */
+
+ bool keeps_vertical( void ) const {
+  return( ( VrtMng >= 1 ) || ( trust_region_radius() > 0 ) );
+  }
+
+/*--------------------------------------------------------------------------*/
+ /* The hash of the coefficients g[ 0 .. n - 1 ] of a vertical item of
+  * component k, the same for two items that are identical element-wise
+  * [see VerticalStats::regenerated]. */
+
+ std::size_t vertical_hash( Index k , const VarValue * g , Index n ) const;
+
+/*--------------------------------------------------------------------------*/
+ /* Counts the vertical item i, which is being removed (freed if free is
+  * true) from the bundle, and with intLogVerb >= 1 records the hash of its
+  * coefficients; nothing if i is diagonal. */
+
+ void vertical_gone( Index i , bool free );
+
+/*--------------------------------------------------------------------------*/
+ /* Closes the counts of the vertical items for the iteration that has just
+  * ended, if any [see VerticalStats]. */
+
+ void close_vertical_iteration( void );
+
+/*--------------------------------------------------------------------------*/
  /* Compute the value of \beta_h for the given component, i.e., which
   * fraction of the total expected decrease is expected from that specific
   * component. */
@@ -5244,6 +5353,7 @@ public:
  double IncrPred;      ///< weight of the predicted error [see dblIncrPred]
 
  int IncrOrder;        ///< order of the evaluation [see intIncrOrder]
+ int VrtMng;           ///< life of the vertical items [see intVrtMng]
 
  bool f_lw1_model = false;  ///< LwFiLmb1 is the model at Lambda1 [see
                             ///< SetupFiEstimate()]
@@ -5305,6 +5415,23 @@ public:
  long f_pool_rows = 0;  ///< rows recovered from the pools in compute()
 
  long f_pool_nss = 0;   ///< null steps decided by the pools in compute()
+
+ VerticalStats f_vrt;   ///< the vertical items in compute()
+                        ///< [see get_vertical_stats()]
+
+ std::unordered_set< std::size_t > f_vrt_gone;
+ ///< the hashes of the coefficients of the vertical items removed or freed
+ ///< in compute(), with intLogVerb >= 1 [see VerticalStats::regenerated]
+
+ std::vector< char > f_vrt_full;  ///< the components found full
+
+ long f_vrt_run = 0;       ///< the current run of iterations without a move
+ long f_vrt_run_rows = 0;  ///< the new items of its iterations
+ long f_vrt_run_vert = 0;  ///< of which vertical
+ long f_vrt_it_rows = 0;   ///< the new items of the current iteration
+ long f_vrt_it_vert = 0;   ///< of which vertical
+ bool f_vrt_moved = false;  ///< the current iteration has moved the centre
+ Index f_vrt_iter = 0;     ///< ParIter at the last close_vertical_iteration()
 
  bool f_pool_insrtd = false;  ///< rows recovered at the current trial point
 

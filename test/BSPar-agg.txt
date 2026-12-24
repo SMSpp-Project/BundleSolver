@@ -1,11 +1,12 @@
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # - - - - - - - - - - - - - - - BSPar-agg.txt - - - - - - - - - - - - - - - -
 #
-# The BundleSolver of test_aggregation.cpp, all with a bundle of three items
+# The BundleSolver of test_aggregation.cpp, with a bundle of three items
 # [see BSCfg-agg.txt]: the dual master with the proximal, level and doubly
-# stabilized stabilizations, then the primal one with the same three, and
-# the dual and primal proximal ones with two new rows per component at each
-# point (intBPar3), as the Functions give [see BCfg-agg.txt].
+# stabilized stabilizations, then the primal one with the same three, the
+# dual and primal proximal ones with two new rows per component at each
+# point (intBPar3), as the Functions give [see BCfg-agg.txt], and the dual
+# proximal one that keeps every vertical item (intVrtMng 2).
 #
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -14,7 +15,7 @@ BlockSolverConfig     # exact type of the Configuration object
 
 1  # the BlockSolverConfig is a "differential" one
 
-8  # number of (the names of) Solver in this BlockSolverConfig
+9  # number of (the names of) Solver in this BlockSolverConfig
 
 # now all the names of the Solver - - - - - - - - - - - - - - - - - - - - - -
 BundleSolver          # 1st: dual, proximal
@@ -25,8 +26,9 @@ BundleSolver          # 5th: primal, level
 BundleSolver          # 6th: primal, doubly stabilized
 BundleSolver          # 7th: dual, proximal, two rows per point
 BundleSolver          # 8th: primal, proximal, two rows per point
+BundleSolver          # 9th: dual, proximal, vertical items kept
 
-8  # number of ComputeConfig in this BlockSolverConfig
+9  # number of ComputeConfig in this BlockSolverConfig
 
 # now all the ComputeConfig - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -273,6 +275,44 @@ intBPar3        2     # two new rows per component at each point
 # now all the integer parameters
 intMPPrimal     1     # the primal master
 intBPar3        2     # two new rows per component at each point
+
+0  # number of double parameters
+
+# now all the double parameters
+# [none]
+
+0  # number of string parameters
+
+# now all the string parameters
+# [none]
+
+0  # number of vector-of-int parameters
+
+# now all the vector-of-int parameters
+# [none]
+
+0  # number of vector-of-double parameters
+
+# now all the vector-of-double parameters
+# [none]
+
+0  # number of vector-of-string parameters
+
+# now all the vector-of-string parameters
+# [none]
+
+# pointer to the "extra" Configuration
+*  # [none]
+
+# 9th ComputeConfig: dual, proximal, vertical items kept  - - - - - - - - - -
+*BSCfg-agg.txt +
+
+1  # f_diff == 1 ==> only the entries below are changed
+
+1  # number of integer parameters
+
+# now all the integer parameters
+intVrtMng       2     # never remove, free nor aggregate them
 
 0  # number of double parameters
 

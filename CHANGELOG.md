@@ -9,6 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `intVrtMng` [0], how long the vertical linearizations stay in the
+  bundle: 0 as the diagonal ones (removed out of base for `intBPar1`
+  iterations unless the stabilization is the trust region, freed or
+  aggregated when the bundle is full), 1 never removed for age whatever the
+  stabilization, as the trust region does, 2 never removed, freed nor
+  aggregated (`OOBase = -Inf` when they enter the bundle or come back from
+  a pool), the rule of the first versions, which ends in the `kError` "no
+  space in the bundle" when the bundle is full of them; `aggregation_test`
+  (`BSPar-agg.txt`) runs a `BundleSolver` with 2, which may end so with
+  vertical rows and is checked never to remove, free nor aggregate one
+- with `intLogVerb` >= 1, when some vertical item has entered the bundle or
+  some bundle has been found full, two lines after the summary of the call:
+  `vertical: G new (R again) of N rows, D removed, F freed, A in Z
+  aggregates, P% of the slots at most` and `bundle full: K times in C
+  components; null steps: longest run L, V vertical of its W rows`, the
+  vertical items that enter the bundle (and those identical to one removed
+  or freed before in the call), removed, freed for a new item, folded into
+  a vertical aggregate, the largest share of the slots they hold, how many
+  times and in how many components a new item finds the bundle full, and
+  the longest run of iterations that do not move the stability centre;
+  `get_vertical_stats()` gives the same numbers to the tests, and the line
+  `Call` and `BUNDLESTAT` are as before
+- bit 2 (+4) of `intCmpAggrRule` (now in [0, 7]): the absolute accuracies
+  of a group of components are shared out among its members in equal parts
+  [see `C05SumFunction::set_equal_shares()`] instead of in proportion to
+  what each of them is worth, the default
+
 - the estimate of `set_value_estimate()` serves the next `compute()` of
   `BundleSolver`, and `BundleSolver::set_value_estimate()` keeps only its
   end below the function that is minimized (the lower one for a convex
@@ -350,6 +377,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cmake/FindCPLEX.cmake` and `cmake/FindGUROBI.cmake`, which nothing used
 
 ### Fixed
+
+- the groups of components of `dblCmpAggr` get the absolute accuracies of
+  their members (`dblAbsAcc`, `dblAAccLin` and `dblAAccMlt`, the tightest
+  of them, `dblAAccMlt` at most 1e-7), which they share out among the
+  members at each evaluation: `set_Block()` gave them to the components
+  before forming the groups, and passed to the groups only `dblRelAcc`, the
+  cutoffs and the time, so that each member kept its whole accuracy and the
+  group summed their errors (with 1e-7 on the multipliers of each, k times
+  that on the group of k members); `aggregation_test` checks that a single
+  group of two components (`BSPar-agg-group.txt`) shares the accuracy of a
+  component alone, which it did not (2e-10 against 1e-10)
 
 - the last line of the log of a `compute()` that has found no point of the
   domain (the function undefined at the stability center, e.g., an

@@ -27,6 +27,8 @@
 #include "BundleSolver.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <cstring>
 #include <numeric>
 #include <random>
 
@@ -194,6 +196,10 @@ static constexpr double Nearly2 = 1.02;
 // Absolute tolerance for the nonnegative level-row multiplier. Its scale
 // is fixed by the unit model coefficient in the doubly stabilized master.
 static constexpr double kLevelMultiplierTol = 1e-8;
+
+// the largest absolute accuracy of the multipliers that the components and
+// the groups of them are given [see set_Block() and aggregate_components()]
+static constexpr double MltEps = 1e-7;
 
 static constexpr char LogBnd = 16;        // log Bundle changes
 static constexpr char LogVar = 32;        // log variables changes
@@ -584,6 +590,13 @@ int BundleSolver::compute( bool changedvars )
  NRtMax = 0;                // no noise reduction yet in this call
  f_pool_rows = 0;           // nothing recovered from the pools yet
  f_pool_nss = 0;
+ f_vrt = VerticalStats();   // nor anything happened to the vertical items
+ f_vrt_gone.clear();
+ f_vrt_full.assign( NrFi , 0 );
+ f_vrt_run = f_vrt_run_rows = f_vrt_run_vert = 0;
+ f_vrt_it_rows = f_vrt_it_vert = 0;
+ f_vrt_moved = false;
+ f_vrt_iter = 0;            // ParIter starts from 0 below
  f_pool_ns = false;
  f_cutoff_LB_off = false;     // the cutoff may be the bound of the master
  f_mp_fail_its = 0;         // the master has not failed yet
@@ -767,6 +780,9 @@ int BundleSolver::compute( bool changedvars )
  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
  for( ; ; ) {
+  // the iteration that has just ended, if any, for the vertical items
+  close_vertical_iteration();
+
   // check if time is over- - - - - - - - - - - - - - - - - - - - - - - - - -
   //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -1223,6 +1239,8 @@ int BundleSolver::compute( bool changedvars )
 
  BundleSolver_final_printouts:
 
+ close_vertical_iteration();
+
  if( f_log && ( LogVerb >= 1 ) ) {
   *f_log << std::endl << "Call " << SCalls << ": "  << fixd << ParIter
          << " ~ " << tot_NrEvls  << " ~ " << get_elapsed_time() << " ~ "
@@ -1260,6 +1278,24 @@ int BundleSolver::compute( bool changedvars )
   if( PoolSep )
    *f_log << "        pools: " << f_pool_rows << " rows recovered, "
           << f_pool_nss << " iterations without oracle" << std::endl;
+
+  // what has happened to the vertical items [see get_vertical_stats()]
+  if( f_vrt.generated || f_vrt.full ) {
+   const auto flags = f_log->flags();
+   const auto precision = f_log->precision();
+   *f_log << "        vertical: " << f_vrt.generated << " new ("
+          << f_vrt.regenerated << " again) of " << f_vrt.rows << " rows, "
+          << f_vrt.removed << " removed, " << f_vrt.freed << " freed, "
+          << f_vrt.aggregated << " in " << f_vrt.aggregates
+          << " aggregates, " << std::fixed << std::setprecision( 1 )
+          << 100 * f_vrt.max_share << "% of the slots at most" << std::endl;
+   f_log->flags( flags );
+   f_log->precision( precision );
+   *f_log << "        bundle full: " << f_vrt.full << " times in "
+          << f_vrt.full_cmps << " components; null steps: longest run "
+          << f_vrt.ns_run << ", " << f_vrt.ns_run_vert << " vertical of "
+          << "its " << f_vrt.ns_run_rows << " rows" << std::endl;
+   }
   }
 
  if( f_log && ( LogVerb >= 1 ) ) {
@@ -1817,8 +1853,8 @@ void BundleSolver::set_Block( Block * block )
  // meanwhile, also set the accuracy of multipliers: the GBS master is a
  // generic [MILP]Solver attached to a MasterProblemBlock, whose effective
  // accuracy is bounded by the back-end (e.g. ~1e-8 for Gurobi barrier);
- // we therefore give the C05Function some slack with 1e-7
- const double eps = 1e-7;
+ // we therefore give the C05Function some slack with MltEps
+ const double eps = MltEps;
 
  vBPar2.resize( NrFi + 1, 0 );
  InvItemVcblr.resize( NrFi );
@@ -2209,9 +2245,9 @@ void BundleSolver::set_par( idx_type par , int value )
   case( intMaxLevelNR ): MaxLevelNR = value; break;
   case( intCmpAggrSeed ): CmpAggrSeed = value; break;
   case( intCmpAggrRule ):
-   if( ( value < 0 ) || ( value > 3 ) )
+   if( ( value < 0 ) || ( value > 7 ) )
     throw( std::invalid_argument(
-               "BundleSolver::set_par: CmpAggrRule must be in [0, 3]" ) );
+               "BundleSolver::set_par: CmpAggrRule must be in [0, 7]" ) );
    CmpAggrRule = value;
    break;
   case( intTDisc ):
@@ -2282,6 +2318,12 @@ void BundleSolver::set_par( idx_type par , int value )
     throw( std::invalid_argument(
                      "BundleSolver::set_par: IncrOrder must be 0 or 1" ) );
    IncrOrder = value;
+   break;
+  case( intVrtMng ):
+   if( ( value < 0 ) || ( value > 2 ) )
+    throw( std::invalid_argument(
+                  "BundleSolver::set_par: VrtMng must be 0, 1 or 2" ) );
+   VrtMng = value;
    break;
   default: CDASolver::set_par( par , value );
   }
@@ -2904,6 +2946,7 @@ int BundleSolver::get_int_par( idx_type par ) const
   case( intPoolSep ):   return( PoolSep );
   case( intTScale ):    return( TScale );
   case( intIncrOrder ): return( IncrOrder );
+  case( intVrtMng ): return( VrtMng );
   default:              return( CDASolver::get_int_par( par ) );
   }
  }  // end( BundleSolver::get_int_par )
@@ -4776,6 +4819,7 @@ void BundleSolver::FormD_once( void )
   // i can be deleted, do it and try again hoping this will solve the
   // numerical issue in the master problem
 
+  vertical_gone( i , false );
   if( pool_mode() == 3 ) {
    // if BPar7 tells that the removal must be "hard", actually remove the
    // linearization from the global pool, as Delete() does not do that
@@ -6753,7 +6797,9 @@ bool BundleSolver::pool_separation( void )
  auto recover = [ this ]( Index k , Index i ) {
   add_to_bundle( k , i );
   const auto wh = InvItemVcblr[ k ][ i ];
-  OOBase[ wh ] = -1;
+  // with intVrtMng 2 a vertical item is never removed, freed nor aggregated
+  OOBase[ wh ] = ( ( VrtMng == 2 ) && ( ! is_subgradient_global( wh ) ) )
+                 ? - Inf< SIndex >() : -1;
   Xtra[ wh ] = 0;
   ++f_pool_rows;
   f_pool_insrtd = true;
@@ -7674,6 +7720,19 @@ bool BundleSolver::GetGi( Index wFi )
   else {           // the item is not a copy- - - - - - - - - - - - - - - - -
    // insert the item, if there is space
 
+   // the bundle of the component is full [see get_vertical_stats()]
+   if( NrItems[ wFi ] >= vBPar2[ wFi ] ) {
+    ++f_vrt.full;
+    if( ( wFi < f_vrt_full.size() ) && ( ! f_vrt_full[ wFi ] ) ) {
+     f_vrt_full[ wFi ] = 1;
+     ++f_vrt.full_cmps;
+     }
+    }
+
+   // the hash of a new vertical item, which may be one that has gone
+   const std::size_t vhash = ( ( ! diagonal ) && f_log && ( LogVerb >= 1 ) )
+                             ? vertical_hash( wFi , G1k , loc_NV ) : 0;
+
    if( wh == InINF ) {  // the position has not been selected in BStrategy()
     if( NrItems[ wFi ] >= vBPar2[ wFi ] ) {
      // BStrategy() found nothing to remove although component wFi has
@@ -7708,6 +7767,7 @@ bool BundleSolver::GetGi( Index wFi )
    if( ItemVcblr[ wh ].second < vBPar2[ wFi ] ) {
     // the place is occupied already: this happens if the bundle was full
     // (and, possibly aggregation has been performed for safety)
+    vertical_gone( wh , true );
     remove_cut_global( wh );  // the old item has to be removed first
     if( whisZ[ wFi ] == wh ) {  // it was the aggregate: it is no longer
      whisZ[ wFi ] = InINF;
@@ -7753,6 +7813,16 @@ bool BundleSolver::GetGi( Index wFi )
     }
 
    BLOG( 2 , " stored in " << wh << " (" << gpp << ")"  );
+
+   // a new item [see get_vertical_stats()]
+   ++f_vrt.rows;
+   ++f_vrt_it_rows;
+   if( ! diagonal ) {
+    ++f_vrt.generated;
+    ++f_vrt_it_vert;
+    if( vhash && f_vrt_gone.count( vhash ) )
+     ++f_vrt.regenerated;
+    }
    }
 
   // if something was inserted, bookkeeping is needed - - - - - - - - - - - -
@@ -7765,15 +7835,16 @@ bool BundleSolver::GetGi( Index wFi )
    insrtd = true;
    add_to_global_pool( wFi , gpp , wh );
 
-   // a vertical is dealt with as a diagonal: it is not touched again this
-   // round, it is removed once it has been out of base for long enough and,
-   // when there is no room left, it may be freed: in base, its multiplier
-   // enters the aggregate only if no diagonal item of its component is in
-   // base, and is lost otherwise [see BStrategy()]. Keeping the vertical
-   // ones forever does not guarantee termination anyway, the feasible region
-   // needing not be a polyhedron, and with a finite bundle it may leave no
-   // room at all
-   OOBase[ wh ] = -1;
+   // by default a vertical is dealt with as a diagonal: it is not touched
+   // again this round, it is removed once it has been out of base for long
+   // enough and, when there is no room left, it may be freed: in base, its
+   // multiplier enters the aggregate only if no diagonal item of its
+   // component is in base, and is lost otherwise [see BStrategy()]. With
+   // intVrtMng 2 it is kept forever, which does not guarantee termination
+   // anyway, the feasible region needing not be a polyhedron, and with a
+   // finite bundle may leave no room at all
+   OOBase[ wh ] = ( ( ! diagonal ) && ( VrtMng == 2 ) ) ? - Inf< SIndex >()
+                                                        : -1;
    Xtra[ wh ] = ( Ftchd > 0 );
    if( ! diagonal )     // a new vertical row: the MP is bound to change
     MPchgs = 2;
@@ -7819,6 +7890,8 @@ void BundleSolver::GotoLambda1( void )
  f_level_recoveries = 0;
  f_mp_fail_its = 0;  // a serious step: the master failures start over
  f_mp_null_its = 0;  // and so do the null steps after them
+ f_vrt_moved = true;  // and so does the run of iterations without a move
+ f_vrt_run = f_vrt_run_rows = f_vrt_run_vert = 0;
 
  // do the move - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // Lambda = Lambda1 and all associated data structures
@@ -7966,8 +8039,9 @@ void BundleSolver::SimpleBStrat( void )
  // linearizations leave rather than the point closest to the centre: those
  // out of base may well be the ones that bring it there again, and deleting
  // them may make it cycle without ever reaching the domain (as long as no
- // point of it is known the bundle has nothing else), hence they are kept
- const bool keep_vertical = ( trust_region_radius() > 0 );
+ // point of it is known the bundle has nothing else), hence they are kept,
+ // as they are with any stabilization if intVrtMng says so
+ const bool keep_vertical = keeps_vertical();
  auto deletable = [ this , keep_vertical ]( Index i ) {
   return( ( OOBase[ i ] < Inf< SIndex >() ) &&
           ( OOBase[ i ] > SIndex( ( XtrLife > 0 ) && Xtra[ i ] ? XtrLife
@@ -7981,6 +8055,7 @@ void BundleSolver::SimpleBStrat( void )
   std::vector< Subset > tbdltd( NrFi );
   for( Index i = 0 ; i < get_max_name() ; ++i )
    if( deletable( i ) ) {
+    vertical_gone( i , false );
     tbdltd[ ItemVcblr[ i ].first ].push_back( ItemVcblr[ i ].second );
     Delete( i );
     }
@@ -7995,8 +8070,10 @@ void BundleSolver::SimpleBStrat( void )
   }
  else {  // "lazy" deletion
   for( Index i = 0 ; i < get_max_name() ; ++i )
-   if( deletable( i ) )
+   if( deletable( i ) ) {
+    vertical_gone( i , false );
     Delete( i );
+    }
   if( f_defer_cuts )
    remove_deferred_cuts();
   }
@@ -8006,6 +8083,75 @@ void BundleSolver::SimpleBStrat( void )
  #endif
 
  }  // end( BundleSolver::SimpleBStrat )
+
+/*--------------------------------------------------------------------------*/
+
+std::size_t BundleSolver::vertical_hash( Index k , const VarValue * g ,
+                                         Index n ) const
+{
+ // FNV-1a on the bits of the coefficients, with - 0 taken as 0 so that the
+ // items equal element-wise have the same hash
+ std::uint64_t h = 14695981039346656037ULL ^ std::uint64_t( k );
+ for( Index j = 0 ; j < n ; ++j ) {
+  const double v = ( g[ j ] == 0 ) ? 0.0 : double( g[ j ] );
+  std::uint64_t b;
+  std::memcpy( & b , & v , sizeof( b ) );
+  h = ( h ^ b ) * 1099511628211ULL;
+  }
+ return( std::size_t( h ) );
+ }
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::vertical_gone( Index i , bool free )
+{
+ if( is_subgradient_global( i ) )
+  return;
+
+ ++( free ? f_vrt.freed : f_vrt.removed );
+
+ if( ! ( f_log && ( LogVerb >= 1 ) ) )
+  return;
+
+ // the coefficients as GetGi() reads those of a new item
+ const auto k = ItemVcblr[ i ].first;
+ const Index n = f_sparse_lambda ? v_c05f[ k ]->get_num_active_var()
+                                 : NumVar;
+ std::vector< VarValue > g( n );
+ lin_coeffs( k , g.data() , Range( 0 , n ) , ItemVcblr[ i ].second );
+ if( ! f_convex )
+  chgsign( g.data() , n );
+ f_vrt_gone.insert( vertical_hash( k , g.data() , n ) );
+ }
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::close_vertical_iteration( void )
+{
+ if( ParIter == f_vrt_iter ) {  // no iteration since the last time
+  f_vrt_moved = false;
+  return;
+  }
+ f_vrt_iter = ParIter;
+
+ if( ! f_vrt_moved ) {  // one more iteration without a move
+  ++f_vrt_run;
+  f_vrt_run_rows += f_vrt_it_rows;
+  f_vrt_run_vert += f_vrt_it_vert;
+  if( f_vrt_run > f_vrt.ns_run ) {
+   f_vrt.ns_run = f_vrt_run;
+   f_vrt.ns_run_rows = f_vrt_run_rows;
+   f_vrt.ns_run_vert = f_vrt_run_vert;
+   }
+  }
+ f_vrt_moved = false;
+ f_vrt_it_rows = f_vrt_it_vert = 0;
+
+ if( MasterPB && ( ! vBPar2.empty() ) && ( vBPar2.back() > 0 ) )
+  f_vrt.max_share = std::max( f_vrt.max_share ,
+                              double( MasterPB->get_vertical_count() ) /
+                              double( vBPar2.back() ) );
+ }
 
 /*--------------------------------------------------------------------------*/
 
@@ -9152,11 +9298,11 @@ Index BundleSolver::BStrategy( Index wFi )
   wh = ( ( ndg >= 2 ) || ( z_formed && ndg ) || ( wv == InINF ) )
        ? wd : wv;
 
- // with the trust region the vertical items out of base are kept by
- // SimpleBStrat(): one of them is freed only if no diagonal item out of base
- // can be
+ // with the trust region, or if intVrtMng says so, the vertical items out
+ // of base are kept by SimpleBStrat(): one of them is freed only if no
+ // diagonal item out of base can be
  if( ( OOBase[ wh ] > 0 ) && ( ! is_subgradient_global( wh ) ) &&
-     ( trust_region_radius() > 0 ) ) {
+     keeps_vertical() ) {
   Index whd = InINF;
   SIndex OOd = 0;
   double Ad = -Inf< double >();
@@ -9334,6 +9480,8 @@ Index BundleSolver::BStrategy( Index wFi )
  if( vertical_aggregate ) {
   Zformed[ wFi ] = true;  // the aggregate of the iteration is formed
   MPchgs = 2;              // a vertical row of the master has changed
+  ++f_vrt.aggregates;
+  f_vrt.aggregated += long( coeff.size() );
 
   BLOG( 2 , std::endl << "Vertical aggregation performed into " << whZ );
 
@@ -9514,6 +9662,11 @@ void BundleSolver::aggregate_components( void )
  const Index nh = hard.size();
  const Index ng = std::clamp( Index( std::lround( 1 / CmpAggr ) ) ,
                               Index( 1 ) , nh );
+
+ // the absolute accuracies that a group is given [see below]
+ static constexpr std::array< idx_type , 3 > abs_acc_par = {
+  C05Function::dblAbsAcc , C05Function::dblAAccLin ,
+  C05Function::dblAAccMlt };
  if( ng >= nh )  // every group would be a single component
   return;
 
@@ -9532,7 +9685,7 @@ void BundleSolver::aggregate_components( void )
 
  // the order of the components, which consecutive ones go together unless
  // they are dealt in turn; the random one is repeatable with the same seed
- switch( CmpAggrRule ) {
+ switch( CmpAggrRule & 3 ) {
   case( 1 ): {  // by the norm of the linearization at the current point
    std::vector< double > nrm( NrFi , 0 );
    for( auto k : hard ) {
@@ -9572,7 +9725,7 @@ void BundleSolver::aggregate_components( void )
   }
 
  // dealing in turn is the same as taking consecutive ones in this order
- if( CmpAggrRule == 3 ) {
+ if( ( CmpAggrRule & 3 ) == 3 ) {
   // each group has the size it has below, and the next component goes to
   // the next group in turn that still has room
   std::vector< std::vector< Index > > grp( ng );
@@ -9612,12 +9765,18 @@ void BundleSolver::aggregate_components( void )
   std::vector< C05Function * > members;
   std::vector< Index > vpos;
   Index gps = Inf< Index >();
+  // the absolute accuracies of the group, the tightest of its members'
+  std::array< double , 3 > acc;
+  acc.fill( Inf< double >() );
   for( Index j = first ; j < last ; ++j ) {
    const auto k = hard[ j ];
    members.push_back( v_c05f[ k ] );
    const auto p = positions_of( v_c05f[ k ] );
    vpos.insert( vpos.end() , p.begin() , p.end() );
    gps = std::min( gps , vBPar2[ k ] );
+   for( Index a = 0 ; a < 3 ; ++a )
+    acc[ a ] = std::min( acc[ a ] ,
+                         v_c05f[ k ]->get_dbl_par( abs_acc_par[ a ] ) );
    }
 
   // the union of the Variable of the members, in LamVcblr order
@@ -9642,6 +9801,18 @@ void BundleSolver::aggregate_components( void )
   v_groups.back()->set_seed( unsigned( CmpAggrSeed ) +
                              unsigned( v_groups.size() ) );
   v_groups.back()->register_Observer( & f_grp_obs );
+
+  // the errors of the members add up in the group: it gets the absolute
+  // accuracies, which it shares out among them at each compute(), in
+  // proportion to what they are worth or, with bit 2 of intCmpAggrRule, in
+  // equal parts, and the bound on that of the multipliers that set_Block()
+  // gives to every component holds for the group as well
+  acc[ 2 ] = std::min( acc[ 2 ] , MltEps );
+  for( Index a = 0 ; a < 3 ; ++a )
+   if( acc[ a ] < Inf< double >() )
+    v_groups.back()->set_par( abs_acc_par[ a ] , acc[ a ] );
+  v_groups.back()->set_equal_shares( CmpAggrRule & 4 );
+
   n_c05f.push_back( v_groups.back().get() );
   n_IsEasy.push_back( false );
   n_vBPar2.push_back( gps );

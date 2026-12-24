@@ -96,6 +96,16 @@
  * run is also checked not to end for lack of room in the bundle and to have
  * aggregates in its master problems.
  *
+ * The 9th BundleSolver, the dual proximal one with intVrtMng 2, keeps every
+ * vertical item: it is checked never to remove, free nor aggregate one, and
+ * with nv > 0 it may end in kError for lack of room in the bundle, which is
+ * what the parameter means, the other runs being checked to have aggregated
+ * vertical items on the fixed instance below. The BundleSolver of
+ * BSPar-agg-group.txt, alone on its Block, sums the two components into a
+ * single group (dblCmpAggr 1), which is checked to share among them an
+ * accuracy of the multipliers that a component has alone, at most 1e-7 [see
+ * C05SumFunction], on the instance of seed 0.
+ *
  * Three instances are solved, from seed on, and then a fixed one whose
  * starting point is out of the domain of the first component, which has no
  * lower bound of its own: with the cutoff as the global lower bound, its
@@ -119,6 +129,7 @@
 #include <iostream>
 #include <iterator>
 #include <random>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -170,7 +181,12 @@ static const char * const NAME[] = { "dual proximal" , "dual level" ,
                                      "dual doubly" , "primal proximal" ,
                                      "primal level" , "primal doubly" ,
                                      "dual proximal 2 rows" ,
-                                     "primal proximal 2 rows" };
+                                     "primal proximal 2 rows" ,
+                                     "dual proximal vertical kept" };
+
+/// the BundleSolver of BSPar-agg.txt that keeps every vertical item
+/// (intVrtMng 2), the last of NAME
+const Index KEEP = std::size( NAME ) - 1;
 
 static int failed = 0;
 
@@ -879,23 +895,26 @@ struct Run {
  double bound;   ///< the lower bound
  long iters;     ///< the number of iterations
  bool mpfail;    ///< true if the Solver of a master problem has failed
+ BundleSolver::VerticalStats vs;  ///< what happened to the vertical items
+ double mlt;     ///< the sum of dblAAccMlt over the components
+ double mltmax;  ///< the largest dblAAccMlt of a component
  };
 
 /*--------------------------------------------------------------------------*/
 
-/// a run of the j-th BundleSolver of BSPar-agg.txt on a fresh instance, that
-/// of phase 0 if seed is the largest unsigned, with the cutoff that a point
-/// reaches set to cut
+/// a run of the j-th BundleSolver of the BlockSolverConfig in the file bsp
+/// on a fresh instance, that of phase 0 if seed is the largest unsigned,
+/// with the cutoff that a point reaches set to cut
 
 static Run solve( Index n , Index m , Index nv , unsigned seed , Index j ,
-                  double cut )
+                  double cut , const std::string & bsp = "BSPar-agg.txt" )
 {
  auto root = ( seed == unsigned( -1 ) ) ? make_phase0()
                                         : make_block( n , m , nv , seed );
  auto bsc = dynamic_cast< BlockSolverConfig * >(
-                          Configuration::deserialize( "BSPar-agg.txt" ) );
+                          Configuration::deserialize( bsp ) );
  if( ! bsc ) {
-  cerr << "Error: BSPar-agg.txt does not hold a BlockSolverConfig" << endl;
+  cerr << "Error: " << bsp << " does not hold a BlockSolverConfig" << endl;
   exit( 1 );
   }
  bsc->apply( root );
@@ -936,6 +955,13 @@ static Run solve( Index n , Index m , Index nv , unsigned seed , Index j ,
  r.value = slvr->get_var_value();
  r.bound = slvr->get_lb();
  r.iters = slvr->get_elapsed_iterations();
+ r.vs = slvr->get_vertical_stats();
+ r.mlt = r.mltmax = 0;
+ for( auto f : FP ) {
+  const double a = f->get_dbl_par( C05Function::dblAAccMlt );
+  r.mlt += a;
+  r.mltmax = std::max( r.mltmax , a );
+  }
 
  bsc->clear();
  bsc->apply( root );
@@ -944,6 +970,56 @@ static Run solve( Index n , Index m , Index nv , unsigned seed , Index j ,
  FX = nullptr;
  FP.clear();
  return( r );
+ }
+
+/*--------------------------------------------------------------------------*/
+
+/// the BundleSolver that keeps every vertical item (intVrtMng 2) never
+/// removes, frees nor aggregates one, whatever its status
+
+static void check_kept( const std::string & inst , const Run & r )
+{
+ check( ( r.vs.removed == 0 ) && ( r.vs.freed == 0 ) &&
+	( r.vs.aggregated == 0 ) ,
+	inst + ": no vertical item is removed, freed nor aggregated (" +
+	std::to_string( r.vs.removed ) + ", " +
+	std::to_string( r.vs.freed ) + ", " +
+	std::to_string( r.vs.aggregated ) + ")" );
+ }
+
+/*--------------------------------------------------------------------------*/
+
+/// the BundleSolver that sums the components into a single group
+/// (BSPar-agg-group.txt, alone on its Block, the group being the Observer of
+/// the components) gives it the accuracy of the multipliers that each
+/// component has when the components are apart (in the first BundleSolver
+/// of BSPar-agg.txt), at most 1e-7, which the group shares out among them:
+/// the errors of the members add up, and their accuracies sum to that of
+/// the group, not to that of a component times their number
+
+static void check_group( void )
+{
+ const double apart = std::min( 1e-7 , solve( 10 , 40 , 0 , 0 , 0 ,
+                                              - Inf< double >() ).mltmax );
+ const auto r = solve( 10 , 40 , 0 , 0 , 0 , - Inf< double >() ,
+                      "BSPar-agg-group.txt" );
+ const double vlp = lp_value();
+ const std::string inst = "seed 0 a single group";
+ cout << inst << ": " << r.status << ", value " << r.value << ", bound "
+      << r.bound << ", " << r.iters << " iterations, dblAAccMlt "
+      << r.mlt << " in all" << endl;
+ std::ostringstream mlt;
+ mlt << r.mlt << " against " << apart;
+ check( r.mlt <= apart * ( 1 + 1e-12 ) ,
+	inst + ": the members share the accuracy of the multipliers of a "
+	"component apart (" + mlt.str() + ")" );
+ const double eps = TOL * std::max( 1.0 , std::abs( vlp ) );
+ check( r.bound <= vlp + eps ,
+	inst + ": the bound is below the minimum (" +
+	std::to_string( r.bound - vlp ) + ")" );
+ check( r.value >= vlp - eps ,
+	inst + ": the value is above the minimum (" +
+	std::to_string( r.value - vlp ) + ")" );
  }
 
 /*--------------------------------------------------------------------------*/
@@ -1013,7 +1089,7 @@ int main( int argc , char ** argv )
     check( AggregateProbe::PoolErr <= TOL ,
 	   inst + ": the rows of the master are in the global pool (" +
 	   std::to_string( AggregateProbe::PoolErr ) + ")" );
-    if( nv )
+    if( nv && ( j != KEEP ) )
      check( AggregateProbe::AggRows > 0 ,
 	    inst + ": the master has aggregates (" +
 	    std::to_string( AggregateProbe::AggRows ) + ")" );
@@ -1022,10 +1098,12 @@ int main( int argc , char ** argv )
 	   inst + ": the aggregates are convex combinations (" +
 	   std::to_string( AggregateProbe::CombBad ) + ", " +
 	   std::to_string( AggregateProbe::CombErr ) + ")" );
-    if( nv )
+    if( nv && ( j != KEEP ) )
      check( r.mpfail || ( r.status != Solver::kError ) ,
 	    inst + ": the bundle always has room (" +
 	    std::to_string( r.status ) + ")" );
+    if( j == KEEP )
+     check_kept( inst , r );
     if( ! r.mpfail )
      check( AggregateProbe::ModelGap <= TOL ,
 	    inst + ": the master has the row of the last point (" +
@@ -1048,9 +1126,16 @@ int main( int argc , char ** argv )
   const auto r = solve( 0 , 0 , 0 , unsigned( -1 ) , j , vlp - 1 );
   cout << inst << ": " << r.status << ", value " << r.value << ", bound "
        << r.bound << ", " << r.iters << " iterations" << endl;
-  check( r.mpfail || ( r.status != Solver::kError ) ,
-	 inst + ": the bundle always has room (" +
-	 std::to_string( r.status ) + ")" );
+  if( j == KEEP )
+   check_kept( inst , r );
+  else {
+   check( r.mpfail || ( r.status != Solver::kError ) ,
+	  inst + ": the bundle always has room (" +
+	  std::to_string( r.status ) + ")" );
+   check( r.vs.aggregated > 0 ,
+	  inst + ": vertical items are aggregated (" +
+	  std::to_string( r.vs.aggregated ) + ")" );
+   }
   check( ( r.status != Solver::kInfeasible ) &&
 	 ( r.status != Solver::kUnbounded ) ,
 	 inst + ": the run is not infeasible nor unbounded (" +
@@ -1074,6 +1159,8 @@ int main( int argc , char ** argv )
 	 inst + ": the rows are below the function (" +
 	 std::to_string( AggregateProbe::RowViol ) + ")" );
   }
+
+ check_group();
 
  if( failed )
   cout << RED( KO ) << "   " << failed << " checks failed" << endl;

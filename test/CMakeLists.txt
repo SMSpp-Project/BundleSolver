@@ -286,10 +286,10 @@ if (TARGET SMS++::MILPSolver)
     target_link_libraries(aggregation_test PRIVATE
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
-    # it reads BSPar-agg.txt, BSPar-agg-lp.txt, BSCfg-agg.txt, BSCfg-cut.txt,
-    # MPBCfg-agg.txt, MILPCfg-dual.txt, MILPCfg-int.txt, BCfg-agg.txt,
-    # PFBCfg-agg.txt and PFCfg-agg.txt from the working directory, and it is
-    # skipped without HiGHS
+    # it reads BSPar-agg.txt, BSPar-agg-group.txt, BSPar-agg-lp.txt,
+    # BSCfg-agg.txt, BSCfg-cut.txt, MPBCfg-agg.txt, MILPCfg-dual.txt,
+    # MILPCfg-int.txt, BCfg-agg.txt, PFBCfg-agg.txt and PFCfg-agg.txt from
+    # the working directory, and it is skipped without HiGHS
     add_test(NAME aggregation_test
              COMMAND aggregation_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
