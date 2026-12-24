@@ -75,8 +75,8 @@ code 77 as well.
 
 - `value_estimate_test` checks the estimate of `set_value_estimate()`, valid
   and wrong, given to the solver, and the value of the model given to the
-  components with `intModelEst`, with the proximal, level and doubly
-  stabilized master problems (Gurobi).
+  components, with the proximal, level and doubly stabilized master
+  problems, dual and primal (Gurobi).
 
 - `linear_constraints_test` checks the `FRowConstraint` of the `Block` in
   the primal and in the dual master problem, under each stabilization and

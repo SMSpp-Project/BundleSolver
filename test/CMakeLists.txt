@@ -145,7 +145,7 @@ endif ()
 
 # ----- the estimate of the value [see set_value_estimate()] ---------------- #
 # The estimate given to the solver, valid and wrong, and the model value given
-# to the components with intModelEst, with each stabilization of the master
+# to the components, with each stabilization of the dual and primal master
 if (TARGET SMS++::MILPSolver)
     add_executable(value_estimate_test test_value_estimate.cpp)
     target_link_libraries(value_estimate_test PRIVATE

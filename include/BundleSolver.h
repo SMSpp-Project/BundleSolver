@@ -435,8 +435,6 @@ public:
 
  intIncrOrder ,    ///< order of the incremental evaluation
 
- intModelEst ,     ///< the model value as the estimate of each component
-
  intLastBndSlvPar  ///< first allowed new int parameter for derived classes
                    /**< Convenience value for easily allow derived classes
                     * to extend the set of int algorithmic parameters. */
@@ -686,7 +684,6 @@ public:
   PoolSep = get_dflt_int_par( intPoolSep );
   TScale = get_dflt_int_par( intTScale );
   IncrOrder = get_dflt_int_par( intIncrOrder );
-  ModelEst = get_dflt_int_par( intModelEst );
   LastNS = false;
   CmpAggr = get_dflt_dbl_par( dblCmpAggr );
   IncrCost = get_dflt_dbl_par( dblIncrCost );
@@ -1752,17 +1749,22 @@ public:
   *   bounded number of iterations; ties go round-robin. The parallel inner
   *   loops always go round-robin.
   *
-  * - intModelEst [0]: with 1, each hard component is given, before each
-  *                    compute() of it, the value of its model at the point
-  *   (at least the lower bound of the component, if any) as the estimate
-  *   of its value [see ThinComputeInterface::set_value_estimate()]: a
-  *   lower one for a convex component, an upper one for a concave one, the
-  *   other end infinite; the model is made of linearizations of the
-  *   component, and hence it is below a convex one and above a concave
-  *   one. A component with no model yet is given nothing. With 0 (the
-  *   default), the components are given no estimate.
+  * Before each compute() of a hard component, the BundleSolver gives it the
+  * value of its model at the point (at least the lower bound of the
+  * component, if any) as the estimate of its value [see
+  * ThinComputeInterface::set_value_estimate()]: a lower one for a convex
+  * component, an upper one for a concave one, the other end infinite. The
+  * model is made of linearizations of the component, and hence it is below
+  * a convex one and above a concave one; the value is the one that the
+  * master problem has already computed, and it is given only when it is
+  * the model at the point that is evaluated: not with Modification waiting
+  * to be processed, with no linearization of the component in the bundle,
+  * with a master solved with low precision or whose rows of each component
+  * have no mass (as the primal pure level one may have), with integer
+  * Variable, nor at a point that is not the one of the master, scaled,
+  * clamped into the box or rounded [see SetupFiEstimate()].
   *
-  * Whatever intModelEst says, the estimate given to the BundleSolver itself
+  * Conversely, the estimate given to the BundleSolver itself
   * [see ThinComputeInterface::set_value_estimate()] serves its next
   * compute(): its lower end for a convex function, its upper end for a
   * concave one, the only one it keeps [see set_value_estimate()], is a
@@ -2638,7 +2640,7 @@ public:
   * - \p up for a concave one (as the Block has it when the estimate is
   * given), which replaces the one given before, if any; the other end is
   * neither read nor kept. The next compute() takes it as its global lower
-  * bound, and forgets it [see intModelEst]. */
+  * bound, and forgets it [see set_par( int )]. */
 
  void set_value_estimate( double lo = - Inf< double >() ,
 			  double up = Inf< double >() ) override {
@@ -3141,8 +3143,7 @@ public:
      0 ,  // intBoxLB (default value is the Hölder bound)
      0 ,  // intPoolSep (default value is no separation from the pools)
      0 ,  // intTScale (default value is absolute t parameters)
-     0 ,  // intIncrOrder (default value is round-robin)
-     0    // intModelEst (default value is no estimate to the components)
+     0    // intIncrOrder (default value is round-robin)
      };
 
   if( ( par >= intLastParCDAS ) && ( par < intLastBndSlvPar ) )
@@ -3291,8 +3292,7 @@ public:
    { "intBoxLB" , BundleSolver::intBoxLB } ,
    { "intPoolSep" , BundleSolver::intPoolSep } ,
    { "intTScale" , BundleSolver::intTScale } ,
-   { "intIncrOrder" , BundleSolver::intIncrOrder } ,
-   { "intModelEst" , BundleSolver::intModelEst }
+   { "intIncrOrder" , BundleSolver::intIncrOrder }
    };
 
   const auto it = int_pars_map.find( name );
@@ -3404,7 +3404,7 @@ public:
    "intMPHScaling" , "intMaxLevelNR" , "intCmpAggrSeed" , "intCmpAggrRule" ,
    "intTDisc" , "intIntVars" , "intXtrLife" , "intXtrOnNS" ,
    "intMPFixQuad" , "intMPAlphaRef" , "intBoxLB" , "intPoolSep" ,
-   "intTScale" , "intIncrOrder" , "intModelEst" };
+   "intTScale" , "intIncrOrder" };
 
   if( ( idx >= intLastParCDAS ) && ( idx < intLastBndSlvPar ) )
    return( int_pars_str[ idx - intBPar1 ] );
@@ -4423,9 +4423,9 @@ public:
  void SetupFiStrPar( Index wFi );
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
- /* Gives component wFi, with intModelEst == 1, its lower estimate at the
-  * point (the value of the model there, at least) as the estimate of its
-  * value [see intModelEst]. */
+ /* Gives component wFi its lower estimate at the point (the value of the
+  * model there, at least) as the estimate of its value, when it is one
+  * [see set_par( int )]. */
 
  void SetupFiEstimate( Index wFi );
 
@@ -5222,8 +5222,16 @@ public:
 
  int IncrOrder;        ///< order of the evaluation [see intIncrOrder]
 
- int ModelEst;         ///< the model value to the components [see
-                       ///< intModelEst]
+ bool f_lw1_model = false;  ///< LwFiLmb1 is the model at Lambda1 [see
+                            ///< SetupFiEstimate()]
+
+ bool f_lw_model = false;   ///< LwFiLmb was so when it became LwFiLmb
+
+ bool f_mp_exact = false;   ///< the last master was solved to optimality
+
+ /// the mass of the rows of each component in the master below which its
+ /// v^k is not taken as its model [see SetupFiEstimate()]
+ static constexpr double MassEps = 1e-7;
 
  VarValue f_est_next = - Inf< VarValue >();
                        ///< the bound below of the estimate of the optimal
@@ -5924,6 +5932,10 @@ public:
 /*--------------------------------------------------------------------------*/
 
  Lst_sp_Mod::size_type num_outstanding_Modification( void );
+
+ /// true if some Modification is waiting to be processed, read under the
+ /// lock of the list [see SetupFiEstimate()]
+ bool mod_outstanding( void );
 
  bool is_special_GroupMod( GroupModification & gmod );
 

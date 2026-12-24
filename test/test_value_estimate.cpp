@@ -4,7 +4,7 @@
 /** @file
  * Test of the estimate of the value [see set_value_estimate() in
  * ThinComputeInterface.h] in BundleSolver, as the Solver that is given one
- * and as the one that gives one to its components [see intModelEst].
+ * and as the one that gives one to its components [see SetupFiEstimate()].
  *
  * The problem is
  * \f[
@@ -14,7 +14,7 @@
  * and its concave mirror, the maximum of the opposite function, whose value
  * is the opposite one, as in test_cutoff.cpp. Each instance is solved by
  * each BundleSolver of BSPar-estimate.txt, one for each stabilization of the
- * dual master with intModelEst 0 and 1, on a fresh copy of the instance:
+ * dual and of the primal master, on a fresh copy of the instance:
  *
  * - with no estimate, which gives the optimal value v*;
  *
@@ -40,10 +40,10 @@
  * estimate is left pending after a compute().
  *
  * The component is a PolyhedralFunction that records the estimates it is
- * given: with intModelEst 0 it has to be given none, with 1 at least one,
- * each of them before a compute(), valid for the value that compute() gives
- * (the lower end at most that value for the convex component, the upper end
- * at least that for the concave one) and with the other end infinite.
+ * given: at least one, each of them before a compute(), valid for the value
+ * that compute() gives (the lower end at most that value for the convex
+ * component, the upper end at least that for the concave one) and with the
+ * other end infinite.
  *
  *       ./value_estimate_test [seed n m]
  *       seed: pseudo-random generator seed of the first instance [0]
@@ -103,8 +103,8 @@ const double ACC = 1e-6;     ///< dblRelAcc of BSCfg-cut.txt
 const double GAP = 1e-2;     ///< relative gap of the estimates off v*
 
 static const char * const STBL[] = { "proximal" , "level" , "doubly" ,
-                                     "proximal, model" , "level, model" ,
-                                     "doubly, model" };
+                                     "primal proximal" , "primal level" ,
+                                     "primal doubly" };
 
 static const char * const FN = "BSPar-estimate.txt";
 
@@ -330,7 +330,6 @@ int main( int argc , char ** argv )
     // in the minimization the solver does, the end of the estimate below
     // the function is a lower bound: "valid" is below v*, "wrong" above
     const double sgn = concave ? -1 : 1;
-    const bool model = ( j >= 3 );
     const std::string inst = "seed " + std::to_string( s ) +
                              ( concave ? " max " : " min " ) + STBL[ j ];
 
@@ -341,9 +340,7 @@ int main( int argc , char ** argv )
     cout << inst << ": v* = " << v << ", " << status_name( r0.status )
          << ", " << r0.given << " estimates to the component" << endl;
     check( r0.status == Solver::kOK , inst + ": kOK with no estimate" );
-    check( model ? ( r0.given > 0 ) : ( r0.given == 0 ) ,
-           inst + ( model ? ": estimates to the component"
-                          : ": no estimate to the component" ) );
+    check( r0.given > 0 , inst + ": estimates to the component" );
     check( r0.wrong == 0 , inst + ": the estimates to the component are "
            "valid" );
 

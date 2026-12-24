@@ -1165,6 +1165,7 @@ int BundleSolver::compute( bool changedvars )
 
   UpFiLmb1 = UpFiLmb;
   LwFiLmb1 = LwFiLmb;
+  f_lw1_model = f_lw_model;
   Fi0Lmb1 = Fi0Lmb;
   f_lc_lmb1_ok = f_lc_lmb_ok;
   UpTrgt = UpFiLmb1.back();
@@ -2278,12 +2279,6 @@ void BundleSolver::set_par( idx_type par , int value )
                      "BundleSolver::set_par: IncrOrder must be 0 or 1" ) );
    IncrOrder = value;
    break;
-  case( intModelEst ):
-   if( ( value < 0 ) || ( value > 1 ) )
-    throw( std::invalid_argument(
-                     "BundleSolver::set_par: ModelEst must be 0 or 1" ) );
-   ModelEst = value;
-   break;
   default: CDASolver::set_par( par , value );
   }
  }  // end( BundleSolver::set_par( int ) )
@@ -2907,7 +2902,6 @@ int BundleSolver::get_int_par( idx_type par ) const
   case( intPoolSep ):   return( PoolSep );
   case( intTScale ):    return( TScale );
   case( intIncrOrder ): return( IncrOrder );
-  case( intModelEst ):  return( ModelEst );
   default:              return( CDASolver::get_int_par( par ) );
   }
  }  // end( BundleSolver::get_int_par )
@@ -3135,6 +3129,7 @@ void BundleSolver::guts_of_put_State( const BundleSolverState & state )
  if( state.LwFiLmbdef ) {
   LwFiLmbdef = state.LwFiLmbdef;
   LwFiLmb = state.LwFiLmb;
+  f_lw_model = false;  // not known of a State [see SetupFiEstimate()]
   }
  else {
   LwFiLmbdef = 0;
@@ -4395,6 +4390,7 @@ void BundleSolver::FormD_once( void )
    // anything else is forwarded so the surrounding error-handling kicks in
    mps = ( rc == Solver::kOK || rc == Solver::kLowPrecision )
          ? Solver::kOK : rc;
+   f_mp_exact = ( rc == Solver::kOK );  // [see SetupFiEstimate()]
    }
 
   /* The cutting-plane master solved again in a bounded box [see below]:
@@ -4799,6 +4795,19 @@ void BundleSolver::FormD_once( void )
   if( MasterPB )
    vStar[ k ] = MasterPB->get_FiBLambda( int( k ) );
  no_model_vStar();
+
+ // UpRifFi[ k ] + vStar[ k ] is below F_k at the point of the master if the
+ // master has been solved to optimality with a positive mass lambda of the
+ // rows of each component: in the dual master vStar[ k ] is then the value
+ // there of the aggregated linearization of k, a convex combination of its
+ // linearizations and of its lower bound; in the primal one, the rows of k
+ // having the mass lambda, one of them is active and v^k is the model of k.
+ // Otherwise (a master solved with low precision, or the global lower bound
+ // or the level row taking all the mass, as in pure level) the v^k of the
+ // primal master may be above the model of k, being bound only by their sum
+ // [see SetupFiEstimate()]
+ f_lw1_model = MasterPB && f_mp_exact &&
+               ( MasterPB->get_lambda() > MassEps );
 
  if( NrEasy ) {  // there are easy components
   // adjust the contribution of the easy components to v* and Sigma*.
@@ -5594,6 +5603,11 @@ int BundleSolver::integer_master( double tm )
   no_model_vStar();
   }
 
+ // the master with integer Variable is a MILP, solved up to its gap and
+ // with no multipliers, whose v^k need not be at the model of k [see
+ // SetupFiEstimate()]
+ f_lw1_model = false;
+
  return( rc );
 
  }  // end( BundleSolver::integer_master )
@@ -5946,6 +5960,7 @@ bool BundleSolver::integer_trial_point( double & tot_time , long & tot_NrEvls )
  for( Index i = 0 ; i < NumVar ; ++i )
   Lambda1[ i ] = ( i < d.size() ? d[ i ] : 0.0 ) +
                  ( i < x_bar.size() ? x_bar[ i ] : 0.0 );
+ f_lw1_model = false;  // a MILP master [see integer_master()]
  PrepareLambda1();
 
  // with a centre, the NS is sure as soon as a linearization is above the
@@ -6110,7 +6125,13 @@ void BundleSolver::FormLambda1( double Tau )
                        ? 1.0 : ( Tau / t_master );
   for( Index i = 0 ; i < NumVar ; ++i )
    Lambda1[ i ] = Lambda[ i ] + scale * ( i < d.size() ? d[ i ] : 0.0 );
+
+  // vStar is the model at Lambda + d, which is Lambda1 only for scale 1
+  if( scale != 1.0 )
+   f_lw1_model = false;
   }
+ else
+  f_lw1_model = false;
 
  PrepareLambda1();
 
@@ -6120,15 +6141,23 @@ void BundleSolver::FormLambda1( double Tau )
 
 void BundleSolver::PrepareLambda1( bool from_master )
 {
+ // the point that the master has given, if it is one, before it is moved
+ // [see SetupFiEstimate()]
+ bool moved = ! from_master;
+
  // walk LamVcblr to clamp Lambda1[ i ] into the effective [ lb , ub ]:
  // ColVariable bounds combined with any supported active bound constraint
  if( MasterPB )
   for( Index i = 0 ; i < NumVar ; ++i ) {
    const auto & bounds = box_of( i );
-   if( Lambda1[ i ] < bounds.first )
+   if( Lambda1[ i ] < bounds.first ) {
     Lambda1[ i ] = bounds.first;
-   if( Lambda1[ i ] > bounds.second )
+    moved = true;
+    }
+   if( Lambda1[ i ] > bounds.second ) {
     Lambda1[ i ] = bounds.second;
+    moved = true;
+    }
    }
 
  // the integer Variable [see intIntVars] get the integer value the master
@@ -6136,12 +6165,19 @@ void BundleSolver::PrepareLambda1( bool from_master )
  for( Index i = 0 ; i < f_int_var.size() ; ++i )
   if( f_int_var[ i ] ) {
    const auto & bounds = box_of( i );
+   const auto li = Lambda1[ i ];
    Lambda1[ i ] = std::round( Lambda1[ i ] );
    if( Lambda1[ i ] < bounds.first )
     Lambda1[ i ] = std::ceil( bounds.first );
    if( Lambda1[ i ] > bounds.second )
     Lambda1[ i ] = std::floor( bounds.second );
+   if( Lambda1[ i ] != li )
+    moved = true;
    }
+
+ // the model of the master at its point is not one at another point
+ if( moved )
+  f_lw1_model = false;
 
  // the master has the Constraint, any other point is checked
  f_lc_lmb1_ok = from_master || in_X( Lambda1 );
@@ -6977,14 +7013,47 @@ void BundleSolver::SetupFiStrPar( Index wFi )
 
 void BundleSolver::SetupFiEstimate( Index wFi )
 {
- // the lower estimate of the component at the point, the value of its model
- // there at least, is below the component (above it, for a concave one),
- // the model being made of its linearizations [see intModelEst]
- if( ( ! ModelEst ) || ( ! ( cw( wFi ) > 0 ) ) )
-  return;
+ /* LwFiLmb1[ wFi ] is below the component at the point, and it is its lower
+  * estimate, an upper one for a concave component, when all of the
+  * following hold:
+  *
+  * - no Modification is waiting to be processed: the model is that of the
+  *   function as it was at the start of compute(), and a change since then
+  *   may have moved the component below it;
+  *
+  * - it is the model at the point, i.e., f_lw1_model: the master has been
+  *   solved to optimality with a positive mass of the rows of each
+  *   component, without integer Variable, and Lambda1 is its point, neither
+  *   scaled [see FormLambda1()], nor clamped into the box, nor rounded [see
+  *   PrepareLambda1()]; at the centre [see FrcLstSS], it is the value that
+  *   the point had when it became the centre;
+  *
+  * - LwFiLmb1[ wFi ] is finite, which it is not when vStar[ wFi ] is not,
+  *   i.e., when the component has no linearization in the bundle, only the
+  *   fictitious lower bound [see no_model_vStar()]: an empty bundle has no
+  *   model.
+  *
+  * Each linearization in the bundle is below the component, an inexact
+  * evaluation [see kLowPrecision] included, which gives one that is not
+  * tight at its point but still below the component [see dblRAccLin in
+  * C05Function], save for the accuracy of the oracle; the aggregated ones
+  * are convex combinations of them. Removing some from the bundle after the
+  * master, or from the global pool, leaves vStar the value of a larger
+  * model, still made of linearizations below the component; those that
+  * come from the global pool or from the evaluations of this iteration only
+  * raise the model, which vStar does not see. The value is in the reference frame of the
+  * master whatever RifeqFi is, UpRifFi being the reference that
+  * set_reference() gives the master, moved with it by the shifts of the
+  * Modification [see FModChg()]; the 0-th component, its constant and its
+  * quadratic part have no row in the model of the others; the weight of
+  * the component, and the sign of a concave one, are taken away. What is
+  * left is the accuracy of the master and of the linearizations, the edge
+  * that the Solver of the component has to absorb, say by solving again
+  * without the estimate, as MILPSolver does. */
 
  const auto lw = LwFiLmb1[ wFi ];
- if( ! ( lw > -INFshift ) )
+ if( ( ! f_lw1_model ) || ( ! ( lw > -INFshift ) ) ||
+     ( ! ( cw( wFi ) > 0 ) ) || mod_outstanding() )
   return;
 
  if( f_convex )
@@ -7715,6 +7784,7 @@ void BundleSolver::GotoLambda1( void )
  UpFiLmb.swap( UpFiLmb1 );
  NRtMax = 0;  // the memory of the noise reduction spans a sequence of NS
  LwFiLmb.swap( LwFiLmb1 );
+ f_lw_model = f_lw1_model;
  UpRifFi = UpFiLmb;
  RifeqFi = true;
  UpFiLmbdef = UpFiLmb1def;
@@ -10503,6 +10573,17 @@ void BundleSolver::reset_bundle( void )
 Lst_sp_Mod::size_type BundleSolver::num_outstanding_Modification( void )
 {
  return( v_mod.size() );
+ }
+
+/*--------------------------------------------------------------------------*/
+
+bool BundleSolver::mod_outstanding( void )
+{
+ while( f_mod_lock.test_and_set( std::memory_order_acquire ) )
+  ;  // try to acquire lock, spin on failure
+ const bool any = ! v_mod.empty();
+ f_mod_lock.clear( std::memory_order_release );  // release lock
+ return( any );
  }
 
 /*--------------------------------------------------------------------------*/

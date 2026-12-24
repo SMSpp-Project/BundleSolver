@@ -18,12 +18,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the stopping test use; at the start of the following `compute()` the
   bounds proved within the accuracy of the estimate go and those clearly
   above it stay, so that the estimate serves one call only
-- `intModelEst` (default 0): with 1, each hard component is given, before
-  each `compute()`, the value of its model at the point (at least its lower
-  bound) by `set_value_estimate()`, the lower end for a convex component and
-  the upper one for a concave one; `value_estimate_test` (CMake and
-  makefile, `BSPar-estimate.txt`) checks both, with each stabilization of
-  the master, a valid and a wrong estimate
+- each hard component is given, before each `compute()`, the value of its
+  model at the point (at least its lower bound) by `set_value_estimate()`,
+  the lower end for a convex component and the upper one for a concave one,
+  the value that the master problem has already computed; it is not given
+  when it may not be one of the model at the point: with `Modification`
+  waiting to be processed, no linearization of the component in the bundle,
+  a master solved with low precision or with no mass on the rows of each
+  component (as the primal pure level one may have), integer `Variable`, or
+  a point scaled, clamped into the box or rounded; `value_estimate_test`
+  (CMake and makefile, `BSPar-estimate.txt`) checks both, with each
+  stabilization of the master, a valid and a wrong estimate
 
 - `aggregation_test` also checks that each master problem gives d* = - t~
   z* and - v* = Sigma* + 2 D*_{t~}( z* ) >= Delta*, t~ its step scale
@@ -329,6 +334,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `lib/makefile-shared` of SMS++]
 
 ### Removed
+
+- `intModelEst`, which was added after 0.8.0 and is in no release: the
+  value of the model is given to the components always, when it is one
+  [see the Added entry on `set_value_estimate()`]
 
 - The products of `ResetAlfa()`, which read the coefficients of every item
   of the bundle and did not use them, and the vector of the changes of the
