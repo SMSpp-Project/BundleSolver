@@ -35,6 +35,7 @@
 
 #include <iomanip>
 #include <unordered_set>
+#include <utility>
 
 /*--------------------------------------------------------------------------*/
 /*-------------------------------- MACROS ----------------------------------*/
@@ -533,10 +534,7 @@ int BundleSolver::compute( bool changedvars )
  // the estimate of the optimal value serves this call only: its end below
  // the function that is minimized is a global lower bound of this call,
  // and the one of the previous call goes [see forget_estimate_bounds()]
- {
-  const auto [ est_lo , est_up ] = take_value_estimate();
-  f_est_LB = f_convex ? est_lo : - est_up;
-  }
+ f_est_LB = std::exchange( f_est_next , - Inf< VarValue >() );
 
  if( std::abs( m1 ) > m2 ) {  // outside the convergence theory
   f_mutex.unlock();

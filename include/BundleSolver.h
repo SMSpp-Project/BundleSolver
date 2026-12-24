@@ -1758,7 +1758,8 @@ public:
   * Whatever intModelEst says, the estimate given to the BundleSolver itself
   * [see ThinComputeInterface::set_value_estimate()] serves its next
   * compute(): its lower end for a convex function, its upper end for a
-  * concave one, is a global bound on the optimal value as the one of the
+  * concave one, the only one it keeps [see set_value_estimate()], is a
+  * global bound on the optimal value as the one of the
   * Block [see get_valid_lower_bound() in Block.h], and the larger of the two
   * is the one that the master problem, the level and the stopping test
   * use, for that compute() only. What the master problem proves with it in
@@ -2620,6 +2621,21 @@ public:
 /** @name Solving the MCF encoded by the current MCFBlock
  *  @{ */
 
+ /// keeps the end of the estimate below the function that is minimized
+ /** Keeps, of the estimate [ \p lo , \p up ] of the optimal value for the
+  * next compute() [see ThinComputeInterface::set_value_estimate()], only
+  * the end below the function that is minimized, \p lo for a convex one and
+  * - \p up for a concave one (as the Block has it when the estimate is
+  * given), which replaces the one given before, if any; the other end is
+  * neither read nor kept. The next compute() takes it as its global lower
+  * bound, and forgets it [see intModelEst]. */
+
+ void set_value_estimate( double lo = - Inf< double >() ,
+			  double up = Inf< double >() ) override {
+  f_est_next = f_convex ? lo : - up;
+  }
+
+/*--------------------------------------------------------------------------*/
  /// (try to) solve the Block
 
  int compute( bool changedvars = true ) override;
@@ -5189,6 +5205,11 @@ public:
 
  int ModelEst;         ///< the model value to the components [see
                        ///< intModelEst]
+
+ VarValue f_est_next = - Inf< VarValue >();
+                       ///< the bound below of the estimate of the optimal
+                       ///< value given for the next compute(), - INF if
+                       ///< none [see set_value_estimate()]
 
  VarValue f_est_LB = - Inf< VarValue >();
                        ///< the bound below of the estimate of the optimal

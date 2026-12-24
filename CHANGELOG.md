@@ -10,13 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - the estimate of `set_value_estimate()` serves the next `compute()` of
-  `BundleSolver`: its end below the function that is minimized (the lower
-  one for a convex function, the upper one for a concave one) is a global
-  lower bound, as that of the `Block`, the larger of the two being the one
-  that the master problem, the level and the stopping test use; at the
-  start of the following `compute()` the bounds proved within the accuracy
-  of the estimate go and those clearly above it stay, so that the estimate
-  serves one call only
+  `BundleSolver`, and `BundleSolver::set_value_estimate()` keeps only its
+  end below the function that is minimized (the lower one for a convex
+  function, the upper one for a concave one), the other being neither read
+  nor kept: that end is a global lower bound, as that of the `Block`, the
+  larger of the two being the one that the master problem, the level and
+  the stopping test use; at the start of the following `compute()` the
+  bounds proved within the accuracy of the estimate go and those clearly
+  above it stay, so that the estimate serves one call only
 - `intModelEst` (default 0): with 1, each hard component is given, before
   each `compute()`, the value of its model at the point (at least its lower
   bound) by `set_value_estimate()`, the lower end for a convex component and

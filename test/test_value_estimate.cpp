@@ -35,8 +35,9 @@
  * v* and a valid bound, i.e., what the estimate brought is gone and the
  * bounds proved with it hold: after the valid estimate a gap below v*, the
  * bound has to be at least that of the first call, the solver having
- * proved it. After each compute() the solver has to have no estimate
- * pending.
+ * proved it; after the wrong estimate, a second call that still had it
+ * would report it as its bound, so that the second call also shows that no
+ * estimate is left pending after a compute().
  *
  * The component is a PolyhedralFunction that records the estimates it is
  * given: with intModelEst 0 it has to be given none, with 1 at least one,
@@ -277,13 +278,8 @@ static std::vector< Run > solve( Index n , Index m , unsigned seed ,
   }
 
  std::vector< Run > r;
- for( int k = 0 ; k < ( twice ? 2 : 1 ) ; ++k ) {
+ for( int k = 0 ; k < ( twice ? 2 : 1 ) ; ++k )
   r.push_back( run( slvr , pf , concave ) );
-  const auto pend = slvr->get_value_estimate();
-  check( ( pend.first == - Inf< double >() ) &&
-         ( pend.second == Inf< double >() ) ,
-         "no estimate pending after compute()" );
-  }
 
  bsc->clear();
  bsc->apply( root );
