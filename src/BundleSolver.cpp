@@ -26,6 +26,7 @@
 
 #include "BundleSolver.h"
 
+#include <algorithm>
 #include <numeric>
 #include <random>
 
@@ -3303,13 +3304,11 @@ void BundleSolver::install_level_stabilization( void )
  // nothing, while above it an empty level proves that min f is above it
  auto lev = std::max( f_level_value , f_cutoff_LB );
 
- // the level is translated as the global lower bound, save in the primal
- // iterate frame, where it is absolute; in the dual iterate frame the PFB
- // constants still carry F_k( x_bar ), so the hard component references
- // must be removed from it
- if( ! ( UsesPrimalMaster() && MPV2Form ) )
-  lev -= LB_translation();
- MasterPB->set_f_lev( lev );
+ // the level is translated as the global lower bound: in the primal
+ // iterate frame, where it is absolute, by the constant of the 0-th
+ // component only; in the dual iterate frame the PFB constants still carry
+ // F_k( x_bar ), so the hard component references must be removed from it
+ MasterPB->set_f_lev( lev - LB_translation() );
  }
 
 /*--------------------------------------------------------------------------*/
@@ -3726,6 +3725,14 @@ void BundleSolver::record_level_lower_bound( VarValue lb )
 
 BundleSolver::VarValue BundleSolver::LB_translation( void ) const
 {
+ // the primal iterate frame is absolute, but its value row has no constant
+ // of the 0-th component, which is removed [see integer_start()]
+ if( UsesPrimalMaster() && MPV2Form ) {
+  const auto z0 = zeroth_component();
+  const VarValue c0 = z0 ? z0->get_constant_term() : 0;
+  return( f_convex ? c0 : - c0 );
+  }
+
  // the displacement frame removes the linear and hard-component reference
  // values (but not exact easy components); in the dual iterate frame
  // x_bar . z already translates the linear and exact-easy terms, as for the
@@ -3758,15 +3765,33 @@ void BundleSolver::global_LB_row( void )
 
  // with no value at the stability centre there is nothing to translate the
  // bound with, and the master is left as it is; as the level, the bound is
- // absolute in the primal iterate frame
+ // absolute in the primal iterate frame, save for the constant of the 0-th
+ // component
  const bool absolute = UsesPrimalMaster() && MPV2Form;
- const VarValue rf = absolute ? 0 : LB_translation();
+ VarValue rf = LB_translation();
  if( ! std::isfinite( rf ) )
   return;
 
+ /* The row lacks the quadratic part Q( x ) = sum_j ( rho_j / 2 ) x_j^2 of
+  * the 0-th component [see MasterProblemBlock::set_zeroth_quadratic()],
+  * hence with it the true bound is one of f - Q [see global_LB_row() in
+  * BundleSolver.h], which the row bounds; the cutoff is instead a value of
+  * f, and it would cut off an optimum at which f - Q is below it, hence it
+  * is left out. In the frame of the centre rf has Q( x_bar ), which the
+  * model of f - Q has not: removing it, when the values at the centre are
+  * those of the reference, gives the exact translation instead of one
+  * weaker by Q( x_bar ) >= 0. */
+ const auto & rho = MasterPB->get_zeroth_quadratic();
+ const bool quad = std::any_of( rho.begin() , rho.end() ,
+                                []( double r ) { return( r > 0 ); } );
+ if( quad && ( ! absolute ) && RifeqFi )
+  for( Index j = 0 ; j < rho.size() ; ++j )
+   rf -= ( rho[ j ] / 2 ) * Lambda[ j ] * Lambda[ j ];
+
  // the cutoff, if it is above the true bound and has not been put aside
  const VarValue tlb = TrueLB ? LowerBound.back() : -INFshift;
- const VarValue cp = f_cutoff_LB_off ? -INFshift : cutoff_point();
+ const VarValue cp = ( f_cutoff_LB_off || quad ) ? -INFshift
+                                                 : cutoff_point();
  f_cutoff_LB = ( cp > tlb ) ? cp : -INFshift;
 
  // the row is in the frame of the stability centre, hence it changes as

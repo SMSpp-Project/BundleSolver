@@ -247,7 +247,14 @@ namespace SMSpp_di_unipi_it
  *     (or is empty, which is taken to be the constantly 0 LinearFunction),
  *     the "0-th component" of the sum, and each of its sub-Block
  *     has no Constraint and Variable and its Objective is a "generic"
- *     C05Function;
+ *     C05Function; if the DQuadFunction has some positive quadratic
+ *     coefficient, a true lower bound of the Block [see
+ *     set_valid_lower_bound() in Block.h] has to be one of the function
+ *     without the quadratic part of the DQuadFunction, i.e., of its linear
+ *     part plus the other components, which is also one of the function;
+ *     the master bounds the model of the former with it [see
+ *     global_LB_row()], and a bound of the whole function may cut off the
+ *     optimum, hence if none of the former is known none has to be set;
  *
  * - all the C05Function in all the Objective are either all convex or all
  *   concave (note that a linear function is both convex and concave and
@@ -1822,8 +1829,11 @@ public:
   *   of L, has only found a point as good as asked up to the accuracy, and
   *   compute() returns kCutOff rather than kOK. A master that fails with
   *   the bound is solved again without it, which then stays out until
-  *   compute() returns. With infinite cutoffs, or with the primal master
-  *   and easy components (its value row has the hard components only),
+  *   compute() returns. With infinite cutoffs, with a quadratic 0-th
+  *   component (L is a value of f, while the value row of the master has
+  *   f without the quadratic part [see global_LB_row()]), or with the
+  *   primal master and easy components (its value row has the hard
+  *   components only),
   *   nothing of this happens; with the dual master and easy components
   *   that it cannot scale, which fix lambda to 1 [see MasterProblemBlock],
   *   the bound is in the master but bounds nothing, and the hard
@@ -5800,7 +5810,16 @@ public:
   * primal master and easy components nothing is done. Since
   * with the cutoff the master may be badly conditioned, a master that fails
   * with it is solved again without it, which then stays out until compute()
-  * returns [see f_cutoff_LB_off]. */
+  * returns [see f_cutoff_LB_off]. With a quadratic 0-th component
+  * Q( x ) = sum_j ( rho_j / 2 ) x_j^2 [see
+  * MasterProblemBlock::set_zeroth_quadratic()] the value row has the model
+  * of f - Q, hence the true bound has to be one of f - Q [see the comments
+  * to the class], which is also one of f since Q >= 0, and it is
+  * translated with the value of f - Q at the stability centre, i.e., the
+  * one of LB_translation() minus Q( x_bar ) when the values at the centre
+  * are those of the reference (minus nothing otherwise, which only makes
+  * the row weaker); the cutoff, a value of f, is left out, and f_cutoff_LB
+  * is - INF. */
 
  void global_LB_row( void );
 
@@ -5842,7 +5861,9 @@ public:
  /** The value that the global lower bound of the master is decreased by, that
   * of the function at the stability centre in the frame of the master [see
   * intMPV2Form]: without the easy components in the displacement form, and
-  * with only the hard ones in the dual iterate form. */
+  * with only the hard ones in the dual iterate form; in the primal iterate
+  * form, where the row of the value is absolute, the constant of the 0-th
+  * component, which the master has not. */
 
  VarValue LB_translation( void ) const;
 

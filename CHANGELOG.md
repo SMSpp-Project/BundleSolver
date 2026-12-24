@@ -349,6 +349,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `zeroth_quadratic_e2e_test` changes them between two `compute()`, of a
   convex and of a concave function, and checks the new optimum
 
+- with a quadratic 0-th component the cutoff no longer enters the row of
+  the master that bounds the value of its model: the cutoff is a value of
+  the whole function, the row lacks the quadratic term, and it could cut
+  off the optimum; the global lower bound, which there has to be one of
+  the function without the quadratic part, stays in the row, tightened by
+  the value of the quadratic part at the stability centre
+
+- with the primal master in the iterate form (`intMPV2Form` 1), the global
+  lower bound, the cutoff and the level are decreased by the constant of the
+  0-th component, which the row of the value of the master has not; a
+  constant above 0 made the row too strong, and it could cut off the optimum
+
 - the box of the master starts from both bounds of the type of each
   `ColVariable` (`ColVariable::get_lb()`), so that a unitary one, in
   [ -1 , 1 ], is no longer left unbounded below
