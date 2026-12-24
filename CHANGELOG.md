@@ -199,7 +199,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bundle reads lambda from `MasterProblemBlock::get_lambda()`, in every
   stabilization, pure level included, with the same values as before
 
-
 - With every component easy the master problem is solved with no
   stabilization whatever `intMPStbl` says, so that the solution is the
   optimum and its dual is exact; before, only the trust region dropped its
@@ -351,6 +350,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cmake/FindCPLEX.cmake` and `cmake/FindGUROBI.cmake`, which nothing used
 
 ### Fixed
+
+- with some easy component that is not scaled (`intDoEasy` 1 with no size
+  Variable and no copy of the inner Block, or bit 3), the dual master
+  problem has lambda fixed to 1 and the pure level master (`intMPStbl` 1)
+  is a proximal one, which no level makes empty: the stopping test, which
+  waited for the level gap to close, then also uses the proximal one,
+  valid there since the aggregate has a mass of at least 1, and so does
+  the global lower bound of the aggregate; the run used to end with
+  `kLowPrecision` when `intMaxLevelNR` was reached [see
+  `BundleSolver::LevelIsProximal()` and
+  `MasterProblemBlock::is_lambda_fixed()`]
 
 - with concave components, maximized as - f, the quadratic 0-th component
   (a `DQuadFunction`) is accepted with nonpositive coefficients q, and the

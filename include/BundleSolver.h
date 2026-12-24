@@ -1131,10 +1131,12 @@ public:
   *     its inner Block; if all of them are, lambda is free, so that the
   *     global lower bound enters the Master Problem; with bit 3, or if some
   *     easy component cannot be scaled, lambda is 1 and the global lower
-  *     bound
-  *     has no effect there, which gives a model that may be cheaper to
-  *     solve [see MasterProblemBlock::use_easy_size_variables()]. As which
-  *     components are easy, it is read when the Block is set;
+  *     bound has no effect there, which gives a model that may be cheaper
+  *     to solve [see MasterProblemBlock::use_easy_size_variables()]; the
+  *     level master (intMPStbl == 1) is then a proximal one, which no
+  *     level makes empty, and its stopping test is the proximal one [see
+  *     LevelIsProximal()]. As which components are easy, it is read when
+  *     the Block is set;
   *
   *   - bit 4 (+16): an easy component whose inner Block neither owns nor
   *     takes a size Variable is scaled through a copy of its inner Block
@@ -4066,6 +4068,21 @@ public:
 
  bool UsesPureLevelStabilization( void ) const {
   return( master_stabilization() == MasterProblemBlock::kLevel );
+  }
+
+/*--------------------------------------------------------------------------*/
+ /// whether the pure level master is in fact a proximal one
+ /** With some easy component not scaled by lambda the dual master has
+  * lambda fixed to 1, and under the pure level its level row has the
+  * multiplier 1 + r whatever the level is [see
+  * MasterProblemBlock::is_lambda_fixed()]: the master is the proximal one
+  * with the step scale 1 + r, which no level makes empty, so that its
+  * aggregate, of mass at least 1, is read as that of a proximal master by
+  * the stopping test and by the global lower bound. */
+
+ bool LevelIsProximal( void ) const {
+  return( UsesPureLevelStabilization() && MasterPB &&
+          MasterPB->is_lambda_fixed() );
   }
 
 /*--------------------------------------------------------------------------*/

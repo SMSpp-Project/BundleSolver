@@ -4997,14 +4997,16 @@ void BundleSolver::FormD_once( void )
  // with the cutoff as the global lower bound of the master, the bound is one
  // on max{ f , f_cutoff_LB }, hence one on f only if it is above f_cutoff_LB
  // (by more than the accuracy, as otherwise it may just be that row); the
- // pure level master has no such bound, save at its initial probe, which is
- // a proximal master; and, as for IsOptimal() and box_lower_bound(), the
- // linearization errors have to be computed w.r.t. the value at the centre
- // (RifeqFi), which a change of the 0-th component, say, makes no longer
- // true while that value is known: the master is then one of the old
- // function, and z* = 0 certifies nothing of the new one
+ // pure level master has no such bound, save at its initial probe and with
+ // lambda fixed, when it is a proximal master [see LevelIsProximal()]; and,
+ // as for IsOptimal() and box_lower_bound(), the linearization errors have
+ // to be computed w.r.t. the value at the centre (RifeqFi), which a change
+ // of the 0-th component, say, makes no longer true while that value is
+ // known: the master is then one of the old function, and z* = 0 certifies
+ // nothing of the new one
  if( ( ( master_stabilization() != MasterProblemBlock::kLevel ) ||
-       initial_level_probe ) && RifeqFi && f_aggregate_valid &&
+       initial_level_probe || LevelIsProximal() ) && RifeqFi &&
+     f_aggregate_valid &&
      ( UpFiLmb.back() < INFshift ) && ( vStar.back() < INFshift ) &&
      ( NrmZFctr < INFshift ) && ( NrmZ <= NrmZFctr * NZEps ) &&
      accurate_level_aggregate ) {
@@ -9964,10 +9966,16 @@ bool BundleSolver::IsOptimal( double eps ) const
  if( Sigma < - err )
   return( false );
 
- if( master_stabilization() == MasterProblemBlock::kLevel )
-  // A norm tolerance alone is not an objective-accuracy certificate. Also
-  // exclude a zero synthesized from an unavailable projection aggregate.
-  return( level_gap_closed() );
+ // A norm tolerance alone is not an objective-accuracy certificate. Also
+ // exclude a zero synthesized from an unavailable projection aggregate. The
+ // pure level master with lambda fixed is a proximal one, whose aggregate
+ // is that of the test below [see LevelIsProximal()]
+ if( master_stabilization() == MasterProblemBlock::kLevel ) {
+  if( level_gap_closed() )
+   return( true );
+  if( ! LevelIsProximal() )
+   return( false );
+  }
 
  // the bound of box_lower_bound() is a true one: within err of the value
  // at the centre, the centre is optimal whatever z* is
