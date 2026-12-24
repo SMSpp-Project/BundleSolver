@@ -4224,9 +4224,15 @@ void BundleSolver::FormD_once( void )
  // finite value becomes the centre whatever its value [see
  // continuous_step()], and with a large t that point can be far away; so
  // the centre is evaluated first, the master giving the point of the domain
- // closest to it with the t of an empty bundle
+ // closest to it with the t of an empty bundle. this is for the proximal
+ // term, alone or with the level: the trust region does the same below,
+ // and t means nothing to the level alone and to no stabilization
+ const auto stbl = master_stabilization();
  const bool unknown_centre = ( SCalls > 1 ) &&
-                             ( UpFiLmb.back() >= INFshift );
+                             ( UpFiLmb.back() >= INFshift ) &&
+                             ( ( stbl == MasterProblemBlock::kProximal ) ||
+                               ( stbl ==
+                                 MasterProblemBlock::kDoublyStabilized ) );
 
  if( empty_bundle || unknown_centre ) {
   // the t of an empty bundle [see dbltEmpty], none if it is negative

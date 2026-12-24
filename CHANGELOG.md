@@ -363,8 +363,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `MasterProblemBlock::is_lambda_fixed()`]
 
 - a later `compute()` whose `Modification` have left the value at the
-  stability centre unknown solves its first master problem with the t of an
-  empty bundle [see `dbltEmpty`], as a bundle with no subgradient of some
+  stability centre unknown solves its first master problem, if it has the
+  proximal term (alone or with the level), with the t of an empty bundle
+  [see `dbltEmpty`], as a bundle with no subgradient of some
   component does, so that the first point is the centre or close to it:
   the first point with a finite value becomes the centre whatever its
   value, and with the t of the previous call (up to `dbltMaior`) and a model
