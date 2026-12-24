@@ -2899,8 +2899,8 @@ public:
  void get_dual_solution_hard( Index k );
 
  /// the tolerance on the masses of the rows of the aggregate
- /** 1e-12 times the mass of the rows of each component, lambda (at least
-  * 1), or the multiplier of the level row in pure level. */
+ /** 1e-12 times the mass of all the rows of the master [see
+  * MasterProblemBlock::aggregate_mass()]. */
 
  double aggregate_eps( void ) const;
 

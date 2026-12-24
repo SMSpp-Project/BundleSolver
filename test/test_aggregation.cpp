@@ -522,8 +522,7 @@ class AggregateProbe : public CDASolver {
  void check_aggregate( void ) {
   auto mp = mpb();
   check_step();
-  const double mass = mp->uses_pure_level_aggregation()
-                      ? mp->get_level_multiplier() : mp->get_lambda();
+  const double mass = mp->get_lambda();
   if( ! mp->uses_pure_level_aggregation() )
    LambdaDev = std::max( LambdaDev , std::abs( mp->get_lambda() - 1 ) );
   for( Index k = 0 ; k < K ; ++k )

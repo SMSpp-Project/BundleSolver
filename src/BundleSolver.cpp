@@ -2856,9 +2856,7 @@ void BundleSolver::get_dual_solution_hard( Index k )
 
 double BundleSolver::aggregate_eps( void ) const
 {
- if( MasterPB->uses_pure_level_aggregation() )
-  return( 1e-12 * std::abs( MasterPB->get_level_multiplier() ) );
- return( 1e-12 * std::max( std::abs( MasterPB->get_lambda() ) , 1.0 ) );
+ return( 1e-12 * MasterPB->aggregate_mass() );
  }
 
 /*--------------------------------------------------------------------------*/
@@ -9175,10 +9173,8 @@ Index BundleSolver::BStrategy( Index wFi )
  if( ! MasterPB )
   return( wh );  // no master to query: fall back to the slot picked above
 
- const double aggregate_mass = MasterPB->uses_pure_level_aggregation()
-                               ? MasterPB->get_level_multiplier()
-                               : MasterPB->get_lambda();
- if( ! std::isfinite( aggregate_mass ) )
+ const double lambda = MasterPB->get_lambda();
+ if( ! std::isfinite( lambda ) )
   return( InINF );
  const double eps = aggregate_eps();
 
@@ -9190,7 +9186,7 @@ Index BundleSolver::BStrategy( Index wFi )
 
  // with lambda = 0, as with all the mass on the global lower bound, the
  // multipliers of the diagonal items are errors: the aggregate is vertical
- if( ( ! vertical_aggregate ) && ( aggregate_mass <= eps ) ) {
+ if( ( ! vertical_aggregate ) && ( lambda <= eps ) ) {
   double vert_theta = 0;
   for( auto & p : comb ) {
    p.second = 0;

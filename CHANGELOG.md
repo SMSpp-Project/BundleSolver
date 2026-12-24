@@ -194,6 +194,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `MasterProblemBlock::get_step_scale()`]; under the trust region it is
   still at t
 
+- the tolerance on the multipliers of the aggregate is 1e-12 times
+  `MasterProblemBlock::aggregate_mass()`, and the aggregation of a full
+  bundle reads lambda from `MasterProblemBlock::get_lambda()`, in every
+  stabilization, pure level included, with the same values as before
+
 
 - With every component easy the master problem is solved with no
   stabilization whatever `intMPStbl` says, so that the solution is the
