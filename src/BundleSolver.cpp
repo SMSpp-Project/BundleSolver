@@ -531,8 +531,8 @@ int BundleSolver::compute( bool changedvars )
          );
 
  // the estimate of the optimal value serves this call only: its end below
- // the function that is minimized is a global lower bound of this call
- // [see set_value_estimate()]
+ // the function that is minimized is a global lower bound of this call,
+ // and the one of the previous call goes [see forget_estimate_bounds()]
  {
   const auto [ est_lo , est_up ] = take_value_estimate();
   f_est_LB = f_convex ? est_lo : - est_up;
@@ -714,6 +714,12 @@ int BundleSolver::compute( bool changedvars )
   ReSetAlg( RstAlgPrm );
   }
  RifeqFi = ( UpRifFi == UpFiLmb );  // true if the reference values are right
+
+ // what the previous call proved only thanks to its estimate goes with it,
+ // and the global lower bound is that of the Block and of the estimate of
+ // this call [see forget_estimate_bounds()]
+ if( f_est_LB_in > -INFshift )
+  forget_estimate_bounds( f_est_LB_in );
 
  // the global lower bound that the previous calls leave, moved by the
  // changes since then [see FModChg( lo , hi , wFi )]
@@ -4040,6 +4046,124 @@ void BundleSolver::recover_level_master( const char * reason )
 
 /*--------------------------------------------------------------------------*/
 
+void BundleSolver::forget_estimate_bounds( VarValue L )
+{
+ // with L in the master, what it proves is a bound on max{ f , L }, which
+ // is one on f if it is clearly above L; one clearly below L does not come
+ // from L, the master being at least L. Only a bound at L, up to the
+ // accuracy, may be L itself, and it goes, the level with it
+ auto tol = max_error( L , RelAcc );
+ if( ! ( std::isfinite( tol ) && ( tol >= 0 ) ) )
+  tol = RelAcc * std::max( VarValue( 1 ) , std::abs( L ) );
+ const auto at_L = [ L , tol ]( VarValue lb ) {
+  return( ( lb > -INFshift ) && ( std::abs( lb - L ) <= tol ) );
+  };
+
+ if( at_L( f_global_LB ) )
+  f_global_LB = -INFshift;
+
+ if( at_L( f_level_LB ) || at_L( f_level_target_LB ) ) {
+  f_level_LB = f_level_target_LB = -INFshift;
+  f_level_reliable_LB = false;
+  f_level_Delta = 0;
+  }
+
+ // LowerBound, TrueLB and the bound row of the master anew, from the Block
+ // and the estimate of this call only
+ f_est_LB_in = -INFshift;
+ if( MasterPB )
+  update_global_LB();
+
+ }  // end( BundleSolver::forget_estimate_bounds )
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::update_global_LB( void )
+{
+ auto LwrBnd = f_convex ?   f_Block->get_valid_lower_bound( false )
+                        : - f_Block->get_valid_upper_bound( false );
+
+ // the estimate given to this compute() is a bound as well [see
+ // set_value_estimate()], and what is proved with it goes with it at the
+ // next call [see forget_estimate_bounds()]
+ if( f_est_LB > LwrBnd ) {
+  LwrBnd = f_est_LB;
+  f_est_LB_in = std::max( f_est_LB_in , f_est_LB );
+  }
+
+ if( LwrBnd != LowerBound.back() ) {
+  if( TrueLB ) {  // if the global lower bound was a "true" one, its value
+   // is "baked in" the total lower and upper estimate of the function value
+   // in Lambda: ensure it is recomputed. this works both if the bound was
+   // there and it is changed and if it is reset
+   if( UpFiLmbdef > NrFi ) {
+    --UpFiLmbdef;
+    UpFiLmb.back() = INFshift;
+    }
+   if( LwFiLmbdef > NrFi ) {
+    --LwFiLmbdef;
+    LwFiLmb.back() = -INFshift;
+    }
+   }
+
+  TrueLB = ( LwrBnd > -INFshift );  // if it's finite it's a true LB
+
+  // if a true global lower bound was not there and it is set, then ensure
+  // it will be properly "baked in" the total lower and upper estimate
+  if( TrueLB ) {
+   if( UpFiLmbdef > NrFi ) {
+    --UpFiLmbdef;
+    UpFiLmb.back() = INFshift;
+   }
+   if( LwFiLmbdef > NrFi ) {
+    --LwFiLmbdef;
+    LwFiLmb.back() = -INFshift;
+    }
+   }
+
+  // if the total upper estimate in Lambda needs be recomputed, do it now
+  // the only role of the total upper estimate in Lambda in the master
+  // problem is to translate the global lower bound (if any); this will
+  // be done during the final call to SetLowerBound()
+  if( UpFiLmbdef == NrFi ) {
+   ++UpFiLmbdef;  // all components + the sum computed
+   UpFiLmb.back() = std::accumulate( UpFiLmb.begin() , --(UpFiLmb.end()) ,
+                                     Fi0_Lmb() );
+   // note that here the global lower bound (if any) is "baked in" the total
+   // upper function estimate
+   if( TrueLB && ( UpFiLmb.back() < LwrBnd ) )
+    UpFiLmb.back() = LwrBnd;
+   }
+
+  // if the total lower estimate in Lambda needs be recomputed, do it now
+  if( LwFiLmbdef == NrFi ) {
+   ++LwFiLmbdef;  // all components + the sum computed
+   LwFiLmb.back() = std::accumulate( LwFiLmb.begin() , --(LwFiLmb.end()) ,
+                                     Fi0_Lmb() );
+   // note that here the global lower bound (if any) is "baked in" the total
+   // lower function estimate
+   if( TrueLB && ( LwFiLmb.back() < LwrBnd ) )
+    LwFiLmb.back() = LwrBnd;
+   }
+
+  LowerBound.back() = LwrBnd;        // in all cases, record it
+
+  }  // end( if( the global lower bound has changed ) )
+
+ // the global lower bound of the master: the true one or the cutoff, as
+ // the largest of the two, translated with the current stability centre
+ // (this must come before the level is installed, which the cutoff bounds)
+ global_LB_row();
+
+ if( ! TrueLB )  // if no true LB, see if "conditional" one is there
+  LowerBound.back() = f_convex
+                      ?   f_Block->get_valid_lower_bound( true )
+                      : - f_Block->get_valid_upper_bound( true );
+
+ }  // end( BundleSolver::update_global_LB )
+
+/*--------------------------------------------------------------------------*/
+
 void BundleSolver::FormD_once( void )
 {
  // initialize the Master Problem Solver- - - - - - - - - - - - - - - - - - -
@@ -4153,81 +4277,7 @@ void BundleSolver::FormD_once( void )
  //       but it is available then, and anyway it typically does not change
  //       when the function is computed, unlike the "hard" one
 
- auto LwrBnd = f_convex ?   f_Block->get_valid_lower_bound( false )
-                        : - f_Block->get_valid_upper_bound( false );
-
- // the estimate given to this compute() is a bound as well [see
- // set_value_estimate()]
- LwrBnd = std::max( LwrBnd , f_est_LB );
-
- if( LwrBnd != LowerBound.back() ) {
-  if( TrueLB ) {  // if the global lower bound was a "true" one, its value
-   // is "baked in" the total lower and upper estimate of the function value
-   // in Lambda: ensure it is recomputed. this works both if the bound was
-   // there and it is changed and if it is reset
-   if( UpFiLmbdef > NrFi ) {
-    --UpFiLmbdef;
-    UpFiLmb.back() = INFshift;
-    }
-   if( LwFiLmbdef > NrFi ) {
-    --LwFiLmbdef;
-    LwFiLmb.back() = -INFshift;
-    }
-   }
-
-  TrueLB = ( LwrBnd > -INFshift );  // if it's finite it's a true LB
-
-  // if a true global lower bound was not there and it is set, then ensure
-  // it will be properly "baked in" the total lower and upper estimate
-  if( TrueLB ) {
-   if( UpFiLmbdef > NrFi ) {
-    --UpFiLmbdef;
-    UpFiLmb.back() = INFshift;
-   }
-   if( LwFiLmbdef > NrFi ) {
-    --LwFiLmbdef;
-    LwFiLmb.back() = -INFshift;
-    }
-   }
-
-  // if the total upper estimate in Lambda needs be recomputed, do it now
-  // the only role of the total upper estimate in Lambda in the master
-  // problem is to translate the global lower bound (if any); this will
-  // be done during the final call to SetLowerBound()
-  if( UpFiLmbdef == NrFi ) {
-   ++UpFiLmbdef;  // all components + the sum computed
-   UpFiLmb.back() = std::accumulate( UpFiLmb.begin() , --(UpFiLmb.end()) ,
-                                     Fi0_Lmb() );
-   // note that here the global lower bound (if any) is "baked in" the total
-   // upper function estimate
-   if( TrueLB && ( UpFiLmb.back() < LwrBnd ) )
-    UpFiLmb.back() = LwrBnd;
-   }
-
-  // if the total lower estimate in Lambda needs be recomputed, do it now
-  if( LwFiLmbdef == NrFi ) {
-   ++LwFiLmbdef;  // all components + the sum computed
-   LwFiLmb.back() = std::accumulate( LwFiLmb.begin() , --(LwFiLmb.end()) ,
-                                     Fi0_Lmb() );
-   // note that here the global lower bound (if any) is "baked in" the total
-   // lower function estimate
-   if( TrueLB && ( LwFiLmb.back() < LwrBnd ) )
-    LwFiLmb.back() = LwrBnd;
-   }
-
-  LowerBound.back() = LwrBnd;        // in all cases, record it
-
-  }  // end( if( the global lower bound has changed ) )
-
- // the global lower bound of the master: the true one or the cutoff, as
- // the largest of the two, translated with the current stability centre
- // (this must come before the level is installed, which the cutoff bounds)
- global_LB_row();
-
- if( ! TrueLB )  // if no true LB, see if "conditional" one is there
-  LowerBound.back() = f_convex
-                      ?   f_Block->get_valid_lower_bound( true )
-                      : - f_Block->get_valid_upper_bound( true );
+ update_global_LB();
 
  if( MasterPB && MasterPB->has_initial_level_objective() &&
      f_level_initialized ) {

@@ -26,10 +26,17 @@
  *
  * - with a wrong estimate, whose end is v* plus a gap: the solver takes it
  *   as a global bound, as it does with that of the Block, so that it has to
- *   report it as its bound without failing, which shows that it uses it.
+ *   report it as its bound without failing, which shows that it uses it;
  *
- * After each compute() the solver has to have no estimate pending, i.e.,
- * the estimate serves one call only.
+ * - with a valid estimate within the accuracy of v*, which the solver may
+ *   stop on.
+ *
+ * After each of these a second compute() with no estimate has to give kOK,
+ * v* and a valid bound, i.e., what the estimate brought is gone and the
+ * bounds proved with it hold: after the valid estimate a gap below v*, the
+ * bound has to be at least that of the first call, the solver having
+ * proved it. After each compute() the solver has to have no estimate
+ * pending.
  *
  * The component is a PolyhedralFunction that records the estimates it is
  * given: with intModelEst 0 it has to be given none, with 1 at least one,
@@ -242,12 +249,13 @@ static Run run( BundleSolver * slvr , EstimatePF * pf , bool concave )
 
 /*--------------------------------------------------------------------------*/
 
-/// a run of the j-th BundleSolver of BSPar-estimate.txt on a fresh
-/// instance, with the estimate whose end below the function minimized is
-/// est (none if infinite)
+/// runs of the j-th BundleSolver of BSPar-estimate.txt on a fresh
+/// instance, the first with the estimate whose end below the function
+/// minimized is est (none if infinite), the second, if twice, with none
 
-static Run solve( Index n , Index m , unsigned seed , bool concave ,
-                  Index j , double est )
+static std::vector< Run > solve( Index n , Index m , unsigned seed ,
+                                 bool concave , Index j , double est ,
+                                 bool twice = false )
 {
  EstimatePF * pf = nullptr;
  auto root = make_block( n , m , seed , concave , pf );
@@ -268,11 +276,14 @@ static Run solve( Index n , Index m , unsigned seed , bool concave ,
    slvr->set_value_estimate( est , Inf< double >() );
   }
 
- const auto r = run( slvr , pf , concave );
- const auto pend = slvr->get_value_estimate();
- check( ( pend.first == - Inf< double >() ) &&
-        ( pend.second == Inf< double >() ) ,
-        "no estimate pending after compute()" );
+ std::vector< Run > r;
+ for( int k = 0 ; k < ( twice ? 2 : 1 ) ; ++k ) {
+  r.push_back( run( slvr , pf , concave ) );
+  const auto pend = slvr->get_value_estimate();
+  check( ( pend.first == - Inf< double >() ) &&
+         ( pend.second == Inf< double >() ) ,
+         "no estimate pending after compute()" );
+  }
 
  bsc->clear();
  bsc->apply( root );
@@ -327,7 +338,7 @@ int main( int argc , char ** argv )
     const std::string inst = "seed " + std::to_string( s ) +
                              ( concave ? " max " : " min " ) + STBL[ j ];
 
-    const auto r0 = solve( n , m , s , concave , j , Inf< double >() );
+    const auto r0 = solve( n , m , s , concave , j , Inf< double >() )[ 0 ];
     const double v = r0.value;
     const double tol = 10 * ACC * std::max( 1.0 , std::abs( v ) );
     const double gap = GAP * std::max( 1.0 , std::abs( v ) );
@@ -345,9 +356,21 @@ int main( int argc , char ** argv )
      return( sgn * ( r.bound - v ) <= tol );
      };
 
-    // a valid estimate: the same answer, and a bound at least as good
+    // the second call, with no estimate: v* and a valid bound
+    auto then = [ & ]( const Run & r , const std::string & what ) {
+     cout << "  then none: " << status_name( r.status ) << ", value "
+          << r.value << ", bound " << r.bound << endl;
+     check( r.status == Solver::kOK , inst + ": kOK, none after " + what );
+     check( std::abs( r.value - v ) <= tol ,
+            inst + ": v*, none after " + what );
+     check( valid( r ) , inst + ": valid bound, none after " + what );
+     };
+
+    // a valid estimate: the same answer, and a bound at least as good,
+    // which the second call keeps
     const double lo = v - sgn * gap;
-    const auto r1 = solve( n , m , s , concave , j , lo );
+    const auto r1s = solve( n , m , s , concave , j , lo , true );
+    const auto & r1 = r1s[ 0 ];
     cout << "  valid estimate: " << status_name( r1.status ) << ", value "
          << r1.value << ", bound " << r1.bound << endl;
     check( r1.status == Solver::kOK , inst + ": kOK, valid estimate" );
@@ -356,16 +379,33 @@ int main( int argc , char ** argv )
            inst + ": valid bound, at least the estimate" );
     check( r1.wrong == 0 , inst + ": the estimates to the component are "
            "valid, valid estimate" );
+    then( r1s[ 1 ] , "a valid estimate" );
+    check( sgn * ( r1s[ 1 ].bound - r1.bound ) >= - tol ,
+           inst + ": the bound proved is kept, none after a valid "
+           "estimate" );
 
     // a wrong estimate is taken as the bound
     const double hi = v + sgn * gap;
-    const auto r2 = solve( n , m , s , concave , j , hi );
+    const auto r2s = solve( n , m , s , concave , j , hi , true );
+    const auto & r2 = r2s[ 0 ];
     cout << "  wrong estimate: " << status_name( r2.status ) << ", value "
          << r2.value << ", bound " << r2.bound << endl;
     check( ( r2.status >= Solver::kOK ) && ( r2.status < Solver::kError ) ,
            inst + ": no error, wrong estimate" );
     check( sgn * ( r2.bound - hi ) >= - tol ,
            inst + ": the wrong estimate is the bound" );
+    then( r2s[ 1 ] , "a wrong estimate" );
+
+    // a valid estimate within the accuracy of v*
+    const double at = v - sgn * ACC * std::max( 1.0 , std::abs( v ) ) / 10;
+    const auto r3s = solve( n , m , s , concave , j , at , true );
+    cout << "  estimate at v*: " << status_name( r3s[ 0 ].status )
+         << ", value " << r3s[ 0 ].value << ", bound " << r3s[ 0 ].bound
+         << endl;
+    check( r3s[ 0 ].status == Solver::kOK , inst + ": kOK, estimate at v*" );
+    check( std::abs( r3s[ 0 ].value - v ) <= tol ,
+           inst + ": v*, estimate at v*" );
+    then( r3s[ 1 ] , "an estimate at v*" );
     }
 
  if( failed )

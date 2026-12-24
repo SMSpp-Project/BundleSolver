@@ -1759,9 +1759,12 @@ public:
   * concave one, is a global bound on the optimal value as the one of the
   * Block [see get_valid_lower_bound() in Block.h], and the larger of the two
   * is the one that the master problem, the level and the stopping test
-  * use. As with that of the Block, its validity is up to the caller: the
-  * bounds that the master problem proves with it, which the next calls
-  * keep, are only as valid as it is. */
+  * use, for that compute() only. What the master problem proves with it in
+  * the master is a bound on max{ f , L }, L being the estimate: at the
+  * start of the next compute() the bounds within the accuracy of L go,
+  * while those clearly above it, which hold for f whatever L is, stay, and
+  * the global lower bound is again that of the Block [see
+  * forget_estimate_bounds()]. */
 
  void set_par( idx_type par , int value ) override;
 
@@ -4399,6 +4402,25 @@ public:
  void SetupFiEstimate( Index wFi );
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
+ /* The global lower bound of the master (LowerBound, TrueLB and the bound
+  * row) out of that of the Block and of the estimate of this compute()
+  * [see set_value_estimate()], the larger of the two; FormD() calls it
+  * before each master problem. */
+
+ void update_global_LB( void );
+
+/*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
+ /* Called at the start of compute() when an estimate of a previous one,
+  * whose end below the function was L, has been the global lower bound of
+  * the master [see f_est_LB_in]: the bounds proved with L in the master
+  * are bounds on max{ f , L }, and those within the accuracy of L
+  * (f_global_LB, the bounds of the level) are dropped, while those clearly
+  * above or below it, which hold for f, are kept; then the global lower
+  * bound is made anew without L [see update_global_LB()]. */
+
+ void forget_estimate_bounds( VarValue L );
+
+/*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
  /* Prepares component wFi for computation on Lambda1 by setting the
   * thresholds and accuracy. */
 
@@ -5159,6 +5181,12 @@ public:
                        ///< the bound below of the estimate of the optimal
                        ///< value given for this compute(), - INFshift if
                        ///< none [see set_value_estimate()]
+
+ VarValue f_est_LB_in = - Inf< VarValue >();
+                       ///< the largest f_est_LB that has been the global
+                       ///< lower bound of the master since the start of
+                       ///< this compute(), - INFshift if none [see
+                       ///< forget_estimate_bounds()]
 
  std::vector< double > v_incr_err;   ///< r_k [see dblIncrPred], < 0 if none
 
