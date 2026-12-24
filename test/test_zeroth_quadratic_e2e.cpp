@@ -27,7 +27,7 @@
  * coefficients are changed between two compute(), both of f and of - f,
  * and the second one has to give the optimum of the new instance.
  *
- * Last, x is restricted to the box [ -1 , 1 ]^n and a constant is added to
+ * Then x is restricted to the box [ -1 , 1 ]^n and a constant is added to
  * the 0-th component, and each instance is solved with a valid lower bound
  * of the function without the quadratic part Q( x ), i.e., the minimum of
  * f - Q over the box minus delta for a few delta down to 0, which is the
@@ -36,6 +36,10 @@
  * x* the optimum, which is below f* and hence never reached, but above
  * ( f - Q )( x* ), so that the optimum is cut off if the cutoff is put in
  * that row, as it must not be.
+ *
+ * Last, a Variable y is added to the 0-th component, of f and of - f, with
+ * the term ( r / 2 ) y^2 + b_y y, which lowers the optimum by
+ * b_y^2 / ( 2 r ), and then removed, which gives the optimum back.
  *
  * \author Donato Meoli \n
  *         Dipartimento di Informatica \n
@@ -82,6 +86,8 @@ using RealVector = PolyhedralFunction::RealVector;
 #define GREEN( x ) "\x1B[32m" #x "\033[0m"
 
 const double BND = 1e+6;   ///< global lower bound of the polyhedral component
+const double BY = 0.5;     ///< linear coefficient of the Variable added
+const double RY = 2;       ///< rho of the Variable added
 
 static int failed = 0;
 
@@ -150,7 +156,10 @@ static void make_instance( Index n , Index m , unsigned seed )
 /// coefficients are changed to those of rho2 and the values returned are
 /// those of the second compute(); with box, x in [ -1 , 1 ]^n; c0 is the
 /// constant of the 0-th component, lb a valid lower bound of the Block and
-/// cut the cutoff, both of f and given only with concave false
+/// cut the cutoff, both of f and given only with concave false; with added,
+/// the Variable y is added to the 0-th component after the first compute(),
+/// the values of the second one are written in added and those returned are
+/// of the third one, after y is removed again
 
 static std::vector< double > solve_with_bundle(
                      Index n , const std::vector< double > & rho ,
@@ -158,7 +167,8 @@ static std::vector< double > solve_with_bundle(
                      const std::vector< double > * rho2 = nullptr ,
                      bool box = false , double c0 = 0 ,
                      double lb = - Inf< double >() ,
-                     double cut = - Inf< double >() )
+                     double cut = - Inf< double >() ,
+                     std::vector< double > * added = nullptr )
 {
  const double sg = concave ? -1 : 1;
  const auto sense = concave ? Objective::eMax : Objective::eMin;
@@ -169,6 +179,13 @@ static std::vector< double > solve_with_bundle(
  for( auto & xi : *x )
   xi.is_unitary( box , eNoMod );
  root->add_static_variable( *x , "x" );
+
+ // the Variable that is added to the 0-th component and removed from it
+ auto y = added ? new ColVariable() : nullptr;
+ if( y ) {
+  y->is_positive( false , eNoMod );
+  root->add_static_variable( *y , "y" );
+  }
 
  // the 0-th component: ( 1 / 2 ) sum_j rho_j x_j^2 + b . x, i.e. a
  // DQuadFunction whose quadratic coefficient is rho_j / 2
@@ -223,6 +240,21 @@ static std::vector< double > solve_with_bundle(
  if( rho2 ) {
   for( Index i = 0 ; i < n ; ++i )
    f0->modify_term( i , sg * b_lin[ i ] , sg * (*rho2)[ i ] / 2.0 );
+  values.clear();
+  for( auto slvr : root->get_registered_solvers() ) {
+   slvr->compute( false );
+   values.push_back( slvr->get_var_value() );
+   }
+  }
+
+ if( added ) {
+  f0->add_variable( y , sg * BY , sg * RY / 2.0 );
+  added->clear();
+  for( auto slvr : root->get_registered_solvers() ) {
+   slvr->compute( false );
+   added->push_back( slvr->get_var_value() );
+   }
+  f0->remove_variable( f0->get_num_active_var() - 1 );
   values.clear();
   for( auto slvr : root->get_registered_solvers() ) {
    slvr->compute( false );
@@ -424,6 +456,27 @@ int main( int argc , char ** argv )
     check_close( bundle[ s ] , mono , 1e-6 , r + ", cutoff f* - Q( x* ) / 2" +
                  ( with_lb ? " and bound min( f - Q )" : "" ) + ", Solver " +
                  std::to_string( s + 1 ) );
+   }
+  }
+
+ // a Variable added to the quadratic 0-th component and then removed
+
+ { const std::vector< double > rhos( n , 3.0 );
+  const double mono = solve_monolithic( n , rhos , "MPBCfg-rho.txt" );
+  const double low = mono - BY * BY / ( 2 * RY );
+  for( bool concave : { false , true } ) {
+   std::vector< double > added;
+   const auto back = solve_with_bundle( n , rhos , "BSPar-rho.txt" ,
+                                        concave , nullptr , false , 0 ,
+                                        - Inf< double >() ,
+                                        - Inf< double >() , & added );
+   const std::string what = concave ? "max - f, " : "";
+   for( Index s = 0 ; s < added.size() ; ++s )
+    check_close( added[ s ] , concave ? - low : low , 1e-6 ,
+                 what + "y added, Solver " + std::to_string( s + 1 ) );
+   for( Index s = 0 ; s < back.size() ; ++s )
+    check_close( back[ s ] , concave ? - mono : mono , 1e-6 ,
+                 what + "y removed, Solver " + std::to_string( s + 1 ) );
    }
   }
 

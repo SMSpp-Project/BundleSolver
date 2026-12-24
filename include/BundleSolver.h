@@ -4726,6 +4726,15 @@ public:
  void read_zeroth_quadratic( void );
 
 /*--------------------------------------------------------------------------*/
+ /// writes in v_qf2global where the Variable of f_qf are in Lambda
+ /** Called by process_outstanding_Modification() after Variable have been
+  * added to or removed from Lambda, which may move them, before
+  * read_zeroth_quadratic() reads their rho; throws std::logic_error if one
+  * of them is not in Lambda. */
+
+ void map_zeroth_quadratic( void );
+
+/*--------------------------------------------------------------------------*/
  /// computes the reference value of t [see intTScale]
  /** Called by FormD_once() when every hard component has a diagonal
   * linearization; changes f_t_ref, the effective parameters and, unless
@@ -5499,7 +5508,8 @@ public:
   * MasterProblemBlock::set_zeroth_quadratic()], so the only thing that
   * changes here is that the gradient of the component is no longer
   * constant, being b + rho * lambda, and that a change of the coefficients
-  * of f_qf changes f_rho0 [see read_zeroth_quadratic()]. Coefficients are
+  * or of the Variable of f_qf changes f_rho0 and v_qf2global [see
+  * read_zeroth_quadratic() and map_zeroth_quadratic()]. Coefficients are
   * allowed to be zero, and the component need not span the whole Lambda:
   * v_qf2global maps the position of each of its Variable, in the order the
   * DQuadFunction keeps them, to the index of that Variable in LamVcblr. */

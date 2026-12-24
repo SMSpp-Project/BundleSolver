@@ -361,6 +361,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   0-th component, which the row of the value of the master has not; a
   constant above 0 made the row too strong, and it could cut off the optimum
 
+- a Variable added to or removed from the quadratic 0-th component reaches
+  the master with its rho, and the map of its Variable in Lambda follows
+  the changes of Lambda (`map_zeroth_quadratic()`); a Variable added to or
+  removed from the 0-th component, linear or quadratic, forgets the best
+  value and the global lower bounds, as a change of its coefficients does,
+  the minimum being possibly lower after an addition and the value of the
+  best point different after a removal, while they were kept and the
+  next `compute()` could stop at once with the optimum of the old function;
+  `zeroth_quadratic_e2e_test` adds one and removes it between two
+  `compute()`, of a convex and of a concave function
+
 - the box of the master starts from both bounds of the type of each
   `ColVariable` (`ColVariable::get_lb()`), so that a unitary one, in
   [ -1 , 1 ], is no longer left unbounded below

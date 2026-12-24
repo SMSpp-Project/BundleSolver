@@ -55,7 +55,7 @@ code 77 as well.
   bundle and as one quadratic program, and compares (Gurobi); it also
   maximizes the negation of each instance, a concave function, and checks
   that the optimum is negated, and changes the quadratic coefficients
-  between two `compute()`.
+  between two `compute()`, as well as its Variable.
 
 - `xref_tol_test` checks `dblMPXRefTol`: its default, its name, the values
   it refuses; `m1_m2_test` checks that the condition | m1 | <= m2 on

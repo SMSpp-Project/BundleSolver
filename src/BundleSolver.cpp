@@ -8248,6 +8248,32 @@ void BundleSolver::read_zeroth_quadratic( void )
 
 /*--------------------------------------------------------------------------*/
 
+void BundleSolver::map_zeroth_quadratic( void )
+{
+ // Lambda2Idx is only there with the sparse Lambda
+ std::unordered_map< ColVariable * , Index > dense;
+ if( ! f_sparse_lambda ) {
+  dense.reserve( LamVcblr.size() );
+  for( Index i = 0 ; i < LamVcblr.size() ; ++i )
+   dense.emplace( LamVcblr[ i ] , i );
+  }
+ const auto & where = f_sparse_lambda ? Lambda2Idx : dense;
+
+ const auto & tr = f_qf->get_v_var();
+ v_qf2global.resize( tr.size() );
+ for( Index i = 0 ; i < tr.size() ; ++i ) {
+  const auto it = where.find( std::get< 0 >( tr[ i ] ) );
+  if( ( it == where.end() ) || ( it->second >= NumVar ) )
+   throw( std::logic_error( "BundleSolver::map_zeroth_quadratic: a "
+                            "Variable of the quadratic 0-th component is "
+                            "not in Lambda" ) );
+  v_qf2global[ i ] = it->second;
+  }
+
+ }  // end( map_zeroth_quadratic )
+
+/*--------------------------------------------------------------------------*/
+
 void BundleSolver::apply_t_scale( void )
 {
  const double s = ( TScale & 1 ) ? f_t_ref : 1;
@@ -10651,6 +10677,32 @@ void BundleSolver::process_outstanding_Modification( void )
  bool Fi0Chgd = false;  // true if the 0-th component changes
 
  bool lc_chgd = false;  // true if the linear Constraint change
+ bool qf_vars = false;  // true if the Variable of f_qf change
+
+ // the 0-th component has changed in a way that is not a shift: its value,
+ // the best value and the global lower bounds are no longer known; this is
+ // a change of its coefficients, but also the addition of a Variable, after
+ // which the minimum may be lower, and the removal of one, after which the
+ // value of a point where it is not 0 changes
+ const auto reset_zeroth = [ & ]( void ) {
+  Fi0Chgd = true;
+  Fi0Lmb = INFshift;
+  if( UpFiLmbdef == NrFi + 1 ) {  // the total upper bound was known
+   UpFiLmb.back() = INFshift;     // it is no longer so
+   UpFiLmbdef = NrFi;             // it will have to be recomputed
+   }
+  if( LwFiLmbdef == NrFi + 1 ) {  // the total lower bound was known
+   LwFiLmb.back() = -INFshift;    // it is no longer so
+   LwFiLmbdef = NrFi;             // it will have to be recomputed
+   }
+  UpFiBest = INFshift;            // and the best value as well
+  // the minimum may now be anywhere, below the global lower bounds and
+  // the level target
+  f_global_LB = -INFshift;
+  f_box_LB = -INFshift;
+  f_encl_g.clear();
+  reset_level_stabilization();
+  };
 
  bool to_delete;  // should have been defined inside, but there is not
                   // visible by the lambda
@@ -10679,27 +10731,11 @@ void BundleSolver::process_outstanding_Modification( void )
     const auto shift = tmod->shift();
     // special immediate treatment of the 0-th component, which is simple
     if( std::isnan( shift ) ) {  // is a C05FunctionModLin*
-     Fi0Chgd = true;             // changing the coefficients
-     Fi0Lmb = INFshift;          // the value is no longer known
+     reset_zeroth();
      // the quadratic ones may have changed: the master gets them anew
      // together with the linear part, Fi0Lmb saying it is out of date
      if( f_qf )
       read_zeroth_quadratic();
-     if( UpFiLmbdef == NrFi + 1 ) {  // the total upper bound was known
-      UpFiLmb.back() = INFshift;     // it is no longer so
-      UpFiLmbdef = NrFi;             // it will have to be recomputed
-      }
-     if( LwFiLmbdef == NrFi + 1 ) {  // the total lower bound was known
-      LwFiLmb.back() = -INFshift;    // it is no longer so
-      LwFiLmbdef = NrFi;             // it will have to be recomputed
-      }
-     UpFiBest = INFshift;            // and the best value as well
-     // the minimum may now be anywhere, below the global lower bounds and
-     // the level target
-     f_global_LB = -INFshift;
-     f_box_LB = -INFshift;
-     f_encl_g.clear();
-     reset_level_stabilization();
      }
     else {                       // a FunctionMod changing the constant
      #ifndef NDEBUG
@@ -10890,7 +10926,7 @@ void BundleSolver::process_outstanding_Modification( void )
     * over only when Fi0Lmb says that the linear part is out of date. */
    if( wFi >= NrFi ) {
     if( tmod->function() == zeroth_component() )
-     Fi0Lmb = INFshift;
+     reset_zeroth();
     // as above, a Constraint of the Block
     if( root_row_function( tmod->function() ) )
      lc_chgd = true;
@@ -11743,6 +11779,11 @@ void BundleSolver::process_outstanding_Modification( void )
     // Modification is processed and can be deleted
     to_delete = true;
 
+    // whatever Function it comes from, Lambda changes, and with it the
+    // place of the Variable of the quadratic 0-th component
+    if( f_qf )
+     qf_vars = true;
+
     // auto-promote dense → sparse on the first per-Function (i.e. NOT
     // arriving as a lockstep GroupModification) FunctionModVars*. The
     // dense path assumes a lockstep change across all components, so
@@ -11763,9 +11804,12 @@ void BundleSolver::process_outstanding_Modification( void )
       Lambda2Idx.emplace( LamVcblr[ i ] , i );
      // in dense mode every v_c05f[ h ] (and f_lf, if any) sees the
      // full LamVcblr in identity order, so each global slot is
-     // referenced by every component
-     const Index refs = v_c05f.size() + ( zeroth_component() ? 1 : 0 );
-     v_ref_count.assign( LamVcblr.size() , refs );
+     // referenced by every component; f_qf only by those it has
+     v_ref_count.assign( LamVcblr.size() ,
+                         v_c05f.size() + ( f_lf ? 1 : 0 ) );
+     if( f_qf )
+      for( auto g : v_qf2global )
+       ++v_ref_count[ g ];
      // identity map of size NumVar + 1 with trailing Inf< Index >()
      const Index lN = LamVcblr.size();
      v_local2global.assign( v_c05f.size() , {} );
@@ -12708,6 +12752,15 @@ void BundleSolver::process_outstanding_Modification( void )
  rebind_host();
  if( lc_chgd )
   read_lc_again();
+
+ // the Variable of the quadratic 0-th component are now where the 4th loop
+ // has put them in Lambda: its map and its rho are read anew, and compute()
+ // gives the latter to the master, Fi0Lmb saying that it is out of date
+ if( qf_vars && f_qf ) {
+  map_zeroth_quadratic();
+  read_zeroth_quadratic();
+  Fi0Lmb = INFshift;
+  }
 
  //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // and this, finally, is all! (save possibly some checks)
