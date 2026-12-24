@@ -4789,7 +4789,8 @@ void BundleSolver::FormD_once( void )
  // one, where t~ is t, and under the trust region
  {
   const double ts = ( MasterPB && ( trust_region_radius() <= 0 ) &&
-                      ( MPStbl != MasterProblemBlock::kProximal ) )
+                      ( master_stabilization() !=
+                        MasterProblemBlock::kProximal ) )
                     ? MasterPB->get_step_scale() : t;
   DST = read_DStart( ( ts > 0 ) && std::isfinite( ts ) ? ts : t );
   }
