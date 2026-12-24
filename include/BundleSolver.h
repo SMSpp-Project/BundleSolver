@@ -2275,10 +2275,15 @@ public:
   * - dbltEmpty [0]: the t of the master problem while the bundle is empty,
   *                  i.e., some hard component has no subgradient yet (a
   *   vertical linearization, which only cuts its domain, does not count);
-  *   t goes back to its value as soon as each of them has one. With 0, t
-  *   is dbltMinor, and the first master gives the point of the domain
-  *   closest to the starting one (which is the starting one itself if it
-  *   is feasible and the 0-th component, if any, is null); a positive value
+  *   t goes back to its value as soon as each of them has one. This is
+  *   also the t of a later call of compute() as long as the value at the
+  *   stability centre is not known, which Modification may have changed
+  *   while the bundle is kept: the first point with a finite value becomes
+  *   the centre whatever its value, and it has better be close to the
+  *   current one. With 0, t is dbltMinor, and the first master gives the
+  *   point of the domain closest to the starting one (which is the
+  *   starting one itself if it is feasible and the 0-th component, if any,
+  *   is null); a positive value
   *   is used as t up to dbltMaior, also below dbltMinor, which bounds t
   *   only once every hard component has a subgradient, and a negative one
   *   leaves t as it is, so that the first step is a step of the current t.

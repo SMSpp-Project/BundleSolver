@@ -65,6 +65,12 @@ code 77 as well.
   0-th components, each value against that of a `BundleSolver` attached to
   that `Block` only (Gurobi).
 
+- `pool_removed_test` removes linearizations from the global pool of a
+  convex and of a concave `PolyhedralFunction` with each kind of `shift()`
+  (0, + INF or - INF, NaN), the active ones or those of the active rows,
+  which are deleted, each value against that of a `BundleSolver` attached
+  to the changed `Block` only (Gurobi).
+
 - `integer_test` solves the bundle with a mixed-integer master problem
   [see `intIntVars`] against the same problem written as one mixed-integer
   program (HiGHS).

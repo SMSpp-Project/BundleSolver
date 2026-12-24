@@ -362,6 +362,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `BundleSolver::LevelIsProximal()` and
   `MasterProblemBlock::is_lambda_fixed()`]
 
+- a later `compute()` whose `Modification` have left the value at the
+  stability centre unknown solves its first master problem with the t of an
+  empty bundle [see `dbltEmpty`], as a bundle with no subgradient of some
+  component does, so that the first point is the centre or close to it:
+  the first point with a finite value becomes the centre whatever its
+  value, and with the t of the previous call (up to `dbltMaior`) and a model
+  that had lost some of its linearizations it could be very far, as in the
+  Lagrangian decomposition of `MMCFMaxMinSolver` on `b4-b1-o` once
+  `LagBFunction` gave the direction of its change (shift() + INF instead of
+  NaN), which ended on "inexact oracle" with a bound 1000 times off
+
+- a `C05FunctionMod` of type `GlobalPoolRemoved` with a nonempty `which()`
+  removes from the bundle the linearizations it names whatever its
+  `shift()`, NaN included, the others staying: with NaN it emptied the
+  bundle of its component, to avoid the jump above, which the t of the
+  empty bundle now avoids; `pool_removed_test` (CMake and makefile) removes
+  the linearizations active at the solution of a convex and of a concave
+  `PolyhedralFunction`, and its active rows with them, with each kind of
+  `shift()`, and checks the new optimum
+
 - with concave components, maximized as - f, the quadratic 0-th component
   (a `DQuadFunction`) is accepted with nonpositive coefficients q, and the
   master gets rho = - 2 q, the quadratic part of - f, while it was rejected

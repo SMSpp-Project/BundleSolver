@@ -4218,7 +4218,17 @@ void BundleSolver::FormD_once( void )
  if( f_t_ref_due && ( ! empty_bundle ) && ( UpFiLmb.back() < INFshift ) )
   update_t_ref();
 
- if( empty_bundle ) {
+ // the same holds when a later call does not know the value at the
+ // stability centre, which Modification have changed: the model that is
+ // kept does not say where the function is now, the first point with a
+ // finite value becomes the centre whatever its value [see
+ // continuous_step()], and with a large t that point can be far away; so
+ // the centre is evaluated first, the master giving the point of the domain
+ // closest to it with the t of an empty bundle
+ const bool unknown_centre = ( SCalls > 1 ) &&
+                             ( UpFiLmb.back() >= INFshift );
+
+ if( empty_bundle || unknown_centre ) {
   // the t of an empty bundle [see dbltEmpty], none if it is negative
   const VarValue te = tEmpty < 0 ? t : tEmpty == 0 ? tMinor
                       : std::min( tMaior , tEmpty );
@@ -10736,8 +10746,7 @@ void BundleSolver::process_outstanding_Modification( void )
  // - check if some global pool has been "hard" reset, i.e., all the
  //   linearization in there have been deleted; this is brought about by
  //   a C05FunctionMod with type() == GlobalPoolRemoved and which().empty()
- //   (or shift() == NaN, i.e., the value is no longer known) or by any
- //   FunctionMod that does *not* imply strong quasi-additivity
+ //   or by any FunctionMod that does *not* imply strong quasi-additivity
  //   (i.e., that it is not a *C05*FunctionMod*)
  // - if a *FunctionMod* changing linearizations happens before a reset of the
  //   global pool (meaning it is found afterwards in the reverse order) it
@@ -10934,14 +10943,13 @@ void BundleSolver::process_outstanding_Modification( void )
     }  // end( if( ttmod == C05FunctionModSbst ) )
 
    // a C05FunctionMod of type GlobalPoolRemoved with which.empty() resets
-   // all the component. so does one with shift() == NaN, which removes
-   // linearizations of a Function whose value is no longer known anywhere,
-   // the stability centre included: the model kept without them would be
-   // compared with an unknown value at the centre, so that the first finite
-   // trial point would become the centre whatever its value; the component
-   // restarts from an empty model instead, the linearizations still in its
-   // global pool being no longer tracked and overwritten as their names are
-   // used again. NothingChanged by definition does nothing (save for the
+   // all the component; with a nonempty which() only the linearizations
+   // there leave the bundle (in the 3rd loop), whatever the shift(), which
+   // only says how the value of the function has changed (and has been
+   // dealt with already): those left in the global pool are still valid,
+   // and if the value at the stability centre is no longer known the
+   // master looks for the next point close to it [see FormD_once()].
+   // NothingChanged by definition does nothing (save for the
    // shift(), that has been dealt with already) ... except possibly doing a
    // lot, i.e., signalling the switch from convex to concave, or vice-versa,
    // which is not allowed; all other cases will have to be dealt with later
@@ -10949,7 +10957,7 @@ void BundleSolver::process_outstanding_Modification( void )
        memo_pointer_cast< C05FunctionMod >( tmod ) ) {
     switch( ttmod->type() ) {
      case( C05FunctionMod::GlobalPoolRemoved ):
-      if( ttmod->which().empty() || std::isnan( tmod->shift() ) ) {
+      if( ttmod->which().empty() ) {
        reset[ wFi ] = true;
        ++cntreset;
        to_delete = true;

@@ -107,6 +107,23 @@ if (TARGET SMS++::MILPSolver)
     set_tests_properties(reattach_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
+# ----- linearizations removed from the global pool ------------------------- #
+# A GlobalPoolRemoved with each kind of shift: the linearizations it names
+# leave the bundle, each value against that of a BundleSolver attached to
+# the changed Block only
+if (TARGET SMS++::MILPSolver)
+    add_executable(pool_removed_test test_pool_removed.cpp)
+    target_link_libraries(pool_removed_test PRIVATE
+                          SMS++::BundleSolver
+                          SMS++::MILPSolver)
+    # it reads BSPar-rho.txt and MPBCfg-rho.txt from the working directory,
+    # and it is skipped without Gurobi
+    add_test(NAME pool_removed_test
+             COMMAND pool_removed_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(pool_removed_test PROPERTIES SKIP_RETURN_CODE 77)
+endif ()
+
 # ----- the integer Variable [see intIntVars] ------------------------------- #
 # The bundle with a mixed-integer master against the same problem written out
 # as one mixed-integer program, both solved by HiGHS
