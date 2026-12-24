@@ -351,6 +351,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- the last line of the log of a `compute()` that has found no point of the
+  domain (the function undefined at the stability center, e.g., an
+  `InvestmentFunction` whose inner `Block` is infeasible at every point it
+  is asked, with no feasibility cut) says `Fi* = INF` (`-INF` for a concave
+  function), while it gave the value of the reference, 0
+
 - with some easy component that is not scaled (`intDoEasy` 1 with no size
   Variable and no copy of the inner Block, or bit 3), the dual master
   problem has lambda fixed to 1 and the pure level master (`intMPStbl` 1)

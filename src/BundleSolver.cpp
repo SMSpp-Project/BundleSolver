@@ -1237,9 +1237,12 @@ int BundleSolver::compute( bool changedvars )
    case( kCutOff ):       *f_log << "cutoff"; break;
    default:               *f_log << "error";
    }
+  // with no point of the domain found the function is undefined at the
+  // stability center, whatever value the reference has
   if( ( Result != kInfeasible ) && ( Result != kUnbounded ) ) {
    *f_log << " ~ Fi* = " << def;
-   pval( *f_log , rs( UpRifFi.back() ) );
+   pval( *f_log , rs( UpFiLmb.back() == INFshift ? INFshift
+                                                 : UpRifFi.back() ) );
    }
   *f_log << std::endl;
 
