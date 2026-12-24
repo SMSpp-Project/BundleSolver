@@ -530,6 +530,14 @@ int BundleSolver::compute( bool changedvars )
   throw( std::logic_error( "BundleSolver::compute() called within itself" )
          );
 
+ // the estimate of the optimal value serves this call only: its end below
+ // the function that is minimized is a global lower bound of this call
+ // [see set_value_estimate()]
+ {
+  const auto [ est_lo , est_up ] = take_value_estimate();
+  f_est_LB = f_convex ? est_lo : - est_up;
+  }
+
  if( std::abs( m1 ) > m2 ) {  // outside the convergence theory
   f_mutex.unlock();
   throw( std::invalid_argument( "BundleSolver::compute: "
@@ -2276,6 +2284,12 @@ void BundleSolver::set_par( idx_type par , int value )
                      "BundleSolver::set_par: IncrOrder must be 0 or 1" ) );
    IncrOrder = value;
    break;
+  case( intModelEst ):
+   if( ( value < 0 ) || ( value > 1 ) )
+    throw( std::invalid_argument(
+                     "BundleSolver::set_par: ModelEst must be 0 or 1" ) );
+   ModelEst = value;
+   break;
   default: CDASolver::set_par( par , value );
   }
  }  // end( BundleSolver::set_par( int ) )
@@ -2899,6 +2913,7 @@ int BundleSolver::get_int_par( idx_type par ) const
   case( intPoolSep ):   return( PoolSep );
   case( intTScale ):    return( TScale );
   case( intIncrOrder ): return( IncrOrder );
+  case( intModelEst ):  return( ModelEst );
   default:              return( CDASolver::get_int_par( par ) );
   }
  }  // end( BundleSolver::get_int_par )
@@ -4140,6 +4155,10 @@ void BundleSolver::FormD_once( void )
 
  auto LwrBnd = f_convex ?   f_Block->get_valid_lower_bound( false )
                         : - f_Block->get_valid_upper_bound( false );
+
+ // the estimate given to this compute() is a bound as well [see
+ // set_value_estimate()]
+ LwrBnd = std::max( LwrBnd , f_est_LB );
 
  if( LwrBnd != LowerBound.back() ) {
   if( TrueLB ) {  // if the global lower bound was a "true" one, its value
@@ -6894,6 +6913,27 @@ void BundleSolver::SetupFiStrPar( Index wFi )
 
 /*--------------------------------------------------------------------------*/
 
+void BundleSolver::SetupFiEstimate( Index wFi )
+{
+ // the lower estimate of the component at the point, the value of its model
+ // there at least, is below the component (above it, for a concave one),
+ // the model being made of its linearizations [see intModelEst]
+ if( ( ! ModelEst ) || ( ! ( cw( wFi ) > 0 ) ) )
+  return;
+
+ const auto lw = LwFiLmb1[ wFi ];
+ if( ! ( lw > -INFshift ) )
+  return;
+
+ if( f_convex )
+  v_c05f[ wFi ]->set_value_estimate( lw / cw( wFi ) , Inf< double >() );
+ else
+  v_c05f[ wFi ]->set_value_estimate( - Inf< double >() , - lw / cw( wFi ) );
+
+ }  // end( BundleSolver::SetupFiEstimate )
+
+/*--------------------------------------------------------------------------*/
+
 void BundleSolver::SetupFiLambda1( Index wFi )
 {
  auto fwFi = v_c05f[ wFi ];
@@ -6908,6 +6948,10 @@ void BundleSolver::SetupFiLambda1( Index wFi )
  // set the component-specific string parameters, if any - - - - - - - - - - -
  //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  SetupFiStrPar( wFi );
+
+ // give the estimate of the value, if any - - - - - - - - - - - - - - - - - -
+ //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ SetupFiEstimate( wFi );
 
  if( ! ( TrgtMng & 15 ) )  // if target management is not active
   return;                  // all done
@@ -7073,6 +7117,10 @@ void BundleSolver::SetupFiLambda( Index wFi )
  // set the component-specific string parameters, if any - - - - - - - - - - -
  //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  SetupFiStrPar( wFi );
+
+ // give the estimate of the value, if any - - - - - - - - - - - - - - - - - -
+ //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ SetupFiEstimate( wFi );
 
  if( ! ( TrgtMng & 15 ) )  // if target management is not active
   return;                  // all done

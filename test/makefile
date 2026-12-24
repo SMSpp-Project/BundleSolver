@@ -21,7 +21,7 @@ NAME = $(MLNAME) zeroth_quadratic_test zeroth_quadratic_e2e_test \
 	xref_tol_test m1_m2_test reattach_test integer_test cutoff_test \
 	linear_constraints_test easy_tminor_test partial_dual_test \
 	time_limit_test mp_recovery_test aggregation_test \
-	recovery_master_test tscale_test
+	recovery_master_test tscale_test value_estimate_test
 
 # basic directory
 DIR = .
@@ -127,6 +127,9 @@ $(DIR)/integer_test: $(MOBJ) $(DIR)/test_integer.o
 $(DIR)/cutoff_test: $(MOBJ) $(DIR)/test_cutoff.o
 	$(CC) -o $@ $(DIR)/test_cutoff.o $(MOBJ) $(MLIB) $(SW)
 
+$(DIR)/value_estimate_test: $(MOBJ) $(DIR)/test_value_estimate.o
+	$(CC) -o $@ $(DIR)/test_value_estimate.o $(MOBJ) $(MLIB) $(SW)
+
 $(DIR)/linear_constraints_test: $(MOBJ) $(DIR)/test_linear_constraints.o
 	$(CC) -o $@ $(DIR)/test_linear_constraints.o $(MOBJ) $(MLIB) $(SW)
 
@@ -190,6 +193,9 @@ $(DIR)/test_integer.o: $(DIR)/test_integer.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 $(DIR)/test_cutoff.o: $(DIR)/test_cutoff.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_value_estimate.o: $(DIR)/test_value_estimate.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 $(DIR)/test_linear_constraints.o: $(DIR)/test_linear_constraints.cpp $(MH)

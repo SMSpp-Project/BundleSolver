@@ -143,6 +143,22 @@ if (TARGET SMS++::MILPSolver)
     set_tests_properties(cutoff_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
+# ----- the estimate of the value [see set_value_estimate()] ---------------- #
+# The estimate given to the solver, valid and wrong, and the model value given
+# to the components with intModelEst, with each stabilization of the master
+if (TARGET SMS++::MILPSolver)
+    add_executable(value_estimate_test test_value_estimate.cpp)
+    target_link_libraries(value_estimate_test PRIVATE
+                          SMS++::BundleSolver
+                          SMS++::MILPSolver)
+    # the test reads BSPar-estimate.txt, BSCfg-cut.txt and MPBCfg.txt from
+    # the working directory, and it is skipped without Gurobi
+    add_test(NAME value_estimate_test
+             COMMAND value_estimate_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(value_estimate_test PROPERTIES SKIP_RETURN_CODE 77)
+endif ()
+
 # ----- the Constraint of the Block ----------------------------------------- #
 # The FRowConstraint of the Block, which the primal master hosts and the dual
 # one has as multipliers, displacement and iterate form, proximal, level and
@@ -291,7 +307,7 @@ if (TARGET SMS++::MILPSolver)
     set_tests_properties(recovery_master_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
-# ----- the parameters of t relative to a reference value ------------------ #
+# ----- the parameters of t relative to a reference value ------------------- #
 # The same polyhedral function at a few scales of its value and of its
 # variables: with intTScale the iterations and the scaled value do not
 # change

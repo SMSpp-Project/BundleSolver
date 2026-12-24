@@ -426,6 +426,8 @@ public:
 
  intIncrOrder ,    ///< order of the incremental evaluation
 
+ intModelEst ,     ///< the model value as the estimate of each component
+
  intLastBndSlvPar  ///< first allowed new int parameter for derived classes
                    /**< Convenience value for easily allow derived classes
                     * to extend the set of int algorithmic parameters. */
@@ -675,6 +677,7 @@ public:
   PoolSep = get_dflt_int_par( intPoolSep );
   TScale = get_dflt_int_par( intTScale );
   IncrOrder = get_dflt_int_par( intIncrOrder );
+  ModelEst = get_dflt_int_par( intModelEst );
   LastNS = false;
   CmpAggr = get_dflt_dbl_par( dblCmpAggr );
   IncrCost = get_dflt_dbl_par( dblIncrCost );
@@ -1738,7 +1741,27 @@ public:
   *   \f$r_k\f$ yet, or not evaluated in as many inner loops as there are
   *   hard components, comes first, so that each one is evaluated within a
   *   bounded number of iterations; ties go round-robin. The parallel inner
-  *   loops always go round-robin. */
+  *   loops always go round-robin.
+  *
+  * - intModelEst [0]: with 1, each hard component is given, before each
+  *                    compute() of it, the value of its model at the point
+  *   (at least the lower bound of the component, if any) as the estimate
+  *   of its value [see ThinComputeInterface::set_value_estimate()]: a
+  *   lower one for a convex component, an upper one for a concave one, the
+  *   other end infinite; the model is made of linearizations of the
+  *   component, and hence it is below a convex one and above a concave
+  *   one. A component with no model yet is given nothing. With 0 (the
+  *   default), the components are given no estimate.
+  *
+  * Whatever intModelEst says, the estimate given to the BundleSolver itself
+  * [see ThinComputeInterface::set_value_estimate()] serves its next
+  * compute(): its lower end for a convex function, its upper end for a
+  * concave one, is a global bound on the optimal value as the one of the
+  * Block [see get_valid_lower_bound() in Block.h], and the larger of the two
+  * is the one that the master problem, the level and the stopping test
+  * use. As with that of the Block, its validity is up to the caller: the
+  * bounds that the master problem proves with it, which the next calls
+  * keep, are only as valid as it is. */
 
  void set_par( idx_type par , int value ) override;
 
@@ -1933,10 +1956,11 @@ public:
   *   Delta* = D*_t( z* ) + Sigma* <= - v* is minus the optimal value of the
   *   Master Problem (that of its dual), with t the step scale t~ under the
   *   quadratic stabilizations, i.e., that of the proximal Master Problem
-  *   whose step is d* [see MasterProblemBlock::get_step_scale()]. Typically, lower_target should be
-  *   "just a bit above UpFi + v*", which is the lowest possible
-  *   value of Fi( Lambda1 ). Whenever a lower bound on Fi( Lambda1 ) is
-  *   found that is >= lower_target, a Null Step can be safely declared.
+  *   whose step is d* [see MasterProblemBlock::get_step_scale()].
+  *   Typically, lower_target should be "just a bit above UpFi + v*", which
+  *   is the lowest possible value of Fi( Lambda1 ). Whenever a lower bound
+  *   on Fi( Lambda1 ) is found that is >= lower_target, a Null Step can be
+  *   safely declared.
   *
   * - dblm2 [0.99]: m2 factor in the all-important NS/SS decision. This
   *                 factor sets the upper target for the objective function
@@ -3051,7 +3075,7 @@ public:
 /*--------------------------------------------------------------------------*/
 
  [[nodiscard]] int get_dflt_int_par( idx_type par ) const override {
-  static const std::array< int , 32 > dflt_int_par = {
+  static const std::array< int , 33 > dflt_int_par = {
     10 ,  // intBPar1
    100 ,  // intBPar2
      1 ,  // intBPar3
@@ -3086,7 +3110,8 @@ public:
      0 ,  // intBoxLB (default value is the Hölder bound)
      0 ,  // intPoolSep (default value is no separation from the pools)
      0 ,  // intTScale (default value is absolute t parameters)
-     0    // intIncrOrder (default value is round-robin)
+     0 ,  // intIncrOrder (default value is round-robin)
+     0    // intModelEst (default value is no estimate to the components)
      };
 
   if( ( par >= intLastParCDAS ) && ( par < intLastBndSlvPar ) )
@@ -3235,7 +3260,8 @@ public:
    { "intBoxLB" , BundleSolver::intBoxLB } ,
    { "intPoolSep" , BundleSolver::intPoolSep } ,
    { "intTScale" , BundleSolver::intTScale } ,
-   { "intIncrOrder" , BundleSolver::intIncrOrder }
+   { "intIncrOrder" , BundleSolver::intIncrOrder } ,
+   { "intModelEst" , BundleSolver::intModelEst }
    };
 
   const auto it = int_pars_map.find( name );
@@ -3339,7 +3365,7 @@ public:
 
  [[nodiscard]] const std::string & int_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 32 > int_pars_str = {
+  static const std::array< std::string , 33 > int_pars_str = {
    "intBPar1" , "intBPar2" , "intBPar3" , "intBPar4" , "intBPar6" ,
    "intBPar7" , "intMnSSC" , "intMnNSC" , "inttSPar1" , "intMaxNrEvls" ,
    "intDoEasy" , "intWZNorm" , "intFrcLstSS" , "intTrgtMng" ,
@@ -3347,7 +3373,7 @@ public:
    "intMPHScaling" , "intMaxLevelNR" , "intCmpAggrSeed" , "intCmpAggrRule" ,
    "intTDisc" , "intIntVars" , "intXtrLife" , "intXtrOnNS" ,
    "intMPFixQuad" , "intMPAlphaRef" , "intBoxLB" , "intPoolSep" ,
-   "intTScale" , "intIncrOrder" };
+   "intTScale" , "intIncrOrder" , "intModelEst" };
 
   if( ( idx >= intLastParCDAS ) && ( idx < intLastBndSlvPar ) )
    return( int_pars_str[ idx - intBPar1 ] );
@@ -4366,6 +4392,13 @@ public:
  void SetupFiStrPar( Index wFi );
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
+ /* Gives component wFi, with intModelEst == 1, its lower estimate at the
+  * point (the value of the model there, at least) as the estimate of its
+  * value [see intModelEst]. */
+
+ void SetupFiEstimate( Index wFi );
+
+/*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
  /* Prepares component wFi for computation on Lambda1 by setting the
   * thresholds and accuracy. */
 
@@ -5118,6 +5151,14 @@ public:
  double IncrPred;      ///< weight of the predicted error [see dblIncrPred]
 
  int IncrOrder;        ///< order of the evaluation [see intIncrOrder]
+
+ int ModelEst;         ///< the model value to the components [see
+                       ///< intModelEst]
+
+ VarValue f_est_LB = - Inf< VarValue >();
+                       ///< the bound below of the estimate of the optimal
+                       ///< value given for this compute(), - INFshift if
+                       ///< none [see set_value_estimate()]
 
  std::vector< double > v_incr_err;   ///< r_k [see dblIncrPred], < 0 if none
 

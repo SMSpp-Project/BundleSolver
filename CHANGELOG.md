@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- the estimate of `set_value_estimate()` serves the next `compute()` of
+  `BundleSolver`: its end below the function that is minimized (the lower
+  one for a convex function, the upper one for a concave one) is a global
+  lower bound, as that of the `Block`, the larger of the two being the one
+  that the master problem, the level and the stopping test use
+- `intModelEst` (default 0): with 1, each hard component is given, before
+  each `compute()`, the value of its model at the point (at least its lower
+  bound) by `set_value_estimate()`, the lower end for a convex component and
+  the upper one for a concave one; `value_estimate_test` (CMake and
+  makefile, `BSPar-estimate.txt`) checks both, with each stabilization of
+  the master, a valid and a wrong estimate
+
 - `aggregation_test` also checks that each master problem gives d* = - t~
   z* and - v* = Sigma* + 2 D*_{t~}( z* ) >= Delta*, t~ its step scale
   [see `MasterProblemBlock::get_step_scale()`], in both forms

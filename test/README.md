@@ -70,6 +70,11 @@ code 77 as well.
   reached and reached at the optimum, with the proximal, level and doubly
   stabilized master problems (Gurobi).
 
+- `value_estimate_test` checks the estimate of `set_value_estimate()`, valid
+  and wrong, given to the solver, and the value of the model given to the
+  components with `intModelEst`, with the proximal, level and doubly
+  stabilized master problems (Gurobi).
+
 - `linear_constraints_test` checks the `FRowConstraint` of the `Block` in
   the primal and in the dual master problem, under each stabilization and
   form, against the Linear Program, also after changes between two calls
