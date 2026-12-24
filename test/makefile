@@ -22,7 +22,8 @@ NAME = $(MLNAME) zeroth_quadratic_test zeroth_quadratic_e2e_test \
 	pool_removed_test integer_test \
 	cutoff_test linear_constraints_test easy_tminor_test partial_dual_test \
 	time_limit_test mp_recovery_test aggregation_test \
-	recovery_master_test tscale_test value_estimate_test
+	recovery_master_test tscale_test value_estimate_test \
+	set_Block_lock_test
 
 # basic directory
 DIR = .
@@ -137,6 +138,9 @@ $(DIR)/cutoff_test: $(MOBJ) $(DIR)/test_cutoff.o
 $(DIR)/value_estimate_test: $(MOBJ) $(DIR)/test_value_estimate.o
 	$(CC) -o $@ $(DIR)/test_value_estimate.o $(MOBJ) $(MLIB) $(SW)
 
+$(DIR)/set_Block_lock_test: $(MOBJ) $(DIR)/test_set_Block_lock.o
+	$(CC) -o $@ $(DIR)/test_set_Block_lock.o $(MOBJ) $(MLIB) $(SW)
+
 $(DIR)/linear_constraints_test: $(MOBJ) $(DIR)/test_linear_constraints.o
 	$(CC) -o $@ $(DIR)/test_linear_constraints.o $(MOBJ) $(MLIB) $(SW)
 
@@ -209,6 +213,9 @@ $(DIR)/test_cutoff.o: $(DIR)/test_cutoff.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 $(DIR)/test_value_estimate.o: $(DIR)/test_value_estimate.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_set_Block_lock.o: $(DIR)/test_set_Block_lock.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 $(DIR)/test_linear_constraints.o: $(DIR)/test_linear_constraints.cpp $(MH)

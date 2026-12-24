@@ -63,6 +63,10 @@ code 77 as well.
   `compute_lock_test` checks that `compute()` gives the mutex back when it
   throws before iterating (called within itself, or | m1 | > m2).
 
+- `set_Block_lock_test` checks that a `Block` refused by `set_Block()` by
+  an exception can be locked again, and that one owned already is still
+  owned.
+
 - `reattach_test` carries one `BundleSolver` across `Block` with different
   0-th components, each value against that of a `BundleSolver` attached to
   that `Block` only (Gurobi).

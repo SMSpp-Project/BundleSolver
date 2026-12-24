@@ -1382,8 +1382,10 @@ void BundleSolver::set_Block( Block * block )
  // lock the Block - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
- bool owned = f_Block->is_owned_by( f_id );
- if( ( ! owned ) && ( ! f_Block->lock( f_id ) ) )
+ // the Block is given back however this method is left, also by one of
+ // the exceptions that refuse a Block below
+ BlockLock lck( f_Block , f_id );
+ if( ! lck )
   throw( std::runtime_error(
              "BundleSolver::set_Block: unable to lock the Block" ) );
 
@@ -2175,8 +2177,7 @@ void BundleSolver::set_Block( Block * block )
  // finally, release the Block - - - - - - - - - - - - - - - - - - - - - - - -
  //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
- if( ! owned )
-  f_Block->unlock( f_id );
+ lck.unlock();
 
  }  // end( BundleSolver::set_Block )
 

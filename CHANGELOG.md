@@ -380,6 +380,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `set_Block()` gives the lock of the `Block` back also when it refuses
+  the `Block` by an exception, which left it locked forever (by the
+  `BlockLock` of SMS++); `set_Block_lock_test` checks it
+
 - `ParallelBundleSolver` runs the sequential inner loop, and evaluates the
   members of the groups one at a time, when the process cannot create the
   threads of its pool (`std::system_error`); before, the threads created

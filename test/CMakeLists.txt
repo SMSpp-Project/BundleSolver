@@ -84,6 +84,13 @@ add_executable(xref_tol_test test_xref_tol.cpp)
 target_link_libraries(xref_tol_test PRIVATE SMS++::BundleSolver)
 add_test(NAME xref_tol_test COMMAND xref_tol_test)
 
+# ----- the lock of a Block refused by set_Block() -------------------------- #
+# A Block that set_Block() refuses by an exception can be locked again, and
+# one owned already is still owned
+add_executable(set_Block_lock_test test_set_Block_lock.cpp)
+target_link_libraries(set_Block_lock_test PRIVATE SMS++::BundleSolver)
+add_test(NAME set_Block_lock_test COMMAND set_Block_lock_test)
+
 # ----- the condition | m1 | <= m2 ------------------------------------------ #
 # dblm1 and dblm2 set in either order, the condition being checked by
 # compute()
