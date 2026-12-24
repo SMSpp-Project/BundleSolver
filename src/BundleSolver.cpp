@@ -150,8 +150,7 @@ using Vec_VarValue = BundleSolver::Vec_VarValue;
 std::pair< double , double >
 BundleSolver::effective_bounds( const ColVariable * var )
 {
- double lb = var->is_positive()
-             ? 0.0 : - std::numeric_limits< double >::infinity();
+ double lb = var->get_lb();
  double ub = var->get_ub();
 
  for( Index i = 0 ; i < var->get_num_active() ; ++i ) {

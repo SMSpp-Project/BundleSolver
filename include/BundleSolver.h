@@ -223,8 +223,8 @@ namespace SMSpp_di_unipi_it
  *
  * - only has "continuous" ColVariable (is_integer() == false), or has the
  *   integer ones treated as such unless intIntVars == 1 [see intIntVars],
- *   whose own sign constraint, if any, is non-negativity (any other bound
- *   being given by a Constraint, see below);
+ *   whose own bounds (those of their type, e.g., [ -1 , 1 ] for a unitary
+ *   one) enter the box of the master as those of the Constraint below;
  *
  * - has no Constraint, except possibly NNConstraint (bounds >= 0) or
  *   BoxConstraint (any bounds L <= U, which together with those of the
@@ -5527,6 +5527,8 @@ public:
 
 /*--------------------------------------------------------------------------*/
 
+ /// the box of var: the bounds of its type [see ColVariable::get_lb() and
+ /// ColVariable::get_ub()] intersected with those of its OneVarConstraint
  static std::pair< double , double >
  effective_bounds( const ColVariable * var );
 

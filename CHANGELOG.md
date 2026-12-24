@@ -322,6 +322,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- the box of the master starts from both bounds of the type of each
+  `ColVariable` (`ColVariable::get_lb()`), so that a unitary one, in
+  [ -1 , 1 ], is no longer left unbounded below
+
 - the diagonal aggregate of a full bundle enters the master problem as the
   row given to the global pool, the diagonal items of the base divided by
   their mass, read back from the pool as the vertical aggregate is, while
