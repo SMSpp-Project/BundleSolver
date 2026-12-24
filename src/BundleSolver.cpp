@@ -2067,9 +2067,10 @@ void BundleSolver::set_Block( Block * block )
  // otherwise read from all the C05Function and mark into InvItemVcblr each
  // and every linearization found in their global pools
  //
- // note that if ( BPar7 & 3 ) >= 2, BundleSolver will happily delete from
- // the global pool any linearization it deletes from the bundle; yet we do
- // not immediately delete existing linearizations from the global pools here.
+ // note that if ( BPar7 & 3 ) == 3 (2 being handled as 1), BundleSolver
+ // will happily delete from the global pool any linearization it deletes
+ // from the bundle; yet we do not immediately delete existing
+ // linearizations from the global pools here.
  // these will likely be overwritten during the optimization, and if memory
  // is a problem they can be cleaned up by the user before set_Block() is
  // called. besides, in many scenarios there will be no linearizations anyway
@@ -6627,6 +6628,16 @@ BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
    continue;               // compute()-d: do not stop regardless of MPchgs
 
   if( MPchgs ) {           // the MP is guaranteed to change
+   // under the pure level stabilization a null step shown on part of the
+   // components does not end the evaluation while the serious step is
+   // still possible, i.e., the lower estimate of f is below the upper
+   // target: the serious step is preferred when both tests hold, and each
+   // null step raises the level [see update_level_after_step()], which a
+   // null step that does not exclude the serious one would take, null step
+   // after null step, below the accuracy of the master
+   if( UsesPureLevelStabilization() && ( UpFiLmb1.back() >= UpTrgt ) &&
+       ( LwFiLmb1.back() < UpTrgt ) )
+    continue;
    // a null step shown on part of the components is deferred if the ones
    // not yet evaluated cost little with respect to a master problem, since
    // the whole evaluation might make it a serious step [see dblIncrCost]
@@ -7073,8 +7084,8 @@ void BundleSolver::SetupFiEstimate( Index wFi )
   * master, or from the global pool, leaves vStar the value of a larger
   * model, still made of linearizations below the component; those that
   * come from the global pool or from the evaluations of this iteration only
-  * raise the model, which vStar does not see. The value is in the reference frame of the
-  * master whatever RifeqFi is, UpRifFi being the reference that
+  * raise the model, which vStar does not see. The value is in the reference
+  * frame of the master whatever RifeqFi is, UpRifFi being the reference that
   * set_reference() gives the master, moved with it by the shifts of the
   * Modification [see FModChg()]; the 0-th component, its constant and its
   * quadratic part have no row in the model of the others; the weight of
@@ -12688,8 +12699,9 @@ void BundleSolver::process_outstanding_Modification( void )
  // imply additions to the bundle, otherwise just marking that the
  // linearization exists
  //
- // note that if ( BPar7 & 3 ) >= 2, BundleSolver will happily delete from
- // the global pool any linearization it deletes from the bundle; if also
+ // note that if ( BPar7 & 3 ) == 3 (2 being handled as 1), BundleSolver
+ // will happily delete from the global pool any linearization it deletes
+ // from the bundle; if also
  // ! ( BPar7 & 4 ), one could therefore think it appropriate to delete
  // from the global pool any linearization that is added. however, we do not
  // do that, just refraining to add them to the bundle. these will likely be

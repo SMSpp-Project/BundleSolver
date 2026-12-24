@@ -357,6 +357,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is asked, with no feasibility cut) says `Fi* = INF` (`-INF` for a concave
   function), while it gave the value of the reference, 0
 
+- under the pure level stabilization a null step shown on part of the
+  components no longer ends the incremental evaluation while the serious
+  step is still possible, i.e., while the lower estimate of f at the point
+  is below the target of the serious step: each null step raises the level
+  by v^l <- m_l v^l (de Oliveira and Solodov), which assumes that the
+  descent test has failed, and these null steps took the level below the
+  accuracy of the master, and a run could reach the limit of 100000
+  iterations where it now takes 66; `osbdo_{mcf,ics,fl}_level_test` solve
+  the small OSBDO instances with it within 100 iterations
+  (`BSPar-level.txt`), where they took 125 to 642
+
 - with some easy component that is not scaled (`intDoEasy` 1 with no size
   Variable and no copy of the inner Block, or bit 3), the dual master
   problem has lambda fixed to 1 and the pure level master (`intMPStbl` 1)
@@ -1485,7 +1496,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does under `-dead_strip_dylibs`, which conda sets: the target now asks the
   linker for the symbol that forces the module in (`-u`), which ld64,
   unlike the ELF linker, counts as a use of the library
-
 
 - a problem whose components are all easy is solved instead of being refused:
   the master problem then carries the exact model of each of them, hence it is

@@ -84,7 +84,9 @@ every tester ends with code 77, which `ctest` counts as a skip.
   are the instances `ctest` runs.
 - `BSPar.txt` (`BundleSolver`, default parameters), `MPBCfg.txt` (the Solver
   of its master problem), `LPPar_inner.txt` (the subproblems) and `LPPar.txt`
-  (the reference LP or QP).
+  (the reference LP or QP); `BSPar-level.txt` is `BSPar.txt` with the level
+  stabilization and at most 100 iterations, which `ctest` runs on the
+  instances of mcf, ics and fl.
 
 The `makefile` builds the four testers, including the `BundleSolver` module
 and its dependencies, `MILPSolver` and the core SMS++ library.
