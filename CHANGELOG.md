@@ -172,6 +172,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test (10 in Kiwiel's paper). With the bit off, the default, nothing
   changes
 
+- bit 2 of `intFrcLstSS` of `BundleSolver`: at the beginning of
+  `compute()` every non-easy component whose value at the stability centre
+  is not known (after a Modification with `shift()` NaN, a reset of the
+  component, a change of its local Variable, bit 1 after `put_State()`) is
+  computed there once, with no time limit, the accuracy `dblRelAcc` and no
+  cutoff, so that the method goes on from the same centre with its value
+  known, while otherwise the first trial point with a finite value becomes
+  the centre whatever that value is. Nothing is done at the first call,
+  with integer Variable and with bit 2 of `intRstAlg`. With bit 3 of
+  `intRstAlg` the lower bound kept is compared with the value so computed,
+  and `compute()` may end at its first iteration. The evaluations of this
+  computation and of the one of bit 0 at the end are now counted in the
+  `BUNDLESTAT ... evaluations` of the log. The testers are
+  `center_reeval_test` and `center_reeval_shf_test` of `tests/BundleSolver`
+  in the umbrella, whose master is `BDMinQuadSolver`
+
 - `test/osbdo/makefile`, which builds the four OSBDO testers
   `osbdo_{mcf,sc,ics,fl}_test`
 
@@ -669,6 +685,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `test/makefile` builds every tester of `test/CMakeLists.txt`, besides
   `LSTMBlock_test` and `BundleSolverMLCheckpoint_test` when Torch is there,
   and no longer only `BundleSolverML_test`
+
+- bit 0 of `intFrcLstSS` computes the components at the returned point
+  also after `kCutOff`, as its Doxygen says, and also when a Modification
+  has changed the value or the linearizations of a non-easy component since
+  they were computed there (e.g., an `AlphaChanged` with a finite
+  `shift()` followed by a `kCutOff` or a `kOK` at the first iteration);
+  conversely, the centre that the cutoff of a trial point or the end of the
+  phase 0 moves to the point just computed is not computed again. This
+  changes the number of evaluations and the log of the configurations that
+  have the bit, e.g., `LDCfg-stop.txt` of `LagrangianDualSolver` and those
+  of the SDDP batteries of `tests/InvestmentBlock`, not their values. The
+  tester is `cutoff_frc_test` of `tests/BundleSolver` in the umbrella; the
+  stop "optimal at the bound" after null steps has no tester
 
 - `BundleSolver`, `ParallelBundleSolver` and `BundleSolverML` keep in view
   all the `set_par()` and `get_*_par()` of their base, by index and by name,

@@ -803,6 +803,12 @@ int BundleSolver::compute( bool changedvars )
    MasterPB->set_int_feas_tol( IntFeasTol );
   }
 
+ // with bit 2 of intFrcLstSS the components whose value at the stability
+ // centre is not known are computed there [see reevaluate_centre()]
+ if( f_int_var.empty() && reevaluates_centre( SCalls - 1 ) &&
+     ( ! reevaluate_centre( tot_time , tot_NrEvls ) ) )
+  goto BundleSolver_final_printouts;
+
  // with integer Variable the method needs a stability centre, if any
  if( ( ! f_int_var.empty() ) && ( ! integer_start( tot_time , tot_NrEvls ) ) )
   goto BundleSolver_final_printouts;
@@ -1114,8 +1120,11 @@ int BundleSolver::compute( bool changedvars )
   if( ( cutoff_point() > - INFshift ) &&
       ( UpFiLmb1.back() <= cutoff_point() ) ) {
    if( ( UpFiLmb1.back() > - INFshift ) &&
-       ( UpFiLmb1.back() < UpFiLmb.back() ) )
+       ( UpFiLmb1.back() < UpFiLmb.back() ) ) {
     GotoLambda1();
+    // the centre is the point just evaluated [see intFrcLstSS]
+    CmptdinL = ( cnt == NrFi - NrEasy );
+    }
    BLOG( 1 , "            stop (cutoff)" << std::endl );
    Result = kCutOff;
    break;
@@ -1208,7 +1217,8 @@ int BundleSolver::compute( bool changedvars )
 
  if( f_int_var.empty() && ( FrcLstSS & 1 ) && ( ! CmptdinL ) &&
      ( ( Result == kOK ) || ( Result == kStopIter ) ||
-       ( Result == kStopTime ) || ( Result == kLowPrecision ) ) ) {
+       ( Result == kStopTime ) || ( Result == kLowPrecision ) ||
+       ( Result == kCutOff ) ) ) {
   BLOG( 1 , "            Recomputing the current point" << std::endl );
 
   UpFiLmb1 = UpFiLmb;
@@ -1250,6 +1260,7 @@ int BundleSolver::compute( bool changedvars )
   std::chrono::duration< double > elapsed = end - start;
 
   tot_time += elapsed.count();
+  tot_NrEvls += std::accumulate( CurrNrEvls.begin() , CurrNrEvls.end() , 0 );
   MaxTime = max_time;
 
   CmptdinL = ( cnt == NrFi - NrEasy );
@@ -1346,6 +1357,128 @@ int BundleSolver::compute( bool changedvars )
  return( Result );
 
  }  // end( BundleSolver::compute )
+
+/*--------------------------------------------------------------------------*/
+
+bool BundleSolver::reevaluates_centre( Index done ) const
+{
+ // not at the first call, not if the bundle is emptied at every call and
+ // not with integer Variable, which compute() reads in the same way
+ if( ( ! ( FrcLstSS & 4 ) ) || ( done < 1 ) || ( RstAlgPrm & RstCmp ) )
+  return( false );
+
+ if( IntVars && MasterPB )
+  for( Index i = 0 ; i < NumVar ; ++i )
+   if( LamVcblr[ i ]->is_integer() )
+    return( false );
+
+ return( true );
+
+ }  // end( BundleSolver::reevaluates_centre )
+
+/*--------------------------------------------------------------------------*/
+
+bool BundleSolver::reevaluate_centre( double & tot_time , long & tot_NrEvls )
+{
+ // the non-easy components whose value at the centre is not known; out of
+ // the linear Constraint the value of the centre is not finite anyway, and
+ // the first trial point with a finite value becomes the centre
+ if( ! f_lc_lmb_ok )
+  return( true );
+
+ bool some = false;
+ for( Index k = 0 ; k < NrFi ; ++k )
+  if( ( ! ( NrEasy && IsEasy[ k ] ) ) && ( UpFiLmb[ k ] == INFshift ) ) {
+   some = true;
+   break;
+   }
+ if( ! some )
+  return( true );
+
+ BLOG( 1 , "            Recomputing the stability centre" << std::endl );
+
+ // the same preparation as the final recomputation in compute()
+ UpFiLmb1 = UpFiLmb;
+ LwFiLmb1 = LwFiLmb;
+ Fi0Lmb1 = Fi0Lmb;
+ f_lc_lmb1_ok = f_lc_lmb_ok;
+ UpTrgt = UpFiLmb1.back();
+ LwTrgt = LwFiLmb1.back();
+
+ FiStatus.assign( NrFi , kOK );
+ for( Index k = 0 ; k < NrFi ; ++k )
+  if( ( ! ( NrEasy && IsEasy[ k ] ) ) && ( UpFiLmb[ k ] == INFshift ) )
+   FiStatus[ k ] = kUnEval;
+
+ for( Index i = 0 ; i < NumVar ; i++ )
+  LamVcblr[ i ]->set_value( Lambda[ i ] );
+
+ CurrNrEvls.assign( NrFi , Index( 0 ) );
+ MPchgs = 0;
+
+ // neither the time limit nor a second evaluation: a component stopped
+ // by the time would leave the centre with an unknown value, and InnerLoop(
+ // true ) adds nothing to the bundle, so that a second one would repeat
+ // the first; the limits of the components are then given back
+ const auto max_time = MaxTime;
+ const auto max_evls = MaxNrEvls;
+ std::vector< double > fi_time;
+ if( max_time < INFshift ) {
+  MaxTime = INFshift;
+  fi_time.assign( NrFi , INFshift );
+  for( Index k = 0 ; k < NrFi ; ++k )
+   if( ! ( NrEasy && IsEasy[ k ] ) ) {
+    fi_time[ k ] = v_c05f[ k ]->get_dbl_par( dblMaxTime );
+    v_c05f[ k ]->set_par( dblMaxTime , INFshift );
+    }
+  }
+ MaxNrEvls = 1;
+ f_reeval = true;
+
+ auto start = std::chrono::system_clock::now();
+
+ const auto cnt = InnerLoop( true );
+
+ auto end = std::chrono::system_clock::now();
+ std::chrono::duration< double > elapsed = end - start;
+
+ f_reeval = false;
+ MaxNrEvls = max_evls;
+ MaxTime = max_time;
+ if( ! fi_time.empty() )
+  for( Index k = 0 ; k < NrFi ; ++k )
+   if( ! ( NrEasy && IsEasy[ k ] ) )
+    v_c05f[ k ]->set_par( dblMaxTime , fi_time[ k ] );
+
+ tot_time += elapsed.count();
+ tot_NrEvls += std::accumulate( CurrNrEvls.begin() , CurrNrEvls.end() , 0 );
+
+ if( Result == kError ) {
+  BLOG( 1 , " ~ stop (error at the stability centre)" << std::endl );
+  return( false );
+  }
+
+ // InnerLoop() looks for an unbounded component in UpFiLmb1 only
+ for( Index k = 0 ; k < NrFi ; ++k )
+  if( UpFiLmb[ k ] == -INFshift ) {
+   BLOG2( 1 , f_convex , " ~ stop (Fi = -INF)" << std::endl );
+   BLOG2( 1 , ! f_convex , " ~ stop (Fi = INF)" << std::endl );
+   Result = kUnbounded;
+   return( false );
+   }
+
+ if( UpFiLmb.back() < UpFiBest )
+  UpFiBest = UpFiLmb.back();
+
+ CmptdinL = ( cnt == NrFi - NrEasy );
+
+ // the value at the centre is known: it becomes the reference value
+ if( UpFiLmbdef == NrFi + 1 )
+  GotoLambda();
+
+ return( true );
+
+ }  // end( BundleSolver::reevaluate_centre )
 
 /*--------------------------------------------------------------------------*/
 /*-------------------------- OTHER INITIALIZATIONS -------------------------*/
@@ -5358,6 +5491,8 @@ int BundleSolver::continuous_step( Index cnt , bool doubly_stabilized ,
   // since a "normal" NS will be done which is the right thing to do
   BLOG( 1 , "            Fi1 defined ==> SS " << std::endl );
   GotoLambda1();              // go to the feasible point
+  CmptdinL = ( cnt == NrFi - NrEasy );  // the centre is the point just
+                                        // evaluated [see intFrcLstSS]
   if( ParIter >= MaxIter ) {  // if this was the last possible iteration
    BLOG( 1 , " ~ stop due to max iter" << std::endl );
    Result = kStopIter;
@@ -7389,6 +7524,20 @@ void BundleSolver::SetupFiLambda( Index wFi )
 
  if( ! ( TrgtMng & 15 ) )  // if target management is not active
   return;                  // all done
+
+ // a component whose value at the centre is not known, computed there by
+ // bit 2 of intFrcLstSS, has the accuracy of the method and no cutoff:
+ // its target accuracy is infinite, and with bit 3 of intRstAlg its lower
+ // estimate may still be finite [see reevaluate_centre()]
+ if( f_reeval && ( UpFiLmb[ wFi ] == INFshift ) ) {
+  if( TrgtMng & 3 ) {
+   fwFi->set_par( dblLwCutOff , -INFshift );
+   fwFi->set_par( dblUpCutOff , INFshift );
+   }
+  if( TrgtMng & 12 )
+   fwFi->set_par( dblRelAcc , RelAcc );
+  return;
+  }
 
  // compute upper and lower cutoffs and the accuracy- - - - - - - - - - - - -
  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -11188,8 +11337,19 @@ void BundleSolver::process_outstanding_Modification( void )
     to_delete = true;
     continue;
     }
-   else                             // coming from a non-easy component
-    if( reset[ wFi ] ) {
+   else {                           // coming from a non-easy component
+    // a change of the value or of the linearizations of the component
+    // leaves the information of its last evaluation out of date
+    // [see intFrcLstSS]
+    const auto c05mod = memo_pointer_cast< C05FunctionMod >( tmod );
+    if( ( tmod->shift() != 0 ) || ( ! c05mod ) ||
+        ( ( c05mod->type() != C05FunctionMod::NothingChanged ) &&
+          ( c05mod->type() != C05FunctionMod::GlobalPoolAdded ) &&
+          ( c05mod->type() != C05FunctionMod::GlobalPoolRemoved ) ) )
+     CmptdinL = false;
+    }
+
+   if( reset[ wFi ] ) {
      // any FunctionMod after (before) one that completely resets the
      // component is useless, delete it and move forward (backward)
      to_delete = true;
@@ -11316,6 +11476,8 @@ void BundleSolver::process_outstanding_Modification( void )
     }
 
    FModChg( tmod->shift() , wFi );  // change/reset upper/lower values
+   if( ( tmod->shift() != 0 ) && ( ! ( NrEasy && IsEasy[ wFi ] ) ) )
+    CmptdinL = false;  // as for a FunctionMod above
 
    if( memo_pointer_cast< C05FunctionModVarsAddd >( tmod ) )
     continue;

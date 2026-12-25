@@ -1233,8 +1233,8 @@ public:
   *   taken to mean "almost 0" in the specific sense dictated by this
   *   parameter together with dblNZEps.
   *
-  * - intFrcLstSS [0]: bit-wise encoding that controls two "symmetric"
-  *                    issues about "trusting" input/output state.
+  * - intFrcLstSS [0]: bit-wise encoding that controls three issues about
+  *                    "trusting" input/output state.
   *     bit 0: if 1, it ensures that all the non-easy components have been
   *            evaluated the last time on the point that is returned
   *            (first) by get_var_solution(). Some approaches using
@@ -1250,8 +1250,9 @@ public:
   *            limit on that evaluation, which may therefore go beyond
   *            dblMaxTime by the time of one evaluation of all the hard
   *            components: the information of the components is then that
-  *            of the returned point after kOK, kStopIter, kStopTime and
-  *            kLowPrecision alike, as a dual solution taken from them
+  *            of the returned point after kOK, kStopIter, kStopTime,
+  *            kLowPrecision and kCutOff alike, as a dual solution taken
+  *            from them
   *            (e.g., by LagrangianDualSolver) needs to be at the point of
   *            the bound [see CDASolver::has_dual_solution()]. Before SMS++
   *            0.9.0 the time limit stopped this evaluation, kStopTime was
@@ -1276,6 +1277,37 @@ public:
   *            happened to the Block "when it was not listening to
   *            Modification", this setting provides a (crude but
   *            functional) way to ensure consistency for this use case.
+  *     bit 2: if 1, at the beginning of compute() every non-easy component
+  *            whose value at the stability center is not known, for whatever
+  *            reason (a Modification with shift() NaN, a reset of the
+  *            component, local Variable removed or added, bit 1 after
+  *            put_State()), is computed at the stability center, as bit 0
+  *            does at the end, so that the method goes on from the same
+  *            center with its value known; otherwise the first trial point
+  *            with a finite value becomes the center whatever that value is.
+  *            It costs one evaluation of each such component, which, as the
+  *            one of bit 0, dblMaxTime does not stop: the time limit is
+  *            lifted for it, and that of the components then given back, so
+  *            that a kStopTime never leaves a center with an unknown value;
+  *            each component is computed once, and with target management on
+  *            it is given dblRelAcc as accuracy (intTrgtMng & 12), since its
+  *            target one is infinite while its value is unknown, and no
+  *            cutoff (intTrgtMng & 3), since with bit 3 of intRstAlg the
+  *            lower estimate kept through a change known in an interval would
+  *            become one. Nothing is done with integer Variable, with bit 2
+  *            of intRstAlg (the bundle emptied at every call), and at the
+  *            first call; an easy component with a NaN shift cannot be
+  *            evaluated by its oracle, and the first trial point still
+  *            becomes the center there. If the value of a component at the
+  *            center is +INF (the center out of its domain) the first trial
+  *            point with a finite value becomes the center, as it does with
+  *            0; so it does after a change of the linear constraints, which
+  *            leaves the value of every component known but not their sum.
+  *            With bit 3 of intRstAlg the lower bound kept through a change
+  *            known in an interval is compared with the value at the center
+  *            so computed, and compute() may stop at the first iteration, the
+  *            center being optimal within the accuracy as it was at the end
+  *            of the previous call.
   *
   * - intTrgtMng [0]: bit-wise encoding of several details of the algorithm
   *                   pertaining to how the upper and lower model are used to
@@ -4458,6 +4490,27 @@ public:
  virtual Index InnerLoop( bool extrastep = false , bool all = false );
 
 /*--------------------------------------------------------------------------*/
+ /// whether bit 2 of intFrcLstSS computes the centre after done calls
+ /** Tells whether, after done calls to compute(), bit 2 of intFrcLstSS
+  * computes at the stability centre the components whose value there is
+  * not known: not at the first call, not with bit 2 of intRstAlg and not
+  * with integer Variable. */
+
+ bool reevaluates_centre( Index done ) const;
+
+/*--------------------------------------------------------------------------*/
+ /// computes at the centre the components whose value there is not known
+ /** Bit 2 of intFrcLstSS: each non-easy component k with UpFiLmb[ k ] ==
+  * +INF is computed once at the stability centre by InnerLoop( true ), with
+  * no time limit, the accuracy dblRelAcc and no cutoff, and if the value of
+  * the centre is then known it becomes the reference value [see
+  * GotoLambda()]. The time and the evaluations are added to tot_time and
+  * tot_NrEvls. Returns false, with Result set to kError or kUnbounded, if
+  * compute() has to stop. */
+
+ bool reevaluate_centre( double & tot_time , long & tot_NrEvls );
+
+/*--------------------------------------------------------------------------*/
  /* Tells whether what InnerLoop() has gathered after evaluating component
   * wFi guarantees that the Master Problem changes, i.e., whether the SS or
   * the NS condition holds, so that InnerLoop() may stop: insrtd tells
@@ -5783,6 +5836,9 @@ public:
                          /**< true if the last point in which all non-easy
                           * components have been compute()-d is the current
                           * point Lambda. */
+
+ /// true while reevaluate_centre() computes the centre
+ bool f_reeval = false;
 
  Vec_VarValue UpFiLmb1;  ///< upper function values at Lambda1
  Vec_VarValue LwFiLmb1;  ///< lower function values at Lambda1
