@@ -524,16 +524,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `MasterProblemBlock::is_lambda_fixed()`]
 
 - a later `compute()` whose `Modification` have left the value at the
-  stability centre unknown solves its first master problem, if it has the
-  proximal term (alone or with the level), with the t of an empty bundle
-  [see `dbltEmpty`], as a bundle with no subgradient of some
-  component does, so that the first point is the centre or close to it:
-  the first point with a finite value becomes the centre whatever its
-  value, and with the t of the previous call (up to `dbltMaior`) and a model
-  that had lost some of its linearizations it could be very far, as in the
-  Lagrangian decomposition of `MMCFMaxMinSolver` on `b4-b1-o` once
-  `LagBFunction` gave the direction of its change (shift() + INF instead of
-  NaN), which ended on "inexact oracle" with a bound 1000 times off
+  stability centre unknown, and have removed items from the bundle, solves
+  its first master problem, if it has the proximal term (alone or with the
+  level), with the t of an empty bundle [see `dbltEmpty`], as a bundle
+  with no subgradient of some component does, so that the first point is
+  the centre or close to it: the first point with a finite value becomes
+  the centre whatever its value, and with the t of the previous call (up
+  to `dbltMaior`) and a model that had lost some of its linearizations it
+  could be very far, as in the Lagrangian decomposition of
+  `MMCFMaxMinSolver` on `b4-b1-o` once `LagBFunction` gave the direction of
+  its change (shift() + INF instead of NaN), which ended on "inexact
+  oracle" with a bound 1000 times off; a model that has kept all its items
+  keeps its t, since with `dbltMinor` its master is so badly conditioned
+  that the Lagrangian duals of `TSSB_test/batches/batch-ec`, whose inner
+  bundle has the costs of a scenario changed at each call, took 60 times
+  as long (5 to 8 seconds for a call of 3 iterations, against 0.02)
 
 - a `C05FunctionMod` of type `GlobalPoolRemoved` with a nonempty `which()`
   removes from the bundle the linearizations it names whatever its

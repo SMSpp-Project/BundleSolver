@@ -4439,16 +4439,21 @@ void BundleSolver::FormD_once( void )
   update_t_ref();
 
  // the same holds when a later call does not know the value at the
- // stability centre, which Modification have changed: the model that is
- // kept does not say where the function is now, the first point with a
- // finite value becomes the centre whatever its value [see
- // continuous_step()], and with a large t that point can be far away; so
- // the centre is evaluated first, the master giving the point of the domain
- // closest to it with the t of an empty bundle. this is for the proximal
- // term, alone or with the level: the trust region does the same below,
- // and t means nothing to the level alone and to no stabilization
+ // stability centre, which Modification have changed, and these have also
+ // removed items from the bundle: the model that is left does not say
+ // where the function is now, the first point with a finite value becomes
+ // the centre whatever its value [see continuous_step()], and with a large
+ // t that point can be far away; so the centre is evaluated first, the
+ // master giving the point of the domain closest to it with the t of an
+ // empty bundle. a model that has kept all its items, only changed by the
+ // Modification, keeps its t, with which the master is also much better
+ // conditioned than with a tiny one. this is for the proximal term, alone
+ // or with the level: the trust region does the same below, and t means
+ // nothing to the level alone and to no stabilization
+ if( UpFiLmb.back() < INFshift )
+  f_items_lost = false;
  const auto stbl = master_stabilization();
- const bool unknown_centre = ( SCalls > 1 ) &&
+ const bool unknown_centre = ( SCalls > 1 ) && f_items_lost &&
                              ( UpFiLmb.back() >= INFshift ) &&
                              ( ( stbl == MasterProblemBlock::kProximal ) ||
                                ( stbl ==
@@ -12167,8 +12172,10 @@ void BundleSolver::process_outstanding_Modification( void )
   for( Index k = 0 ; k < NrFi ; ++k )
    for( auto i : Rmvd[ k ] ) {
     auto h = InvItemVcblr[ k ][ i ];
-    if( h < vBPar2.back() )
+    if( h < vBPar2.back() ) {
      Delete( h , true );
+     f_items_lost = true;
+     }
     else
      remove_from_global_pool( k , i , true );
     }

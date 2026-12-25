@@ -2398,14 +2398,15 @@ public:
   *   t goes back to its value as soon as each of them has one. With the
   *   proximal term, alone or with the level, this is also the t of a later
   *   call of compute() as long as the value at the stability centre is not
-  *   known, which Modification may have changed while the bundle is kept:
-  *   the first point with a finite value becomes the centre whatever its
-  *   value, and it has better be close to the current one (the trust
-  *   region does the same with dbltMinor). With 0, t is dbltMinor, and the
-  *   first master gives the point of the domain closest to the starting
-  *   one (which is the starting one itself if it is feasible and the 0-th
-  *   component, if any, is null); a positive value is used as t up to
-  *   dbltMaior, also below dbltMinor, which bounds t
+  *   known, if the Modification that have changed it have also removed
+  *   items from the bundle: the first point with a finite value becomes
+  *   the centre whatever its value, and it has better be close to the
+  *   current one (the trust region does the same with dbltMinor), while a
+  *   model that has kept all its items keeps its t. With 0, t is
+  *   dbltMinor, and the first master gives the point of the domain closest
+  *   to the starting one (which is the starting one itself if it is
+  *   feasible and the 0-th component, if any, is null); a positive value is
+  *   used as t up to dbltMaior, also below dbltMinor, which bounds t
   *   only once every hard component has a subgradient, and a negative one
   *   leaves t as it is, so that the first step is a step of the current t.
   *   The latter can be better when the starting point is known to be poor,
@@ -5621,6 +5622,9 @@ public:
   * the bundle is not empty, or within the same call when the master solved
   * with that t is empty or unbounded as an answer of the easy components,
   * or fails with no item left to remove */
+ bool f_items_lost = false;  ///< Modification have removed items from the
+                             ///< bundle since the value at the stability
+                             ///< centre was last known [see FormD()]
  bool f_tr_open = false;  ///< the last master was solved without the trust
                           ///< region, whose radius is still t [see FormD()]
  VarValue f_tr_t0 = 0;    ///< the radius of the trust region before the MP
