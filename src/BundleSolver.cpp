@@ -1313,6 +1313,7 @@ int BundleSolver::compute( bool changedvars )
    *f_log << "        vertical: " << f_vrt.generated << " new ("
           << f_vrt.regenerated << " again) of " << f_vrt.rows << " rows, "
           << f_vrt.removed << " removed, " << f_vrt.freed << " freed, "
+          << f_vrt.deleted << " deleted, "
           << f_vrt.aggregated << " in " << f_vrt.aggregates
           << " aggregates, " << std::fixed << std::setprecision( 1 )
           << 100 * f_vrt.max_share << "% of the slots at most" << std::endl;
@@ -4857,7 +4858,6 @@ void BundleSolver::FormD_once( void )
   // i can be deleted, do it and try again hoping this will solve the
   // numerical issue in the master problem
 
-  vertical_gone( i , false );
   if( pool_mode() == 3 ) {
    // if BPar7 tells that the removal must be "hard", actually remove the
    // linearization from the global pool, as Delete() does not do that
@@ -7806,7 +7806,7 @@ bool BundleSolver::GetGi( Index wFi )
    if( ItemVcblr[ wh ].second < vBPar2[ wFi ] ) {
     // the place is occupied already: this happens if the bundle was full
     // (and, possibly aggregation has been performed for safety)
-    vertical_gone( wh , true );
+    vertical_gone( wh , eVrtFreed );
     remove_cut_global( wh );  // the old item has to be removed first
     if( whisZ[ wFi ] == wh ) {  // it was the aggregate: it is no longer
      whisZ[ wFi ] = InINF;
@@ -7859,8 +7859,17 @@ bool BundleSolver::GetGi( Index wFi )
    if( ! diagonal ) {
     ++f_vrt.generated;
     ++f_vrt_it_vert;
-    if( vhash && f_vrt_gone.count( vhash ) )
+    // each item gone is matched by one new item at most
+    if( const auto it = f_vrt_gone.find( vhash ) ;
+        vhash && ( it != f_vrt_gone.end() ) && ( it->second > 0 ) ) {
+     --it->second;
      ++f_vrt.regenerated;
+     }
+    }
+   if( f_log && ( LogVerb >= 1 ) ) {
+    if( f_vrt_hash.size() <= wh )
+     f_vrt_hash.resize( wh + 1 , 0 );
+    f_vrt_hash[ wh ] = vhash;
     }
    }
 
@@ -8094,7 +8103,6 @@ void BundleSolver::SimpleBStrat( void )
   std::vector< Subset > tbdltd( NrFi );
   for( Index i = 0 ; i < get_max_name() ; ++i )
    if( deletable( i ) ) {
-    vertical_gone( i , false );
     tbdltd[ ItemVcblr[ i ].first ].push_back( ItemVcblr[ i ].second );
     Delete( i );
     }
@@ -8109,10 +8117,8 @@ void BundleSolver::SimpleBStrat( void )
   }
  else {  // "lazy" deletion
   for( Index i = 0 ; i < get_max_name() ; ++i )
-   if( deletable( i ) ) {
-    vertical_gone( i , false );
+   if( deletable( i ) )
     Delete( i );
-    }
   if( f_defer_cuts )
    remove_deferred_cuts();
   }
@@ -8128,39 +8134,57 @@ void BundleSolver::SimpleBStrat( void )
 std::size_t BundleSolver::vertical_hash( Index k , const VarValue * g ,
                                          Index n ) const
 {
- // FNV-1a on the bits of the coefficients, with - 0 taken as 0 so that the
- // items equal element-wise have the same hash
+ // FNV-1a on the bytes of the coefficients, with - 0 taken as 0 so that
+ // the items equal element-wise have the same hash; byte by byte, as the
+ // product only carries a bit upwards, and on whole words the sign of a
+ // coefficient would reach the top bit of the hash alone
  std::uint64_t h = 14695981039346656037ULL ^ std::uint64_t( k );
  for( Index j = 0 ; j < n ; ++j ) {
   const double v = ( g[ j ] == 0 ) ? 0.0 : double( g[ j ] );
-  std::uint64_t b;
-  std::memcpy( & b , & v , sizeof( b ) );
-  h = ( h ^ b ) * 1099511628211ULL;
+  unsigned char b[ sizeof( v ) ];
+  std::memcpy( b , & v , sizeof( v ) );
+  for( const auto c : b )
+   h = ( h ^ c ) * 1099511628211ULL;
   }
  return( std::size_t( h ) );
  }
 
 /*--------------------------------------------------------------------------*/
 
-void BundleSolver::vertical_gone( Index i , bool free )
+std::size_t BundleSolver::vertical_hash( Index k , Index i )
 {
- if( is_subgradient_global( i ) )
-  return;
-
- ++( free ? f_vrt.freed : f_vrt.removed );
-
- if( ! ( f_log && ( LogVerb >= 1 ) ) )
-  return;
-
  // the coefficients as GetGi() reads those of a new item
- const auto k = ItemVcblr[ i ].first;
  const Index n = f_sparse_lambda ? v_c05f[ k ]->get_num_active_var()
                                  : NumVar;
  std::vector< VarValue > g( n );
- lin_coeffs( k , g.data() , Range( 0 , n ) , ItemVcblr[ i ].second );
+ lin_coeffs( k , g.data() , Range( 0 , n ) , i );
  if( ! f_convex )
   chgsign( g.data() , n );
- f_vrt_gone.insert( vertical_hash( k , g.data() , n ) );
+ return( vertical_hash( k , g.data() , n ) );
+ }
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::vertical_gone( Index i , vertical_exit how )
+{
+ if( ( ! MasterPB ) || ( i >= ItemVcblr.size() ) ||
+     ( ItemVcblr[ i ].second == InINF ) || is_subgradient_global( i ) )
+  return;
+
+ switch( how ) {
+  case( eVrtRemoved ): ++f_vrt.removed; break;
+  case( eVrtFreed ):   ++f_vrt.freed;   break;
+  case( eVrtDeleted ): ++f_vrt.deleted; break;
+  case( eVrtFolded ):  break;  // counted with its aggregate
+  }
+
+ // the hash recorded when i has entered the bundle, as the linearization
+ // may be no longer in the global pool
+ if( i < f_vrt_hash.size() ) {
+  if( f_log && ( LogVerb >= 1 ) && f_vrt_hash[ i ] )
+   ++f_vrt_gone[ f_vrt_hash[ i ] ];
+  f_vrt_hash[ i ] = 0;
+  }
  }
 
 /*--------------------------------------------------------------------------*/
@@ -9509,6 +9533,7 @@ Index BundleSolver::BStrategy( Index wFi )
  // a new one [see add_to_bundle()], so that the row of the master is the
  // one in the pool
  const auto gpp = ItemVcblr[ whZ ].second;
+ vertical_gone( whZ , eVrtFolded );
  inhibit_Modification( true );
  v_c05f[ wFi ]->store_combination_of_linearizations( coeff , gpp );
  inhibit_Modification( false );
@@ -10051,6 +10076,8 @@ void BundleSolver::Delete( Index i , bool ModDelete )
  //
  // whatever BPar7 says, no linearization is physically deleted here inside,
  // this has to be done by the caller (if needed)
+
+ vertical_gone( i , ModDelete ? eVrtDeleted : eVrtRemoved );
 
  Index k = ItemVcblr[ i ].first;
 
@@ -10776,6 +10803,14 @@ void BundleSolver::add_to_bundle( Index k , Index i )
                      v_c05f[ k ]->is_linearization_vertical( i ) );
   }
 
+ // the hash of a vertical item, for when it leaves [see vertical_gone()]
+ if( f_log && ( LogVerb >= 1 ) ) {
+  if( f_vrt_hash.size() <= wh )
+   f_vrt_hash.resize( wh + 1 , 0 );
+  f_vrt_hash[ wh ] = v_c05f[ k ]->is_linearization_vertical( i )
+                     ? vertical_hash( k , i ) : 0;
+  }
+
  }  // end( BundleSolver::add_to_bundle )
 
 /*--------------------------------------------------------------------------*/
@@ -10787,8 +10822,10 @@ void BundleSolver::reset_bundle( void )
  // structures and the MasterProblemBlock, not the C05Function(s)
 
  // the cuts go from the master first, while ItemVcblr still says where
- for( Index name = 0 ; name < f_max_name ; ++name )
+ for( Index name = 0 ; name < f_max_name ; ++name ) {
+  vertical_gone( name , eVrtDeleted );
   remove_cut_global( name );
+  }
 
  OOBase.assign( vBPar2.back() , Inf< SIndex >() );
  Xtra.assign( vBPar2.back() , 0 );

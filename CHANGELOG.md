@@ -21,14 +21,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   vertical rows and is checked never to remove, free nor aggregate one
 - with `intLogVerb` >= 1, when some vertical item has entered the bundle or
   some bundle has been found full, two lines after the summary of the call:
-  `vertical: G new (R again) of N rows, D removed, F freed, A in Z
-  aggregates, P% of the slots at most` and `bundle full: K times in C
+  `vertical: G new (R again) of N rows, D removed, F freed, X deleted, A
+  in Z aggregates, P% of the slots at most` and `bundle full: K times in C
   components; null steps: longest run L, V vertical of its W rows`, the
-  vertical items that enter the bundle (and those identical to one removed
-  or freed before in the call), removed, freed for a new item, folded into
-  a vertical aggregate, the largest share of the slots they hold, how many
-  times and in how many components a new item finds the bundle full, and
-  the longest run of iterations that do not move the stability centre;
+  vertical items that enter the bundle (and those identical to one that
+  has left it before in the call, each item gone matching one new item at
+  most), removed, freed for a new item, deleted because their component
+  says so, folded into a vertical aggregate, the largest share of the
+  slots they hold, how many times and in how many components a new item
+  finds the bundle full, and the longest run of iterations that do not
+  move the stability centre;
   `get_vertical_stats()` gives the same numbers to the tests, and the line
   `Call` and `BUNDLESTAT` are as before
 - bit 2 (+4) of `intCmpAggrRule` (now in [0, 7]): the absolute accuracies
@@ -377,6 +379,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cmake/FindCPLEX.cmake` and `cmake/FindGUROBI.cmake`, which nothing used
 
 ### Fixed
+
+- the count R of the line `vertical:` of the log (`regenerated` of
+  `get_vertical_stats()`) took for the same two vertical items that differ
+  in the signs of an even number of coefficients, as the hash of their
+  coefficients was FNV-1a on whole words, where the sign of a coefficient
+  reaches only the top bit of the hash, and it is now on their bytes: on
+  the instance 2n of `run-tab-vertical` (kind none, default arm), whose
+  vertical items have coefficients 0.5 or -0.5, R was 35 against 14 items
+  removed, while none of its 72 vertical items is equal to one gone, and
+  it is now 0; each item gone is also matched by one new item at most, its
+  hash is recorded when it enters the bundle, as its linearization may be
+  no longer in the global pool when it leaves, and the items deleted
+  because their component says so (X, new in the line) and those whose
+  place a vertical aggregate takes are counted among those gone, so that
+  R <= D + F + X + Z always
 
 - the active locks on the queue of the `Modification` of `BundleSolver`
   are given back also when an operation under them throws (say, the

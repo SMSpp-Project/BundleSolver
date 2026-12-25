@@ -785,22 +785,27 @@ public:
   *   searched [see intPoolSep], a line on each; if some vertical item has
   *   entered the bundle or some bundle has been found full, two more lines
   *
-  *     vertical: G new (R again) of N rows, D removed, F freed, A in Z
-  *               aggregates, P% of the slots at most
+  *     vertical: G new (R again) of N rows, D removed, F freed, X deleted,
+  *               A in Z aggregates, P% of the slots at most
   *     bundle full: K times in C components; null steps: longest run L,
   *                  V vertical of its W rows
   *
   *   (each on one line), i.e., G of the N new items of the call are
   *   vertical, R of them with the same coefficients (element-wise) as a
-  *   vertical item removed or freed before in the call; D vertical items
-  *   are removed (out of base for too long, or to save a failed master
-  *   problem), F freed to make room for a new item, A folded into Z
-  *   vertical aggregates; the vertical items fill at most P% of the slots
-  *   of the bundle at the start of an iteration; K times a new item finds
-  *   the bundle of its component full, in C distinct components; the
-  *   longest run of consecutive iterations that do not move the stability
-  *   centre is L long, and V of the W new items of its iterations are
-  *   vertical. The same numbers are given by get_vertical_stats().
+  *   vertical item that has left the bundle before in the call, each item
+  *   gone matching at most one new item, hence R <= D + F + X + Z; D
+  *   vertical items are removed (out of base for too long, or to save a
+  *   failed master problem), F freed to make room for a new item, X
+  *   deleted because their component says so (a Modification that removes
+  *   them from its global pool or resets it, or the reset of the bundle at
+  *   the start of the call [see intRstAlg]), A folded into Z vertical
+  *   aggregates, each of which takes the place of one of them; the
+  *   vertical items fill at most P% of the slots of the bundle at the start
+  *   of an iteration; K times a new item finds the bundle of its component
+  *   full, in C distinct components; the longest run of consecutive
+  *   iterations that do not move the stability centre is L long, and V of
+  *   the W new items of its iterations are vertical. The same numbers are
+  *   given by get_vertical_stats().
   *
   * - intBPar1 [10]: if an item has had a zero multiplier for the last
   *                  intBPar1 steps, it is eliminated; if intBPar1 is "too
@@ -3116,14 +3121,16 @@ public:
  /** The numbers of the two lines of the log on the vertical items [see
   * intLogVerb], counted in the last (or current) call of compute(), which
   * starts them from zero; regenerated is only counted with intLogVerb >= 1
-  * and a log, as it needs the coefficients of the items gone. */
+  * and a log, as it needs the coefficients of the items gone, and it is at
+  * most removed + freed + deleted + aggregates. */
 
  struct VerticalStats {
   long generated = 0;    ///< new vertical items
-  long regenerated = 0;  ///< of which identical to one removed or freed
+  long regenerated = 0;  ///< of which identical to one gone before
   long rows = 0;         ///< new items, diagonal or vertical
   long removed = 0;      ///< vertical items removed
   long freed = 0;        ///< vertical items freed for a new item
+  long deleted = 0;      ///< vertical items deleted by their component
   long aggregated = 0;   ///< vertical items folded into an aggregate
   long aggregates = 0;   ///< vertical aggregates formed
   long full = 0;         ///< times a new item found its bundle full
@@ -4772,11 +4779,25 @@ public:
  std::size_t vertical_hash( Index k , const VarValue * g , Index n ) const;
 
 /*--------------------------------------------------------------------------*/
- /* Counts the vertical item i, which is being removed (freed if free is
-  * true) from the bundle, and with intLogVerb >= 1 records the hash of its
-  * coefficients; nothing if i is diagonal. */
+ /* The hash of the coefficients of the vertical linearization in position
+  * i of the global pool of component k, as vertical_hash() above. */
 
- void vertical_gone( Index i , bool free );
+ std::size_t vertical_hash( Index k , Index i );
+
+/*--------------------------------------------------------------------------*/
+ /// how a vertical item leaves the bundle [see vertical_gone()]
+
+ enum vertical_exit { eVrtRemoved = 0 , eVrtFreed , eVrtDeleted ,
+                      eVrtFolded };
+
+/*--------------------------------------------------------------------------*/
+ /* Counts the vertical item i, which is leaving the bundle as how says (a
+  * folded one is counted with its aggregate), and with intLogVerb >= 1
+  * adds to those gone the hash of its coefficients recorded when it has
+  * entered the bundle; nothing if i is diagonal or not in the bundle. It
+  * is called while i is still in the master problem. */
+
+ void vertical_gone( Index i , vertical_exit how );
 
 /*--------------------------------------------------------------------------*/
  /* Closes the counts of the vertical items for the iteration that has just
@@ -5429,9 +5450,14 @@ public:
  VerticalStats f_vrt;   ///< the vertical items in compute()
                         ///< [see get_vertical_stats()]
 
- std::unordered_set< std::size_t > f_vrt_gone;
- ///< the hashes of the coefficients of the vertical items removed or freed
- ///< in compute(), with intLogVerb >= 1 [see VerticalStats::regenerated]
+ std::unordered_map< std::size_t , long > f_vrt_gone;
+ ///< the hashes of the coefficients of the vertical items that have left
+ ///< the bundle in compute(), each with how many of them no new item has
+ ///< matched yet, with intLogVerb >= 1 [see VerticalStats::regenerated]
+
+ std::vector< std::size_t > f_vrt_hash;
+ ///< the hash of the coefficients of the item of each name, 0 for a
+ ///< diagonal one, with intLogVerb >= 1 [see vertical_gone()]
 
  std::vector< char > f_vrt_full;  ///< the components found full
 
