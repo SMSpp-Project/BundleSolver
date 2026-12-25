@@ -3283,10 +3283,9 @@ public:
      0 ,  // intTrgtMng
      0 ,  // intMPStbl (default value is Proximal)
      0 ,  // intMPPrimal (default value is dual)
-    10 ,  // intRstAlg, default value:
-          // RstAlg = 0  -  reset algorithmic parameters
-          // RstCrr = 1  -  set current point to using values of the Variable
-          // RstShf = 1  -  bounds kept through a change known in an interval
+    10 ,  // intRstAlg = RstCrr (2) + RstShf (8): algorithmic parameters
+          // reset, current point from the values of the Variable, bounds
+          // kept through a change known in an interval
      0 ,  // intMPV2Form (default value is displacement form)
      1 ,  // intMPHScaling (default value is the local row scaling)
      5 ,  // intMaxLevelNR
