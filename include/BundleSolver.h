@@ -2295,11 +2295,11 @@ public:
   *   default at random, with the seed intCmpAggrSeed), and the groups are
   *   as large as possible to each other.
   *   A group is a C05SumFunction: it is computed by computing all its
-  *   members, and its linearizations are sums of theirs, stored under the
-  *   same name in their global pools. Fewer components make a smaller master
-  *   problem and a coarser model, i.e., cheaper iterations but typically more
-  *   of them. The parameter is read when the Block is set, as the
-  *   components are.
+  *   members, and its linearizations are sums of theirs, which it stores in
+  *   their global pools next to those of the other Solver of the Block,
+  *   keeping to its own. Fewer components make a smaller master problem and
+  *   a coarser model, i.e., cheaper iterations but typically more of them.
+  *   The parameter is read when the Block is set, as the components are.
   *
   * - dblIncrCost [0]: when the incremental evaluation of the components
   *                   (dblMinNrEvls not -1) has already shown that the step

@@ -438,8 +438,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cutoffs and the time, so that each member kept its whole accuracy and the
   group summed their errors (with 1e-7 on the multipliers of each, k times
   that on the group of k members); `aggregation_test` checks that a single
-  group of two components (`BSPar-agg-group.txt`) shares the accuracy of a
-  component alone, which it did not (2e-10 against 1e-10)
+  group of two components (the 10th `BundleSolver` of `BSPar-agg.txt`,
+  registered on the `Block` next to the other 9 in every run) shares the
+  accuracy of a component alone, which it did not (2e-10 against 1e-10)
 
 - the last line of the log of a `compute()` that has found no point of the
   domain (the function undefined at the stability center, e.g., an

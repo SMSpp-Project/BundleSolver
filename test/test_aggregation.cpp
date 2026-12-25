@@ -100,11 +100,12 @@
  * vertical item: it is checked never to remove, free nor aggregate one, and
  * with nv > 0 it may end in kError for lack of room in the bundle, which is
  * what the parameter means, the other runs being checked to have aggregated
- * vertical items on the fixed instance below. The BundleSolver of
- * BSPar-agg-group.txt, alone on its Block, sums the two components into a
- * single group (dblCmpAggr 1), which is checked to share among them an
- * accuracy of the multipliers that a component has alone, at most 1e-7 [see
- * C05SumFunction], on the instance of seed 0.
+ * vertical items on the fixed instance below. The 10th BundleSolver sums the
+ * two components into a single group (dblCmpAggr 1), which is checked to
+ * share among them an accuracy of the multipliers that a component has
+ * alone, at most 1e-7 [see C05SumFunction], on the instance of seed 0; it is
+ * registered to the Block in every run, as the others are in its own, and
+ * none of them sees the linearizations of the others.
  *
  * Three instances are solved, from seed on, and then a fixed one whose
  * starting point is out of the domain of the first component, which has no
@@ -187,6 +188,10 @@ static const char * const NAME[] = { "dual proximal" , "dual level" ,
 /// the BundleSolver of BSPar-agg.txt that keeps every vertical item
 /// (intVrtMng 2), the last of NAME
 const Index KEEP = std::size( NAME ) - 1;
+
+/// the BundleSolver of BSPar-agg.txt that sums the components into a single
+/// group, the one after those of NAME [see check_group()]
+const Index GROUP = std::size( NAME );
 
 static int failed = 0;
 
@@ -902,19 +907,19 @@ struct Run {
 
 /*--------------------------------------------------------------------------*/
 
-/// a run of the j-th BundleSolver of the BlockSolverConfig in the file bsp
-/// on a fresh instance, that of phase 0 if seed is the largest unsigned,
-/// with the cutoff that a point reaches set to cut
+/// a run of the j-th BundleSolver of BSPar-agg.txt on a fresh instance, that
+/// of phase 0 if seed is the largest unsigned, with the cutoff that a point
+/// reaches set to cut
 
 static Run solve( Index n , Index m , Index nv , unsigned seed , Index j ,
-                  double cut , const std::string & bsp = "BSPar-agg.txt" )
+                  double cut )
 {
  auto root = ( seed == unsigned( -1 ) ) ? make_phase0()
                                         : make_block( n , m , nv , seed );
  auto bsc = dynamic_cast< BlockSolverConfig * >(
-                          Configuration::deserialize( bsp ) );
+                          Configuration::deserialize( "BSPar-agg.txt" ) );
  if( ! bsc ) {
-  cerr << "Error: " << bsp << " does not hold a BlockSolverConfig" << endl;
+  cerr << "Error: BSPar-agg.txt does not hold a BlockSolverConfig" << endl;
   exit( 1 );
   }
  bsc->apply( root );
@@ -989,20 +994,18 @@ static void check_kept( const std::string & inst , const Run & r )
 
 /*--------------------------------------------------------------------------*/
 
-/// the BundleSolver that sums the components into a single group
-/// (BSPar-agg-group.txt, alone on its Block, the group being the Observer of
-/// the components) gives it the accuracy of the multipliers that each
-/// component has when the components are apart (in the first BundleSolver
-/// of BSPar-agg.txt), at most 1e-7, which the group shares out among them:
-/// the errors of the members add up, and their accuracies sum to that of
-/// the group, not to that of a component times their number
+/// the BundleSolver that sums the components into a single group gives it
+/// the accuracy of the multipliers that each component has when the
+/// components are apart (in the first BundleSolver of BSPar-agg.txt), at
+/// most 1e-7, which the group shares out among them: the errors of the
+/// members add up, and their accuracies sum to that of the group, not to
+/// that of a component times their number
 
 static void check_group( void )
 {
  const double apart = std::min( 1e-7 , solve( 10 , 40 , 0 , 0 , 0 ,
                                               - Inf< double >() ).mltmax );
- const auto r = solve( 10 , 40 , 0 , 0 , 0 , - Inf< double >() ,
-                      "BSPar-agg-group.txt" );
+ const auto r = solve( 10 , 40 , 0 , 0 , GROUP , - Inf< double >() );
  const double vlp = lp_value();
  const std::string inst = "seed 0 a single group";
  cout << inst << ": " << r.status << ", value " << r.value << ", bound "

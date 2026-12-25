@@ -5,8 +5,10 @@
 # [see BSCfg-agg.txt]: the dual master with the proximal, level and doubly
 # stabilized stabilizations, then the primal one with the same three, the
 # dual and primal proximal ones with two new rows per component at each
-# point (intBPar3), as the Functions give [see BCfg-agg.txt], and the dual
-# proximal one that keeps every vertical item (intVrtMng 2).
+# point (intBPar3), as the Functions give [see BCfg-agg.txt], the dual
+# proximal one that keeps every vertical item (intVrtMng 2), and the dual
+# proximal one of BSCfg-cut.txt that sums the components into a single
+# group (dblCmpAggr 1).
 #
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -15,7 +17,7 @@ BlockSolverConfig     # exact type of the Configuration object
 
 1  # the BlockSolverConfig is a "differential" one
 
-9  # number of (the names of) Solver in this BlockSolverConfig
+10 # number of (the names of) Solver in this BlockSolverConfig
 
 # now all the names of the Solver - - - - - - - - - - - - - - - - - - - - - -
 BundleSolver          # 1st: dual, proximal
@@ -27,8 +29,9 @@ BundleSolver          # 6th: primal, doubly stabilized
 BundleSolver          # 7th: dual, proximal, two rows per point
 BundleSolver          # 8th: primal, proximal, two rows per point
 BundleSolver          # 9th: dual, proximal, vertical items kept
+BundleSolver          # 10th: dual, proximal, a single group
 
-9  # number of ComputeConfig in this BlockSolverConfig
+10 # number of ComputeConfig in this BlockSolverConfig
 
 # now all the ComputeConfig - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -318,6 +321,44 @@ intVrtMng       2     # never remove, free nor aggregate them
 
 # now all the double parameters
 # [none]
+
+0  # number of string parameters
+
+# now all the string parameters
+# [none]
+
+0  # number of vector-of-int parameters
+
+# now all the vector-of-int parameters
+# [none]
+
+0  # number of vector-of-double parameters
+
+# now all the vector-of-double parameters
+# [none]
+
+0  # number of vector-of-string parameters
+
+# now all the vector-of-string parameters
+# [none]
+
+# pointer to the "extra" Configuration
+*  # [none]
+
+# 10th ComputeConfig: dual, proximal, a single group  - - - - - - - - - - - -
+*BSCfg-cut.txt +
+
+1  # f_diff == 1 ==> only the entries below are changed
+
+0  # number of integer parameters
+
+# now all the integer parameters
+# [none]
+
+1  # number of double parameters
+
+# now all the double parameters
+dblCmpAggr      1     # all the components in one group
 
 0  # number of string parameters
 
