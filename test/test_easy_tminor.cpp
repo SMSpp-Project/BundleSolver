@@ -65,6 +65,23 @@
  * with X empty and kInfeasible with an inner variable that is free and has
  * a cost, whence \f$ L \equiv -\infty \f$.
  *
+ * Then the problem is the Lagrangian Dual of
+ * \f[
+ *   \min \{ k x + 2 w \,:\, k x + a w \geq 4 \,,\; x \in [ 0 , 1 ] \,,\;
+ *            w \in [ 0 , 10 ] \} \; ,
+ * \f]
+ * with k copies of a unit x, i.e., x in a sub-Block of weight k, and the
+ * row relaxed by y >= 0: the component of x and w is easy, and 4 y is a
+ * hard one. The term of x has the coefficient -k, i.e., that of the row
+ * times the constraints weight, as LagrangianDualSolver writes it, and the
+ * master problem must not apply the weight a second time. With the
+ * proximal and the cutting-plane master, which have the inner Block as it
+ * is, not a copy of it (bit 4 of intDoEasy), the bound has to be the
+ * optimum 6 with k = 2 and a = 1, then 5 after k becomes 3 (set_weight()
+ * and the coefficient of the term changed), then 7 after a becomes 1 / 2,
+ * a change of the term of the easy component alone, which the master
+ * problem has to see.
+ *
  * In each case, once BundleSolver is gone with its master problem, the
  * Variable of the easy component has to be active in what it was active in
  * before, and in nothing of the master; and each master problem solved with
@@ -196,6 +213,10 @@ class EasyProbe : public CDASolver {
   }
 
  void add_Modification( sp_Mod & mod ) override {}
+
+ // the weights are handled by the Solver that solves the master problem
+ bool handles_weight_change( void ) const override { return( true ); }
+ bool handles_constraints_weight( void ) const override { return( true ); }
 
  /// the number of master problems with a diagonal row of h() checked
  static inline long Checked = 0;
@@ -413,6 +434,109 @@ static bool solve_easy_only( int kind , std::size_t h , EasyRun & res )
  }
 
 /*--------------------------------------------------------------------------*/
+/// solves the problem with copies with the BundleSolver of \p cfg, changes
+/// it twice and solves it again each time; writes the three statuses and
+/// values [see the description of the cases at the top]
+
+struct CopyRun { int st[ 3 ]; double val[ 3 ]; };
+
+static void solve_easy_copies( const std::string & cfg , CopyRun & res )
+{
+ auto root = new AbstractBlock();
+ auto y = new ColVariable();
+ y->is_positive( true , eNoMod );   // the multiplier of a >= row
+ y->is_unitary( false , eNoMod );
+ root->add_static_variable( *y , "y" );
+
+ const auto box = []( AbstractBlock * b , ColVariable * v , double lo ,
+		      double up , const char * name ) {
+  auto bc = new BoxConstraint();
+  bc->set_variable( v , eNoMod );
+  bc->set_lhs( lo , eNoMod );
+  bc->set_rhs( up , eNoMod );
+  b->add_static_constraint( *bc , name );
+  };
+
+ // the units: the inner Block holds w and its sub-Block, of weight 2, x;
+ // the Lagrangian term has the coefficients of the row times the
+ // constraints weight, as LagrangianDualSolver writes them
+ auto inner = new AbstractBlock();
+ auto w = new ColVariable();
+ w->is_positive( false , eNoMod );
+ inner->add_static_variable( *w , "w" );
+ box( inner , w , 0 , 10 , "wbox" );
+ inner->set_objective( new FRealObjective( inner , new LinearFunction(
+			  LinearFunction::v_coeff_pair{ { w , 2 } } ) ) ,
+		       eNoMod );
+ inner->get_objective()->set_sense( Objective::eMin , eNoMod );
+
+ auto unit = new AbstractBlock( inner );
+ auto x = new ColVariable();
+ x->is_positive( false , eNoMod );
+ unit->add_static_variable( *x , "x" );
+ box( unit , x , 0 , 1 , "xbox" );
+ unit->set_objective( new FRealObjective( unit , new LinearFunction(
+			 LinearFunction::v_coeff_pair{ { x , 1 } } ) ) ,
+		      eNoMod );
+ unit->get_objective()->set_sense( Objective::eMin , eNoMod );
+ inner->add_nested_Block( unit );
+ unit->set_weight( 2 , eNoMod );
+
+ auto lbf = new LagBFunction( inner );
+ auto lf = new LinearFunction(
+		   LinearFunction::v_coeff_pair{ { x , -2 } , { w , -1 } } );
+ LagBFunction::v_dual_pair dp;
+ dp.emplace_back( y , lf );
+ lbf->set_dual_pairs( std::move( dp ) );
+
+ auto easy = new AbstractBlock( root );
+ auto eobj = new FRealObjective( easy , lbf );
+ eobj->set_sense( Objective::eMax , eNoMod );
+ easy->set_objective( eobj , eNoMod );
+ root->add_nested_Block( easy );
+
+ // the demand: the hard component h( y ) = 4 y
+ auto hard = new AbstractBlock( root );
+ auto PF = new PolyhedralFunction( PolyhedralFunction::VarVector{ y } ,
+				   MultiVector{ { 4 } } , RealVector{ 0 } ,
+				   BND , false );
+ auto hobj = new FRealObjective( hard , PF );
+ hobj->set_sense( Objective::eMax , eNoMod );
+ hard->set_objective( hobj , eNoMod );
+ root->add_nested_Block( hard );
+
+ auto bsc = dynamic_cast< BlockSolverConfig * >(
+                             Configuration::deserialize( cfg ) );
+ if( ! bsc ) {
+  cerr << "Error: " << cfg << " does not hold a BlockSolverConfig" << endl;
+  exit( 1 );
+  }
+ bsc->apply( root );
+
+ auto s = root->get_registered_solvers().front();
+ res.st[ 0 ] = s->compute( false );
+ res.val[ 0 ] = s->get_var_value();
+
+ // 3 copies of x: the weight and the coefficient of the term change
+ unit->set_weight( 3 );
+ lf->modify_coefficient( 0 , -3 );
+ res.st[ 1 ] = s->compute( false );
+ res.val[ 1 ] = s->get_var_value();
+
+ // w gives half: only the term of an easy component changes
+ lf->modify_coefficient( 1 , -0.5 );
+ res.st[ 2 ] = s->compute( false );
+ res.val[ 2 ] = s->get_var_value();
+
+ bsc->clear();
+ bsc->apply( root );
+ delete bsc;
+
+ eobj->set_function( nullptr , eNoMod , true );
+ delete root;
+ }
+
+/*--------------------------------------------------------------------------*/
 
 int main( int argc , char ** argv )
 {
@@ -512,6 +636,22 @@ int main( int argc , char ** argv )
   check( r.st == Solver::kInfeasible ,
          "every component easy, L = -inf, intMPStbl " + std::to_string( i ) +
          ": status " + std::to_string( r.st ) );
+  }
+
+ // the copies: 6, 5 and 7 [see solve_easy_copies()], with the proximal
+ // and the cutting-plane master
+ CopyRun c;
+ const double opt[ 3 ] = { 6 , 5 , 7 };
+ const char * what[ 3 ] = { "2 copies" , "3 copies" , "half w" };
+ for( const std::string cfg : { "BSPar-easy.txt" , "BSPar-easy-cp.txt" } ) {
+  solve_easy_copies( cfg , c );
+  for( int k = 0 ; k < 3 ; ++k )
+   check( ( c.st[ k ] == Solver::kOK ) &&
+	  ( std::abs( c.val[ k ] - opt[ k ] ) <= 1e-6 ) ,
+	  std::string( "easy component with copies, " ) + what[ k ] + ", " +
+	  cfg + ": status " + std::to_string( c.st[ k ] ) + ", value " +
+	  std::to_string( c.val[ k ] ) + " against " +
+	  std::to_string( opt[ k ] ) );
   }
 
  check( ( EasyProbe::Checked > 0 ) && ( EasyProbe::Bad == 0 ) ,
