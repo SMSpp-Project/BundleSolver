@@ -422,7 +422,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reaches the master, which kept the old ones and could end with a wrong
   bound; `easy_tminor_test` checks it, with copies of a unit in an easy
   component whose number and Lagrangian term change between two calls, and
-  with a change of the term of an easy component alone
+  with a change of the term of an easy component alone, each with the inner
+  `Block` in the master and with a sized copy of it (bit 4 of `intDoEasy`,
+  `BSPar-easy-copy.txt` and `BSPar-easy-cp-copy.txt`)
 
 - under the pure level stabilization with lambda fixed to 1 (an easy
   component that is not scaled, see bits 3 and 4 of `intDoEasy`), when the
