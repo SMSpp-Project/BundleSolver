@@ -209,8 +209,11 @@ public:
   *   that of intMaxThread, at most that of the hard components unless some
   *   of these are groups [see C05SumFunction], whose members are then
   *   evaluated on the same threads. When the process cannot create them
-  *   (std::system_error), InnerLoop() is the sequential one of BundleSolver
-  *   and the members of the groups are evaluated one at a time;
+  *   all (std::system_error), the inner loop runs on those it could create,
+  *   whose number is kept and never asked again until intMaxThread is set
+  *   anew, and when it could create none InnerLoop() is the sequential one
+  *   of BundleSolver and the members of the groups are evaluated one at a
+  *   time;
   *
   * - intParFrm [0]: the formulation of the parallel InnerLoop(), see the
   *                  documentation of the enum value intParFrm. */
@@ -219,6 +222,7 @@ public:
   if( par == intMaxThread ) {
    MaxThreadPar = value;
    MaxThread = value == 1 ? 0 : Index( max_thread( value ) );
+   ThreadCap = Inf< Index >();  // the process may create them now
    }
   else
    if( par == intParFrm )
@@ -413,6 +417,10 @@ public:
  class EvalPool {
  public:
 
+  /// starts n threads, or as many as the process can create, at least 1
+  /** When the process cannot create the i-th thread (std::system_error) the
+   * pool keeps the i - 1 it has, and size() says how many; with none, the
+   * exception leaves the constructor. */
   explicit EvalPool( Index n );
 
   ~EvalPool();
@@ -456,8 +464,15 @@ public:
 
  std::unique_ptr< EvalPool > f_pool;  ///< the threads, once they are needed
 
+ /// the threads the process could create, Inf< Index >() if not known
+ Index ThreadCap = Inf< Index >();
+
  /// returns f_pool, (re)started if it has fewer than n threads
- EvalPool & get_pool( Index n );
+ /** f_pool is (re)started with n threads, at most ThreadCap of them; when
+  * the process cannot create them all, f_pool keeps those it has created
+  * and ThreadCap becomes their number, so that the next calls ask for no
+  * more. nullptr when it cannot create any. */
+ EvalPool * get_pool( Index n );
 
 /*--------------------------------------------------------------------------*/
 

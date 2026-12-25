@@ -77,6 +77,12 @@ code 77 as well.
   which are deleted, each value against that of a `BundleSolver` attached
   to the changed `Block` only (Gurobi).
 
+- `thread_limit_test` solves with the `ParallelBundleSolver` of
+  `BSPar-par.txt` under a limit on the address space that leaves the
+  process a single thread, which has to give the value and the iterations
+  of the `BundleSolver` and to be kept by the pool, and under one on the
+  processes that leaves none (HiGHS; POSIX only).
+
 - `integer_test` solves the bundle with a mixed-integer master problem
   [see `intIntVars`] against the same problem written as one mixed-integer
   program (HiGHS).

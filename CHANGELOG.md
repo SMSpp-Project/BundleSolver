@@ -416,11 +416,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the `Block` by an exception, which left it locked forever (by the
   `BlockLock` of SMS++); `set_Block_lock_test` checks it
 
-- `ParallelBundleSolver` runs the sequential inner loop, and evaluates the
-  members of the groups one at a time, when the process cannot create the
-  threads of its pool (`std::system_error`); before, the threads created
-  before the failure were left joinable and the process ended in
-  `std::terminate()`
+- `ParallelBundleSolver` runs on the threads of its pool that the process
+  can create (`std::system_error` on the next one), and keeps their number,
+  which it asks no more of until `intMaxThread` is set again; with none, it
+  runs the sequential inner loop and evaluates the members of the groups
+  one at a time. Before, the threads created before the failure were left
+  joinable and the process ended in `std::terminate()`, or, once that was
+  avoided, they were created and joined again at each iteration;
+  `thread_limit_test` (CMake on POSIX and makefile) solves under a limit
+  on the address space that leaves a single thread and under one on the
+  processes that leaves none
 
 - `BundleSolver::compute()` called within itself gives the mutex of the
   Solver back before it throws `std::logic_error`, while it kept it, and

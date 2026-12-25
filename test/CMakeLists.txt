@@ -135,6 +135,24 @@ if (TARGET SMS++::MILPSolver)
     set_tests_properties(pool_removed_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
+# ----- the threads the process cannot create ------------------------------- #
+# The ParallelBundleSolver of BSPar-par.txt under a limit on the address space
+# that leaves a single thread, and under one on the processes that leaves
+# none; the limits are POSIX ones [see test_thread_limit.cpp]
+if (TARGET SMS++::MILPSolver AND UNIX)
+    add_executable(thread_limit_test test_thread_limit.cpp)
+    target_link_libraries(thread_limit_test PRIVATE
+                          SMS++::BundleSolver
+                          SMS++::MILPSolver)
+    # it reads BSPar-par.txt, BSCfg-par.txt, BSCfg-int.txt, MPBCfg-int.txt and
+    # MILPCfg-int.txt from the working directory, and it is skipped without
+    # HiGHS
+    add_test(NAME thread_limit_test
+             COMMAND thread_limit_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(thread_limit_test PROPERTIES SKIP_RETURN_CODE 77)
+endif ()
+
 # ----- the integer Variable [see intIntVars] ------------------------------- #
 # The bundle with a mixed-integer master against the same problem written out
 # as one mixed-integer program, both solved by HiGHS

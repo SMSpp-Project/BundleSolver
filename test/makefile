@@ -23,7 +23,7 @@ NAME = $(MLNAME) zeroth_quadratic_test zeroth_quadratic_e2e_test \
 	cutoff_test linear_constraints_test easy_tminor_test partial_dual_test \
 	time_limit_test mp_recovery_test aggregation_test \
 	recovery_master_test tscale_test value_estimate_test \
-	set_Block_lock_test
+	set_Block_lock_test thread_limit_test
 
 # basic directory
 DIR = .
@@ -129,6 +129,9 @@ $(DIR)/reattach_test: $(MOBJ) $(DIR)/test_reattach.o
 $(DIR)/pool_removed_test: $(MOBJ) $(DIR)/test_pool_removed.o
 	$(CC) -o $@ $(DIR)/test_pool_removed.o $(MOBJ) $(MLIB) $(SW)
 
+$(DIR)/thread_limit_test: $(MOBJ) $(DIR)/test_thread_limit.o
+	$(CC) -o $@ $(DIR)/test_thread_limit.o $(MOBJ) $(MLIB) $(SW)
+
 $(DIR)/integer_test: $(MOBJ) $(DIR)/test_integer.o
 	$(CC) -o $@ $(DIR)/test_integer.o $(MOBJ) $(MLIB) $(SW)
 
@@ -204,6 +207,9 @@ $(DIR)/test_reattach.o: $(DIR)/test_reattach.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 $(DIR)/test_pool_removed.o: $(DIR)/test_pool_removed.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_thread_limit.o: $(DIR)/test_thread_limit.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 $(DIR)/test_integer.o: $(DIR)/test_integer.cpp $(MH)
