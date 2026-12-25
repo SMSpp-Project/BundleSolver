@@ -75,8 +75,9 @@
  * hard one. The term of x has the coefficient -k, i.e., that of the row
  * times the constraints weight, as LagrangianDualSolver writes it, and the
  * master problem must not apply the weight a second time. With the
- * proximal and the cutting-plane master, which have the inner Block as it
- * is, not a copy of it (bit 4 of intDoEasy), the bound has to be the
+ * proximal and the cutting-plane master, each with the inner Block as it
+ * is and with a copy of it sized by lambda (bit 4 of intDoEasy), whose
+ * sub-Block has the weight of the original, the bound has to be the
  * optimum 6 with k = 2 and a = 1, then 5 after k becomes 3 (set_weight()
  * and the coefficient of the term changed), then 7 after a becomes 1 / 2,
  * a change of the term of the easy component alone, which the master
@@ -90,9 +91,11 @@
  * is the 0-th hard one [see MasterProblemBlock::get_FiBLambda()].
  *
  * The configuration of BundleSolver is read from BSPar-easy.txt, from
- * BSPar-easy-cp.txt for the cutting-plane master and from
- * BSPar-easy-stbl.txt, which has one BundleSolver per stabilization, for
- * L() alone; that of its master problem from MPBCfg-easy.txt.
+ * BSPar-easy-cp.txt for the cutting-plane master, from BSPar-easy-copy.txt
+ * and BSPar-easy-cp-copy.txt for the two with a copy of the inner Block,
+ * and from BSPar-easy-stbl.txt, which has one BundleSolver per
+ * stabilization, for L() alone; that of its master problem from
+ * MPBCfg-easy.txt.
  *
  * \author Donato Meoli \n
  *         Dipartimento di Informatica \n
@@ -438,18 +441,23 @@ static bool solve_easy_only( int kind , std::size_t h , EasyRun & res )
 /// it twice and solves it again each time; writes the three statuses and
 /// values [see the description of the cases at the top]
 
-struct CopyRun { int st[ 3 ]; double val[ 3 ]; };
+struct CopyRun
+{
+ int st[ 3 ];
+ double val[ 3 ];
+ };
 
 static void solve_easy_copies( const std::string & cfg , CopyRun & res )
 {
  auto root = new AbstractBlock();
  auto y = new ColVariable();
- y->is_positive( true , eNoMod );   // the multiplier of a >= row
+ y->is_positive( true , eNoMod );  // the multiplier of a >= row
  y->is_unitary( false , eNoMod );
  root->add_static_variable( *y , "y" );
 
  const auto box = []( AbstractBlock * b , ColVariable * v , double lo ,
-		      double up , const char * name ) {
+		      double up ,
+		      const char * name ) {
   auto bc = new BoxConstraint();
   bc->set_variable( v , eNoMod );
   bc->set_lhs( lo , eNoMod );
@@ -465,9 +473,11 @@ static void solve_easy_copies( const std::string & cfg , CopyRun & res )
  w->is_positive( false , eNoMod );
  inner->add_static_variable( *w , "w" );
  box( inner , w , 0 , 10 , "wbox" );
- inner->set_objective( new FRealObjective( inner , new LinearFunction(
-			  LinearFunction::v_coeff_pair{ { w , 2 } } ) ) ,
-		       eNoMod );
+ inner->set_objective(
+   new FRealObjective(
+     inner ,
+     new LinearFunction( LinearFunction::v_coeff_pair{ { w , 2 } } ) ) ,
+   eNoMod );
  inner->get_objective()->set_sense( Objective::eMin , eNoMod );
 
  auto unit = new AbstractBlock( inner );
@@ -475,16 +485,18 @@ static void solve_easy_copies( const std::string & cfg , CopyRun & res )
  x->is_positive( false , eNoMod );
  unit->add_static_variable( *x , "x" );
  box( unit , x , 0 , 1 , "xbox" );
- unit->set_objective( new FRealObjective( unit , new LinearFunction(
-			 LinearFunction::v_coeff_pair{ { x , 1 } } ) ) ,
-		      eNoMod );
+ unit->set_objective(
+   new FRealObjective(
+     unit , new LinearFunction( LinearFunction::v_coeff_pair{ { x , 1 } } ) ) ,
+   eNoMod );
  unit->get_objective()->set_sense( Objective::eMin , eNoMod );
  inner->add_nested_Block( unit );
  unit->set_weight( 2 , eNoMod );
 
  auto lbf = new LagBFunction( inner );
- auto lf = new LinearFunction(
-		   LinearFunction::v_coeff_pair{ { x , -2 } , { w , -1 } } );
+ auto lf =
+   new LinearFunction( LinearFunction::v_coeff_pair{ { x , -2 } ,
+						     { w , -1 } } );
  LagBFunction::v_dual_pair dp;
  dp.emplace_back( y , lf );
  lbf->set_dual_pairs( std::move( dp ) );
@@ -497,16 +509,17 @@ static void solve_easy_copies( const std::string & cfg , CopyRun & res )
 
  // the demand: the hard component h( y ) = 4 y
  auto hard = new AbstractBlock( root );
- auto PF = new PolyhedralFunction( PolyhedralFunction::VarVector{ y } ,
-				   MultiVector{ { 4 } } , RealVector{ 0 } ,
-				   BND , false );
+ auto PF =
+   new PolyhedralFunction( PolyhedralFunction::VarVector{ y } ,
+			   MultiVector{ { 4 } } , RealVector{ 0 } , BND ,
+			   false );
  auto hobj = new FRealObjective( hard , PF );
  hobj->set_sense( Objective::eMax , eNoMod );
  hard->set_objective( hobj , eNoMod );
  root->add_nested_Block( hard );
 
- auto bsc = dynamic_cast< BlockSolverConfig * >(
-                             Configuration::deserialize( cfg ) );
+ auto bsc =
+   dynamic_cast< BlockSolverConfig * >( Configuration::deserialize( cfg ) );
  if( ! bsc ) {
   cerr << "Error: " << cfg << " does not hold a BlockSolverConfig" << endl;
   exit( 1 );
@@ -639,19 +652,21 @@ int main( int argc , char ** argv )
   }
 
  // the copies: 6, 5 and 7 [see solve_easy_copies()], with the proximal
- // and the cutting-plane master
+ // and the cutting-plane master, with the inner Block and with a copy
  CopyRun c;
  const double opt[ 3 ] = { 6 , 5 , 7 };
  const char * what[ 3 ] = { "2 copies" , "3 copies" , "half w" };
- for( const std::string cfg : { "BSPar-easy.txt" , "BSPar-easy-cp.txt" } ) {
+ for( const std::string cfg :
+      { "BSPar-easy.txt" , "BSPar-easy-cp.txt" , "BSPar-easy-copy.txt" ,
+	"BSPar-easy-cp-copy.txt" } ) {
   solve_easy_copies( cfg , c );
   for( int k = 0 ; k < 3 ; ++k )
    check( ( c.st[ k ] == Solver::kOK ) &&
-	  ( std::abs( c.val[ k ] - opt[ k ] ) <= 1e-6 ) ,
+	    ( std::abs( c.val[ k ] - opt[ k ] ) <= 1e-6 ) ,
 	  std::string( "easy component with copies, " ) + what[ k ] + ", " +
-	  cfg + ": status " + std::to_string( c.st[ k ] ) + ", value " +
-	  std::to_string( c.val[ k ] ) + " against " +
-	  std::to_string( opt[ k ] ) );
+	    cfg + ": status " + std::to_string( c.st[ k ] ) + ", value " +
+	    std::to_string( c.val[ k ] ) + " against " +
+	    std::to_string( opt[ k ] ) );
   }
 
  check( ( EasyProbe::Checked > 0 ) && ( EasyProbe::Bad == 0 ) ,
