@@ -423,9 +423,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one at a time. Before, the threads created before the failure were left
   joinable and the process ended in `std::terminate()`, or, once that was
   avoided, they were created and joined again at each iteration;
-  `thread_limit_test` (CMake on POSIX and makefile) solves under a limit
-  on the address space that leaves a single thread and under one on the
-  processes that leaves none
+  `thread_limit_test` (CMake and makefile, only where the compiler finds
+  `<sys/resource.h>`, which Windows does not have, MSYS2 included, while
+  the makefile built it everywhere and failed under MSYS2) solves under a
+  limit on the address space that leaves a single thread and under one on
+  the processes that leaves none
 
 - `num_outstanding_Modification()` reads the queue of the `Modification`
   under its active lock, as `mod_outstanding()` does, while the threads that

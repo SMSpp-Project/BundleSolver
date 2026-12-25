@@ -81,7 +81,7 @@ code 77 as well.
   `BSPar-par.txt` under a limit on the address space that leaves the
   process a single thread, which has to give the value and the iterations
   of the `BundleSolver` and to be kept by the pool, and under one on the
-  processes that leaves none (HiGHS; POSIX only).
+  processes that leaves none (HiGHS; only where `<sys/resource.h>` is).
 
 - `integer_test` solves the bundle with a mixed-integer master problem
   [see `intIntVars`] against the same problem written as one mixed-integer

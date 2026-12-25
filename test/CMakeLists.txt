@@ -138,8 +138,11 @@ endif ()
 # ----- the threads the process cannot create ------------------------------- #
 # The ParallelBundleSolver of BSPar-par.txt under a limit on the address space
 # that leaves a single thread, and under one on the processes that leaves
-# none; the limits are POSIX ones [see test_thread_limit.cpp]
-if (TARGET SMS++::MILPSolver AND UNIX)
+# none; the limits are set by setrlimit() of <sys/resource.h> [see
+# test_thread_limit.cpp], which Windows does not have, MSYS2 included
+include(CheckIncludeFileCXX)
+check_include_file_cxx(sys/resource.h BundleSolver_HAVE_SYS_RESOURCE_H)
+if (TARGET SMS++::MILPSolver AND BundleSolver_HAVE_SYS_RESOURCE_H)
     add_executable(thread_limit_test test_thread_limit.cpp)
     target_link_libraries(thread_limit_test PRIVATE
                           SMS++::BundleSolver

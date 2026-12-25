@@ -23,7 +23,7 @@ NAME = $(MLNAME) zeroth_quadratic_test zeroth_quadratic_e2e_test \
 	cutoff_test linear_constraints_test easy_tminor_test partial_dual_test \
 	time_limit_test mp_recovery_test aggregation_test \
 	recovery_master_test tscale_test value_estimate_test \
-	set_Block_lock_test thread_limit_test
+	set_Block_lock_test
 
 # basic directory
 DIR = .
@@ -128,6 +128,16 @@ $(DIR)/reattach_test: $(MOBJ) $(DIR)/test_reattach.o
 
 $(DIR)/pool_removed_test: $(MOBJ) $(DIR)/test_pool_removed.o
 	$(CC) -o $@ $(DIR)/test_pool_removed.o $(MOBJ) $(MLIB) $(SW)
+
+# the limits on the threads and on the address space of a process, set by
+# setrlimit() of <sys/resource.h>, which Windows does not have, MSYS2
+# included [see test_thread_limit.cpp]
+RLIMIT_PRESENT := $(shell $(CC) -E -x c++ -include sys/resource.h \
+	/dev/null > /dev/null 2>&1 && echo yes)
+ifneq ($(RLIMIT_PRESENT),)
+    NAME += thread_limit_test
+debug debug_asan release: $(DIR)/thread_limit_test
+endif
 
 $(DIR)/thread_limit_test: $(MOBJ) $(DIR)/test_thread_limit.o
 	$(CC) -o $@ $(DIR)/test_thread_limit.o $(MOBJ) $(MLIB) $(SW)
