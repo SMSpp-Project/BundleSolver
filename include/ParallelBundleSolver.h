@@ -208,7 +208,9 @@ public:
   *   next, so that no thread is created per evaluation; their number is
   *   that of intMaxThread, at most that of the hard components unless some
   *   of these are groups [see C05SumFunction], whose members are then
-  *   evaluated on the same threads;
+  *   evaluated on the same threads. When the process cannot create them
+  *   (std::system_error), InnerLoop() is the sequential one of BundleSolver
+  *   and the members of the groups are evaluated one at a time;
   *
   * - intParFrm [0]: the formulation of the parallel InnerLoop(), see the
   *                  documentation of the enum value intParFrm. */

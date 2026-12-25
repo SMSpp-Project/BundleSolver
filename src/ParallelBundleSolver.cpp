@@ -26,6 +26,8 @@
 
 #include <iomanip>
 
+#include <system_error>
+
 /*--------------------------------------------------------------------------*/
 /*-------------------------------- MACROS ----------------------------------*/
 /*--------------------------------------------------------------------------*/
@@ -158,12 +160,20 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
    * so that no thread of the pool is ever held doing nothing and the
    * members cannot be starved by the components. */
 
-  if( each > 1 )
-   get_pool( MaxThread );
+  // when the process cannot create the threads (std::system_error), the
+  // members are evaluated one at a time
+  bool pooled = ( each > 1 );
+  if( pooled )
+   try {
+    get_pool( MaxThread );
+    }
+   catch( const std::system_error & ) {
+    pooled = false;
+    }
 
   for( auto & group : v_groups ) {
-   group->set_members_at_once( each );
-   if( each > 1 )
+   group->set_members_at_once( pooled ? each : 1 );
+   if( pooled )
     group->set_member_runner( [ this ]( ThinComputeInterface * f ,
                                        bool cv ) {
                                return( f_pool->submit( f , cv , InINF ) );
@@ -179,6 +189,15 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
  // when no evaluation would ever end) the base version is the one to run
  if( ( NrFi - NrEasy <= 1 ) || ( MaxThread == 0 ) )
   return( BundleSolver::InnerLoop( extrastep , all ) );
+
+ // the threads are made before anything is done: when the process cannot
+ // create them (std::system_error), the inner loop is the sequential one
+ try {
+  get_pool( std::min( MaxThread , NrFi - NrEasy ) );
+  }
+ catch( const std::system_error & ) {
+  return( BundleSolver::InnerLoop( extrastep , all ) );
+  }
 
  // every component in the order of the sequential version [see the header]
  if( all )
@@ -776,32 +795,48 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
 ParallelBundleSolver::EvalPool::EvalPool( Index n )
 {
  v_thread.reserve( n );
- for( Index i = 0 ; i < n ; ++i )
-  v_thread.emplace_back( [ this ]() {
-   for( ; ; ) {
-    Job job;
-    {
-     std::unique_lock< std::mutex > lock( f_mutex );
-     f_job_cv.wait( lock , [ this ]() {
-                              return( f_stop || ( ! q_job.empty() ) );
-                              } );
-     if( q_job.empty() )  // f_stop and nothing left to run
-      return;
-     job = std::move( q_job.front() );
-     q_job.pop_front();
-     }
-
-    job.task();  // the outcome, exception included, goes in the future
-
-    if( job.tag != InINF ) {
+ // a thread that cannot be created (std::system_error) ends those that have
+ // been before the exception leaves: the destructor is not called on an
+ // object whose constructor throws, and a joinable std::thread destroyed
+ // ends the process
+ try {
+  for( Index i = 0 ; i < n ; ++i )
+   v_thread.emplace_back( [ this ]() {
+    for( ; ; ) {
+     Job job;
      {
-      std::lock_guard< std::mutex > lock( f_mutex );
-      q_done.push_back( job.tag );
+      std::unique_lock< std::mutex > lock( f_mutex );
+      f_job_cv.wait( lock , [ this ]() {
+                               return( f_stop || ( ! q_job.empty() ) );
+                               } );
+      if( q_job.empty() )  // f_stop and nothing left to run
+       return;
+      job = std::move( q_job.front() );
+      q_job.pop_front();
       }
-     f_done_cv.notify_one();
+
+     job.task();  // the outcome, exception included, goes in the future
+
+     if( job.tag != InINF ) {
+      {
+       std::lock_guard< std::mutex > lock( f_mutex );
+       q_done.push_back( job.tag );
+       }
+      f_done_cv.notify_one();
+      }
      }
-    }
-   } );
+    } );
+  }
+ catch( ... ) {
+  {
+   std::lock_guard< std::mutex > lock( f_mutex );
+   f_stop = true;
+   }
+  f_job_cv.notify_all();
+  for( auto & t : v_thread )
+   t.join();
+  throw;
+  }
  }
 
 /*--------------------------------------------------------------------------*/

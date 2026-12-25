@@ -380,6 +380,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ParallelBundleSolver` runs the sequential inner loop, and evaluates the
+  members of the groups one at a time, when the process cannot create the
+  threads of its pool (`std::system_error`); before, the threads created
+  before the failure were left joinable and the process ended in
+  `std::terminate()`
+
 - `BundleSolver::compute()` called within itself gives the mutex of the
   Solver back before it throws `std::logic_error`, while it kept it, and
   the mutex, which is recursive, stayed locked after the outer call, so
