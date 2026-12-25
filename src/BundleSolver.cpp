@@ -11062,6 +11062,13 @@ void BundleSolver::process_outstanding_Modification( void )
  bool lc_chgd = false;  // true if the linear Constraint change
  bool qf_vars = false;  // true if the Variable of f_qf change
 
+ // the easy components that have got a Variable already in the master, or
+ // whose Lagrangian term of it has changed; their terms go in its coupling
+ // row after the 4th loop, with the local index the Variable has in the
+ // component at that point, since a later Modification of the same batch may
+ // have removed it again or moved it
+ std::vector< std::pair< Index , ColVariable * > > easy_gains;
+
  // the 0-th component has changed in a way that is not a shift: its value,
  // the best value and the global lower bounds are no longer known; this is
  // a change of its coefficients, but also the addition of a Variable, after
@@ -11184,7 +11191,11 @@ void BundleSolver::process_outstanding_Modification( void )
     // The FunctionMod produced by the retained owner only tells BundleSolver
     // that its cached function values may be stale; FModChg() above has
     // already handled that. Easy components have no bundle/global-pool
-    // bookkeeping.
+    // bookkeeping. The Lagrangian terms are not in the inner Block, though:
+    // the master has copies of their coefficients, to be written again.
+    if( const auto ttmod = memo_pointer_cast< C05FunctionModRngd >( tmod ) )
+     for( auto p : ttmod->vars() )
+      easy_gains.emplace_back( wFi , static_cast< ColVariable * >( p ) );
     to_delete = true;
     continue;
     }
@@ -11492,7 +11503,8 @@ void BundleSolver::process_outstanding_Modification( void )
   MasterPB->set_linear_constraints( {} , {} , {} );
   }
 
- if( v_mod_tmp.empty() ) {  // no more Modification to process
+ // no more Modification to process, nor terms of easy components to write
+ if( v_mod_tmp.empty() && easy_gains.empty() ) {
   rebind_host();
   if( lc_chgd )
    read_lc_again();
@@ -12091,12 +12103,6 @@ void BundleSolver::process_outstanding_Modification( void )
  // of the Variable, which is done at the end of the batch [see easy_gains];
  // and if the Variable is not 0 in the stability centre the value of the
  // component there is no longer known
- //
- // the easy components that have got a Variable already in the master; their
- // terms go in its coupling row after the 4th loop, with the local index the
- // Variable has in the component at that point, since a later Modification
- // of the same batch may have removed it again or moved it
- std::vector< std::pair< Index , ColVariable * > > easy_gains;
 
  const auto gain_local_var = [ & ]( Index h , Index g , ColVariable * p ) {
   if( NrEasy && IsEasy[ h ] )
@@ -12690,23 +12696,25 @@ void BundleSolver::process_outstanding_Modification( void )
   MasterPB->set_easy_local2global( easy_local2global );
   }
 
- // the easy components that have got a Variable already in the master, and
- // still have it, get their terms in its coupling row [see easy_gains]
+ // the easy components that have got a Variable already in the master, or
+ // whose term of it has changed, and still have it, get their terms in its
+ // coupling row [see easy_gains]
  if( MasterPB && ( ! easy_gains.empty() ) ) {
   std::sort( easy_gains.begin() , easy_gains.end() );
   easy_gains.erase( std::unique( easy_gains.begin() , easy_gains.end() ) ,
                     easy_gains.end() );
   for( const auto & [ h , p ] : easy_gains ) {
    const auto li = v_c05f[ h ]->is_active( p );
-   const auto it = Lambda2Idx.find( p );
-   if( ( li >= v_c05f[ h ]->get_num_active_var() ) ||
-       ( it == Lambda2Idx.end() ) || ( it->second >= NumVar ) )
+   if( li >= v_c05f[ h ]->get_num_active_var() )
+    continue;
+   const Index g = f_sparse_lambda ? v_local2global[ h ][ li ] : li;
+   if( g >= NumVar )
     continue;
    Index easy_id = 0;  // the position of h among the easy components
    for( Index k = 0 ; k < h ; ++k )
     if( IsEasy[ k ] )
      ++easy_id;
-   MasterPB->add_easy_coupling( easy_id , it->second , li );
+   MasterPB->add_easy_coupling( easy_id , g , li );
    }
   }
 

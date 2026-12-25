@@ -418,6 +418,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scoped lock, while it was left held and every later `add_Modification()`
   spun forever
 
+- a change of the coefficients of a Lagrangian term of an easy component
+  reaches the master, which kept the old ones and could end with a wrong
+  bound
+
 - under the pure level stabilization with lambda fixed to 1 (an easy
   component that is not scaled, see bits 3 and 4 of `intDoEasy`), when the
   master is a proximal one that no level changes [see `LevelIsProximal()`],
