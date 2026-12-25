@@ -821,9 +821,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   next LP was infeasible; the other components keep their bundle
 
 - `BundleSolver` puts exactly on a finite bound of a variable the new point
-  $\lambda + d$ that lies within its rounding, i.e., not farther than
-  $4 \epsilon (|\lambda_i| + |d_i|)$ from it: a multiplier that the master
-  problem put on its bound 0 came out as $2^{-50}$, and a `LagBFunction`
+  `lambda + d` that lies within its rounding, i.e., not farther than
+  `4 eps (|lambda_i| + |d_i|)` from it: a multiplier that the master
+  problem put on its bound 0 came out as `2^-50`, and a `LagBFunction`
   wrote it into the Lagrangian costs of the inner `Block`
 
 - `BundleSolver` keeps t at `dbltEmpty` while some hard component has no
