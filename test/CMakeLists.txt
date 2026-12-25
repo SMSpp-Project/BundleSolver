@@ -91,6 +91,10 @@ add_executable(m1_m2_test test_m1_m2.cpp)
 target_link_libraries(m1_m2_test PRIVATE SMS++::BundleSolver)
 add_test(NAME m1_m2_test COMMAND m1_m2_test)
 
+add_executable(compute_lock_test test_compute_lock.cpp)
+target_link_libraries(compute_lock_test PRIVATE SMS++::BundleSolver)
+add_test(NAME compute_lock_test COMMAND compute_lock_test)
+
 # ----- a BundleSolver moved from Block to Block ---------------------------- #
 # One BundleSolver carried across Block with different 0-th components, each
 # value against that of a BundleSolver attached to that Block only

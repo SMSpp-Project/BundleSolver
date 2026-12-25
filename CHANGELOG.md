@@ -380,6 +380,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `BundleSolver::compute()` called within itself gives the mutex of the
+  Solver back before it throws `std::logic_error`, while it kept it, and
+  the mutex, which is recursive, stayed locked after the outer call, so
+  that every other thread waited for it forever; the checks before the
+  iterations start give it back by a scoped lock, and `compute_lock_test`
+  checks that another thread can lock the `BundleSolver` after each of them
+
 - the count R of the line `vertical:` of the log (`regenerated` of
   `get_vertical_stats()`) took for the same two vertical items that differ
   in the signs of an even number of coefficients, as the hash of their

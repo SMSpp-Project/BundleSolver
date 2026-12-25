@@ -18,7 +18,8 @@
 # module name: the testers that need Torch, then all the others
 MLNAME = BundleSolverML_test LSTMBlock_test BundleSolverMLCheckpoint_test
 NAME = $(MLNAME) zeroth_quadratic_test zeroth_quadratic_e2e_test \
-	xref_tol_test m1_m2_test reattach_test pool_removed_test integer_test \
+	xref_tol_test m1_m2_test compute_lock_test reattach_test \
+	pool_removed_test integer_test \
 	cutoff_test linear_constraints_test easy_tminor_test partial_dual_test \
 	time_limit_test mp_recovery_test aggregation_test \
 	recovery_master_test tscale_test value_estimate_test
@@ -118,6 +119,9 @@ $(DIR)/xref_tol_test: $(MOBJ) $(DIR)/test_xref_tol.o
 $(DIR)/m1_m2_test: $(MOBJ) $(DIR)/test_m1_m2.o
 	$(CC) -o $@ $(DIR)/test_m1_m2.o $(MOBJ) $(MLIB) $(SW)
 
+$(DIR)/compute_lock_test: $(MOBJ) $(DIR)/test_compute_lock.o
+	$(CC) -o $@ $(DIR)/test_compute_lock.o $(MOBJ) $(MLIB) $(SW)
+
 $(DIR)/reattach_test: $(MOBJ) $(DIR)/test_reattach.o
 	$(CC) -o $@ $(DIR)/test_reattach.o $(MOBJ) $(MLIB) $(SW)
 
@@ -187,6 +191,9 @@ $(DIR)/test_xref_tol.o: $(DIR)/test_xref_tol.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 $(DIR)/test_m1_m2.o: $(DIR)/test_m1_m2.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_compute_lock.o: $(DIR)/test_compute_lock.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 $(DIR)/test_reattach.o: $(DIR)/test_reattach.cpp $(MH)

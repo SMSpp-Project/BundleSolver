@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
 #include <numeric>
 #include <random>
 
@@ -559,7 +560,10 @@ int BundleSolver::compute( bool changedvars )
  // ensure no concurrent accesses - - - - - - - - - - - - - - - - - - - - - -
  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
- lock();                        // ... either from other threads
+ // ... either from other threads; the mutex is given back by guard if a
+ // check below throws, and by leave or at BundleSolver_error_return once
+ // guard has released it
+ std::unique_lock< std::recursive_mutex > guard( f_mutex );
 
  if( Result == kStillRunning )  // ... or from the same
   throw( std::logic_error( "BundleSolver::compute() called within itself" )
@@ -570,17 +574,16 @@ int BundleSolver::compute( bool changedvars )
  // and the one of the previous call goes [see forget_estimate_bounds()]
  f_est_LB = std::exchange( f_est_next , - Inf< VarValue >() );
 
- if( std::abs( m1 ) > m2 ) {  // outside the convergence theory
-  f_mutex.unlock();
+ if( std::abs( m1 ) > m2 )  // outside the convergence theory
   throw( std::invalid_argument( "BundleSolver::compute: "
                                 "| m1 | must be <= m2" ) );
-  }
 
  // basic sanity checks - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
  if( ! f_Block ) {    // no Block is there to compute
   Result = kBlockLocked;
+  guard.release();
 
   BundleSolver_error_return:
   f_mutex.unlock();  // unlock the mutex
@@ -589,10 +592,12 @@ int BundleSolver::compute( bool changedvars )
 
  if( MaxIter == 0 ) {  // no iteration must be performed
   Result = kStopIter;
+  guard.release();
   goto BundleSolver_error_return;
   }
 
  Result = kStillRunning;    // still working
+ guard.release();           // from now on leave gives the mutex back
 
  // an exception (say, of a component) ends the call as an error, and leaves
  // the BundleSolver unlocked, so that the next call is not taken for one

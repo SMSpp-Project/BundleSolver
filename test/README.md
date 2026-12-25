@@ -59,7 +59,9 @@ code 77 as well.
 
 - `xref_tol_test` checks `dblMPXRefTol`: its default, its name, the values
   it refuses; `m1_m2_test` checks that the condition | m1 | <= m2 on
-  `dblm1` and `dblm2`, set in either order, is checked by `compute()`.
+  `dblm1` and `dblm2`, set in either order, is checked by `compute()`;
+  `compute_lock_test` checks that `compute()` gives the mutex back when it
+  throws before iterating (called within itself, or | m1 | > m2).
 
 - `reattach_test` carries one `BundleSolver` across `Block` with different
   0-th components, each value against that of a `BundleSolver` attached to
