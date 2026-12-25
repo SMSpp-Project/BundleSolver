@@ -11053,6 +11053,7 @@ void BundleSolver::reset_bundle( void )
 
 Lst_sp_Mod::size_type BundleSolver::num_outstanding_Modification( void )
 {
+ ModLock lck( f_mod_lock );
  return( v_mod.size() );
  }
 

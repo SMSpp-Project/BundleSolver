@@ -427,6 +427,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on the address space that leaves a single thread and under one on the
   processes that leaves none
 
+- `num_outstanding_Modification()` reads the queue of the `Modification`
+  under its active lock, as `mod_outstanding()` does, while the threads that
+  push into it raced with the read
+
 - `BundleSolver::compute()` called within itself gives the mutex of the
   Solver back before it throws `std::logic_error`, while it kept it, and
   the mutex, which is recursive, stayed locked after the outer call, so
