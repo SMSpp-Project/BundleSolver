@@ -236,15 +236,15 @@ endif ()
 # previous t is not taken for the easy components' answer, one that still is
 # gives kUnbounded; then a hard component with no bound, with and without a
 # cutoff, which must not make the first master unbounded; and every component
-# easy, under each stabilization
+# easy, under each stabilization; then copies of a unit in an easy component,
+# whose number and whose Lagrangian term change between two calls
 if (TARGET SMS++::MILPSolver)
     add_executable(easy_tminor_test test_easy_tminor.cpp)
     target_link_libraries(easy_tminor_test PRIVATE
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
-    # it reads BSPar-easy.txt, BSPar-easy-cp.txt, BSPar-easy-stbl.txt,
-    # BSCfg-easy.txt and MPBCfg-easy.txt from the working directory, and it
-    # is skipped without Gurobi
+    # it reads BSPar-easy*.txt, BSCfg-easy.txt and MPBCfg-easy.txt from the
+    # working directory, and it is skipped without Gurobi
     add_test(NAME easy_tminor_test
              COMMAND easy_tminor_test
              WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
