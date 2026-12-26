@@ -64,6 +64,10 @@ namespace SMSpp_di_unipi_it
 
 int BundleSolverML::compute( bool changedvars )
 {
+ // the mutex is given back however compute() is left, an exception
+ // included; BundleSolver::compute() takes it again
+ std::lock_guard< Solver > guard( *this );
+
  // the threads of Torch, for the predictions and for the training that
  // follows [see intMaxThread]
  torch::set_num_threads( max_thread( f_max_thread ) );

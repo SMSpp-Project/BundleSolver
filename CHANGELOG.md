@@ -412,6 +412,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `BundleSolverML::compute()` holds the mutex of the `Solver` also
+  before and after `BundleSolver::compute()`, so that the state of the
+  network that it resets and trains is not changed by another thread at
+  the same time [see `Solver::compute()`]
+
 - `set_Block()` gives the lock of the `Block` back also when it refuses
   the `Block` by an exception, which left it locked forever (by the
   `BlockLock` of SMS++); `set_Block_lock_test` checks it
