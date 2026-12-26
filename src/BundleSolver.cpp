@@ -5345,9 +5345,12 @@ int BundleSolver::continuous_trial_point( double & tot_time ,
  // computed w.r.t. the "true" value of UpFiLmb (the GBS master is always
  // a quadratically stabilized MasterProblemBlock, so the test is
  // unconditional)
+ //
+ // the sign of tStar only chooses the stopping criterion, hence the largest
+ // t that is set here is its absolute value
 
  if( ( ! UsesPureLevelStabilization() ) &&
-     ( tStar > 0 ) && ( ( tSPar1 & tSP1Msk ) == kHLTTS ) && RifeqFi ) {
+     ( tStar != 0 ) && ( ( tSPar1 & tSP1Msk ) == kHLTTS ) && RifeqFi ) {
 
   double AFL = std::abs( UpFiLmb.back() );
   if( AFL < 1 )
@@ -5356,22 +5359,43 @@ int BundleSolver::continuous_trial_point( double & tot_time ,
   if( abs( vStar.back() ) <= tSPar2 * EpsU * AFL ) {
    BLOG( 1 , "small v => increase t" << std::endl << "           " );
 
-   // collect two numbers vc and vl such that v( tNew ) >= vc + tNew * vl
-   // we require that v( tNew ) >= vc + tNew * vl = tSPar2 * EpsU * AFL
-   // ==> tNew = ( tSPar2 * EpsU * AFL - vc ) / vl
+   // the t for which - v( t ) == vt is known exactly if it is before the end
+   // tM of the interval where the solution is known as a function of t. After
+   // that there is the bound v( t ) >= v( tM ) - ( t - tM ) * q, which gives
+   // a t that surely does not go beyond vt. But this is short of it all the
+   // more as t grows, and the next t would creep towards the one that is
+   // needed: hence t is at least 2 * tM, even if - v( t ) may exceed vt
 
-   double vl , vc;
-   if( MasterPB )
-    MasterPB->sensitivity_analysis( vl , vc );
-   else
-    { vl = 0; vc = 0; }
+   const double atS = std::abs( tStar );
+   double tt = atS;  // if v( t ) is constant the CP model is bounded
+   if( MasterPB ) {
+    using Sens = MasterProblemBlock::Sensitivity;
+    Sens S;
+    // the Solver of the master may know more than the solution says
+    const auto & slvs = MasterPB->get_registered_solvers();
+    auto sslv = slvs.empty() ? nullptr :
+     dynamic_cast< MasterProblemSensitivitySolver * >( slvs.front() );
+    if( sslv )
+     sslv->sensitivity_analysis( S , Sens::kV | Sens::kT );
+    else
+     MasterPB->sensitivity_analysis( S , Sens::kV | Sens::kT );
 
-   double tt;
-   if( - vl < 1e-15 )  // v( t ) is [~] constant ==> D*_t [~]= 0
-    tt = tStar;                 // ==> the CP model is [~]bounded
-   else
-    tt = std::min( tStar , ( tSPar2 * EpsU * AFL * Nearly + vc ) /
-                           ( - vl ) );
+    if( S.what == ( Sens::kV | Sens::kT ) ) {
+     const double vt = tSPar2 * EpsU * AFL * Nearly;
+     const double tM = S.tMax;
+     const double vM = tM < INFshift ? - S.v0 - tM * S.v1 : INFshift;
+     if( vM >= vt ) {  // before tM
+      if( S.v1 < 0 )
+       tt = ( vt + S.v0 ) / ( - S.v1 );
+      }
+     else {
+      const double q = S.v2 / ( tM * tM ) - S.v1;
+      if( q > 0 )
+       tt = std::max( tM + ( vt - vM ) / q , 2 * tM );
+      }
+     tt = std::min( tt , atS );
+     }
+    }
 
    if( ( tHasChgd = ( tt != t ) ) ) {
     t = tt;

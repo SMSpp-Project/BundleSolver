@@ -996,9 +996,15 @@ public:
   *    10 (+ 8): the "hard" long-term t-strategy is used: decreases of t at
   *              a NS are inhibited as above, and furthermore, whenever
   *              | v* | <= tSPar2 * EpsU * max( | FiVal | , 1 ), before the
-  *              trial point is formed t is set (but not above dbltStar) to
-  *              the value at which the sensitivity analysis of the master
-  *              problem predicts | v* | to reach that threshold
+  *              trial point is formed t is increased (but not above
+  *              | dbltStar |, whatever the stopping criterion that its sign
+  *              chooses) until | v* | reaches that threshold. The next t is
+  *              that where the sensitivity analysis of the master problem
+  *              says that this happens, if it can, and otherwise at least
+  *              twice the largest t that it covers. How far this is depends
+  *              on the Solver of the master, a
+  *              MasterProblemSensitivitySolver knowing more than what
+  *              MasterProblemBlock::sensitivity_analysis() can say
   *
   *    11 (+12): the "balancing" long-term t-strategy is used, where the two
   *              terms D*_t*( -z* ) and Sigma* are kept of "roughly the same

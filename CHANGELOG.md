@@ -238,6 +238,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- the "hard" long-term t-strategy (`inttSPar1`, +8) chooses t by the
+  `Sensitivity` of `MasterProblemBlock`, asked to the `Solver` of the master
+  if it is a `MasterProblemSensitivitySolver` and to the
+  `MasterProblemBlock` otherwise: it now works also with the primal form of
+  the master, where t used to jump to `dbltStar`, and t at least doubles
+  when what is known is only a bound
+
+- the "hard" long-term t-strategy also works if `dbltStar` is negative, which
+  only disables the stopping criterion based on it: t is then at most
+  `| dbltStar |`, as documented, while the strategy used to be ignored
+
 - `has_dual_solution()` is false when a hard component has no diagonal
   linearization with a positive multiplier (only vertical ones or the lower
   bounds in the base): there is no point to combine, while a combination of
