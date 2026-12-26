@@ -23,7 +23,7 @@ NAME = $(MLNAME) zeroth_quadratic_test zeroth_quadratic_e2e_test \
 	cutoff_test linear_constraints_test easy_tminor_test partial_dual_test \
 	time_limit_test mp_recovery_test aggregation_test \
 	recovery_master_test tscale_test value_estimate_test \
-	set_Block_lock_test
+	fmod_weight_test set_Block_lock_test
 
 # basic directory
 DIR = .
@@ -151,6 +151,9 @@ $(DIR)/cutoff_test: $(MOBJ) $(DIR)/test_cutoff.o
 $(DIR)/value_estimate_test: $(MOBJ) $(DIR)/test_value_estimate.o
 	$(CC) -o $@ $(DIR)/test_value_estimate.o $(MOBJ) $(MLIB) $(SW)
 
+$(DIR)/fmod_weight_test: $(MOBJ) $(DIR)/test_fmod_weight.o
+	$(CC) -o $@ $(DIR)/test_fmod_weight.o $(MOBJ) $(MLIB) $(SW)
+
 $(DIR)/set_Block_lock_test: $(MOBJ) $(DIR)/test_set_Block_lock.o
 	$(CC) -o $@ $(DIR)/test_set_Block_lock.o $(MOBJ) $(MLIB) $(SW)
 
@@ -229,6 +232,9 @@ $(DIR)/test_cutoff.o: $(DIR)/test_cutoff.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 $(DIR)/test_value_estimate.o: $(DIR)/test_value_estimate.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_fmod_weight.o: $(DIR)/test_fmod_weight.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 $(DIR)/test_set_Block_lock.o: $(DIR)/test_set_Block_lock.cpp $(MH)

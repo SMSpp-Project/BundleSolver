@@ -1484,7 +1484,8 @@ public:
   *                                every point [see
   *                                FunctionMod::shift_lower()] moves the
   *                                lower estimates and the global lower
-  *                                bound by lo rather than dropping them,
+  *                                bound by lo times the weight of the
+  *                                component rather than dropping them,
   *                                and in the next call a value at the
   *                                stability centre within the accuracy of
   *                                the bound so kept proves it optimal [see
@@ -6257,15 +6258,23 @@ public:
 
 /*--------------------------------------------------------------------------*/
 
+ /// the Function of the component wFi has changed by shift
+ /** shift is that of FunctionMod::shift() of the Function of the component
+  * wFi; a finite one is multiplied by the weight cw( wFi ) of the component
+  * before it moves the values of the component and those of the sum, which
+  * are all multiplied by it [see v_c05w]. */
+
  void FModChg( VarValue shift , Index wFi );
 
  /// the component wFi has changed by an amount in [ lo , hi ]
- /** At every point the function value of the component wFi has changed by
-  * an amount in [ lo , hi ] [see FunctionMod::shift_lower()], either end
-  * possibly infinite. A finite lo = hi is the shift of FModChg( lo , wFi ),
-  * and so are lo = 0 , hi = INF (INFshift), lo = - INF , hi = 0 (- INFshift)
-  * and both infinite (NaN). Otherwise, the values at the points are no
-  * longer known and are dropped, as with NaN, while the lower estimates
+ /** At every point the function value of the Function of the component wFi
+  * has changed by an amount in [ lo , hi ] [see FunctionMod::shift_lower()],
+  * either end possibly infinite, and so that of the component by an amount
+  * in [ cw( wFi ) lo , cw( wFi ) hi ], as in FModChg( shift , wFi ). A
+  * finite lo = hi is the shift of FModChg( lo , wFi ), and so are lo = 0 ,
+  * hi = INF (INFshift), lo = - INF , hi = 0 (- INFshift) and both infinite
+  * (NaN). Otherwise, the upper values at the points are no longer known if
+  * hi > 0 and are dropped, as with NaN, while the lower estimates
   * keep valid moved by lo: if \f$ \underline{f} \leq f_{old}( x ) \f$ for
   * all x, then \f$ \underline{f} + lo \leq f( x ) \f$ for all x, and the
   * same holds at a given point. This is the case of LwFiLmb, f_global_LB and

@@ -208,6 +208,22 @@ if (TARGET SMS++::MILPSolver)
     set_tests_properties(value_estimate_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
+# ----- the shift of a component with a weight [see FModChg()] -------------- #
+# A finite shift and an interval of the shift of a component whose sub-Block
+# has weight 3, with each stabilization of the dual and primal master
+if (TARGET SMS++::MILPSolver)
+    add_executable(fmod_weight_test test_fmod_weight.cpp)
+    target_link_libraries(fmod_weight_test PRIVATE
+                          SMS++::BundleSolver
+                          SMS++::MILPSolver)
+    # the test reads BSPar-fmod.txt, BSCfg-cut.txt and MPBCfg.txt from the
+    # working directory, and it is skipped without Gurobi
+    add_test(NAME fmod_weight_test
+             COMMAND fmod_weight_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(fmod_weight_test PROPERTIES SKIP_RETURN_CODE 77)
+endif ()
+
 # ----- the Constraint of the Block ----------------------------------------- #
 # The FRowConstraint of the Block, which the primal master hosts and the dual
 # one has as multipliers, displacement and iterate form, proximal, level and

@@ -412,6 +412,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- the shift of the `Function` of a component with a weight other than 1
+  [see `Block::set_objective_weight()`], finite or an interval of a
+  `FunctionMod`, moves its values and bounds by the shift times the weight,
+  as they are all multiplied by it; before, it moved them by the shift
+  alone, so that the value at the stability centre and the lower bound
+  kept were wrong; `fmod_weight_test` checks it
+
 - `set_Block()` gives the lock of the `Block` back also when it refuses
   the `Block` by an exception, which left it locked forever (by the
   `BlockLock` of SMS++); `set_Block_lock_test` checks it

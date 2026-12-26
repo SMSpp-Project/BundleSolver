@@ -10633,6 +10633,10 @@ void BundleSolver::FModChg( VarValue shift , Index wFi )
  if( ( ! std::isnan( shift ) ) && ( ! f_convex ) )
   shift = - shift;
 
+ // the values of the component are those of its Function times its weight
+ if( std::isfinite( shift ) )
+  shift *= cw( wFi );
+
  if( shift == INFshift ) {      // function changed monotonically up
   if( UpFiLmb[ wFi ] < INFshift ) {
    UpFiLmb[ wFi ] = INFshift;   // reset upper function value for component
@@ -10756,6 +10760,13 @@ void BundleSolver::FModChg( VarValue lo , VarValue hi , Index wFi )
   lo = - hi;
   hi = - t;
   }
+
+ // the values of the component are those of its Function times its weight,
+ // which is not negative
+ if( lo > -INFshift )
+  lo *= cw( wFi );
+ if( hi < INFshift )
+  hi *= cw( wFi );
 
  // the values at the points: an upper estimate stays one if the function
  // cannot grow (hi <= 0), otherwise it is no longer known

@@ -1,0 +1,103 @@
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - - - - - - BSPar-fmod.txt  - - - - - - - - - - - - - -
+#
+# The BundleSolver of test_fmod_weight.cpp, one for each stabilization
+# (proximal, level and doubly stabilized [see BSCfg-cut.txt and intMPStbl])
+# of the dual master and of the primal one, each of them computing first the
+# components whose value at the stability centre is not known [see bit 2 of
+# intFrcLstSS], so that the lower bound kept through a change is compared
+# with that value at once [see bit 3 of intRstAlg].
+#
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
+BlockSolverConfig     # exact type of the Configuration object
+
+1  # the BlockSolverConfig is a "differential" one
+
+6  # number of (the names of) Solver in this BlockSolverConfig
+
+# now all the names of the Solver - - - - - - - - - - - - - - - - - - - - - -
+BundleSolver          # 1st: proximal
+BundleSolver          # 2nd: level
+BundleSolver          # 3rd: doubly stabilized
+BundleSolver          # 4th: proximal, primal master
+BundleSolver          # 5th: level, primal master
+BundleSolver          # 6th: doubly, primal master
+
+6  # number of ComputeConfig in this BlockSolverConfig
+
+# now all the ComputeConfig - - - - - - - - - - - - - - - - - - - - - - - - -
+*BSCfg-cut.txt +
+1  # f_diff == 1 ==> only the entries below are changed
+1  # number of integer parameters
+intFrcLstSS     4     # bit 2: the centre computed first
+0  # number of double parameters
+0  # number of string parameters
+0  # number of vector-of-int parameters
+0  # number of vector-of-double parameters
+0  # number of vector-of-string parameters
+*  # [none]
+*BSCfg-cut.txt +
+1  # f_diff == 1 ==> only the entries below are changed
+2  # number of integer parameters
+intMPStbl       1     # 1 = level
+intFrcLstSS     4     # bit 2: the centre computed first
+0  # number of double parameters
+0  # number of string parameters
+0  # number of vector-of-int parameters
+0  # number of vector-of-double parameters
+0  # number of vector-of-string parameters
+*  # [none]
+*BSCfg-cut.txt +
+1  # f_diff == 1 ==> only the entries below are changed
+2  # number of integer parameters
+intMPStbl       2     # 2 = doubly stabilized
+intFrcLstSS     4     # bit 2: the centre computed first
+0  # number of double parameters
+0  # number of string parameters
+0  # number of vector-of-int parameters
+0  # number of vector-of-double parameters
+0  # number of vector-of-string parameters
+*  # [none]
+*BSCfg-cut.txt +
+1  # f_diff == 1 ==> only the entries below are changed
+2  # number of integer parameters
+intMPPrimal     1     # the primal master
+intFrcLstSS     4     # bit 2: the centre computed first
+0  # number of double parameters
+0  # number of string parameters
+0  # number of vector-of-int parameters
+0  # number of vector-of-double parameters
+0  # number of vector-of-string parameters
+*  # [none]
+*BSCfg-cut.txt +
+1  # f_diff == 1 ==> only the entries below are changed
+3  # number of integer parameters
+intMPStbl       1     # 1 = level
+intMPPrimal     1     # the primal master
+intFrcLstSS     4     # bit 2: the centre computed first
+0  # number of double parameters
+0  # number of string parameters
+0  # number of vector-of-int parameters
+0  # number of vector-of-double parameters
+0  # number of vector-of-string parameters
+*  # [none]
+*BSCfg-cut.txt +
+1  # f_diff == 1 ==> only the entries below are changed
+3  # number of integer parameters
+intMPStbl       2     # 2 = doubly stabilized
+intMPPrimal     1     # the primal master
+intFrcLstSS     4     # bit 2: the centre computed first
+0  # number of double parameters
+0  # number of string parameters
+0  # number of vector-of-int parameters
+0  # number of vector-of-double parameters
+0  # number of vector-of-string parameters
+*  # [none]
+
+# end of BlockSolverConfig - - - - - - - - - - - - - - - - - - - - - - - - -
+
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - - - - - END BSPar-fmod.txt  - - - - - - - - - - - - -
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
