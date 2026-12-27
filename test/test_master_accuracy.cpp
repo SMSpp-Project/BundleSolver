@@ -7,11 +7,10 @@
  * its default, its name in both directions, the values it refuses, the
  * dblAbsAcc and dblFAccSol that the Solver of the master problem is given
  * while its dblRelAcc is left alone [see BundleSolver::set_master_accuracy()
- * and tighten_master()],
- * and how it is told if it is the master problem or the oracle that prevents
- * a step from being decided [see BundleSolver::master_at_fault()]. That
- * Solver, the AccSolver of MPBCfg-accuracy.txt, only records the accuracies,
- * and nothing is solved.
+ * and tighten_master()], and when the solution of the master problem is too
+ * inexact for the step to be decided [see BundleSolver::master_inexact()].
+ * That Solver, the AccSolver of MPBCfg-accuracy.txt, only records the
+ * accuracies, and nothing is solved.
  *
  * \author Antonio Frangioni \n
  *         Dipartimento di Informatica \n
@@ -132,24 +131,38 @@ class OpenBundleSolver : public BundleSolver
   set_master_accuracy();
   }
 
- /// what is done when the master problem is at fault
- bool tighten( void ) { return( tighten_master() ); }
+ /// what is done when the error of the master problem, viol for the
+ /// violation of the linearizations plus gap, is more than tol
+ bool tighten( double viol , double gap = 0 , double tol = 1e-3 ) {
+  f_mp_viol = viol;
+  f_mp_gap = gap;
+  f_MP_tol = tol;
+  return( tighten_master() );
+  }
 
  /// what is done at the beginning of compute()
- void restart( void ) { f_MP_feas = 1; }
+ void restart( void ) {
+  f_MP_feas = 1;
+  f_MP_abs = f_MP_prev = INFshift;
+  f_MP_least = 0;
+  }
 
- /// whether the master is at fault, for one component of value 0 at the
- /// centre with v* == v < 0 when the oracle says that the value is up, with
- /// a linearization of value low, of which the master had one of value known
- bool fault( double v , double up , double low , double known ) {
+ /// whether the master is too inexact with Delta* == delta, t == ratio t*
+ /// and the given errors
+ bool inexact( double delta , double viol , double gap , double ratio = 1 ,
+               double v = -1 ) {
   RifeqFi = true;
   UpRifFi.assign( 2 , 0 );
   vStar.assign( 2 , v );
-  UpFiLmb1.assign( 2 , up );
-  v_known.assign( 1 , { low , known } );
-  UpTrgt = ( 1 - m2 ) * v;
-  return( master_at_fault() );
+  DST = Sigma = delta / 2;
+  f_t_step = ratio * std::abs( tStar );
+  f_mp_viol = viol;
+  f_mp_gap = gap;
+  return( master_inexact() );
   }
+
+ /// the error that inexact() allows
+ [[nodiscard]] double allowed( void ) const { return( f_MP_tol ); }
  };
 
 /*--------------------------------------------------------------------------*/
@@ -255,21 +268,33 @@ int main( void )
  bs.set_accuracy( 100 );
  check_acc( slv , { 1e-4 , 1e-3 , 1e-6 } ,
             "0 gives the Solver its own accuracies back" );
- check( ! bs.tighten() , "0 leaves the feasibility tolerance alone" );
+ check( ! bs.tighten( 1 ) , "0 leaves the feasibility tolerance alone" );
 
  // the feasibility tolerance- - - - - - - - - - - - - - - - - - - - - - - -
  set( 1e-6 , INF , 0.5 );
  bs.set_accuracy( 100 );
- check( bs.tighten() , "the feasibility tolerance is tightened" );
+ check( bs.tighten( 1 ) , "the feasibility tolerance is tightened" );
  check_acc( slv , { 1e-4 , 5e-5 , 1e-7 } , "... by 10" );
  bs.set_accuracy( 100 );
  check_acc( slv , { 1e-4 , 5e-5 , 1e-7 } , "... and it stays so" );
- check( bs.tighten() && bs.tighten() , "... and again, twice" );
+ check( bs.tighten( 0.4 ) && bs.tighten( 0.1 ) , "... and again, twice" );
  check_acc( slv , { 1e-4 , 5e-5 , 1e-9 } , "... down to that of the Solver" );
- check( ! bs.tighten() , "... which cannot be tightened" );
+ check( ! bs.tighten( 0.04 ) , "... which cannot be tightened" );
  bs.restart();
  bs.set_accuracy( 100 );
  check_acc( slv , { 1e-4 , 5e-5 , 1e-6 } , "the next call starts anew" );
+
+ // the gap - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ check( bs.tighten( 0 , 1 ) , "the accuracy on the value is tightened" );
+ check_acc( slv , { 1e-4 , 5e-6 , 1e-6 } , "... by 10, and only that" );
+ check( bs.tighten( 0.2 , 0.2 ) , "both are" );
+ check_acc( slv , { 1e-4 , 5e-7 , 1e-7 } , "... by 10" );
+ check( ! bs.tighten( 0.15 , 0.15 ) , "not if it has not been worth it" );
+ check_acc( slv , { 1e-4 , 5e-7 , 1e-7 } , "... and nothing changes" );
+ check( ! bs.tighten( 0.01 , 0 , 0.2 ) , "... nor for the same error" );
+ check( bs.tighten( 1 , 0 , 0.5 ) , "a larger one can still be asked for" );
+ bs.restart();
+ bs.set_accuracy( 100 );
 
  // the accuracies given to the Solver of the master by someone else - - - -
  slv.abs = 1e-6;
@@ -284,23 +309,22 @@ int main( void )
  bs.set_accuracy( 100 );
  check_acc( slv , { 1e-4 , 1e-6 , 1e-3 } , "the value given is back" );
 
- // who is at fault, with v* = -1, m1 = -0.01 and m2 = 0.3 - - - - - -
- bs.set_par( BundleSolver::dblm1 , -0.01 );
- bs.set_par( BundleSolver::dblm2 , 0.3 );
- check( ! bs.fault( -1 , -0.8 , -0.8 , -INF ) , "a serious step" );
- check( ! bs.fault( 1 , 2 , 2 , 2 ) , "no decrease predicted" );
- check( ! bs.fault( -1 , 1 , -1 , -1 ) ,
-        "exact master, inexact oracle" );
- check( bs.fault( -1 , 1 , 1 , 1 ) , "inexact master, exact oracle" );
- check( bs.fault( -1 , 1 , 0.9 , 0.9 ) ,
-        "inexact master, oracle inexact by less than m2 | v* |" );
- check( ! bs.fault( -1 , 1 , 1 , -1 ) ,
-        "exact master, new linearization" );
- check( ! bs.fault( -1 , 1 , 0 , -0.9 ) , "both inexact, the oracle more" );
- check( ! bs.fault( -1 , -0.695 , -0.99 , -0.99 ) ,
-        "both inexact, the oracle by almost m2 | v* |" );
- check( bs.fault( -1 , 1 , 1 , 0.9 ) ,
-        "inexact master, almost nothing new" );
+ // whether the master is too inexact, eps being 1e-4 and dblMPAcc 0.5 - - -
+ bs.restart();
+ bs.set_accuracy( 100 );
+ check( ! bs.inexact( 1 , 0.4 , 0 ) , "an error of less than half Delta*" );
+ check( bs.inexact( 1 , 0.6 , 0 ) , "an error of more than half Delta*" );
+ check( bs.inexact( 1 , 0 , 0.6 ) , "... which is the gap" );
+ check( bs.inexact( 1 , 0.3 , 0.3 ) , "the two together" );
+ check( ! bs.inexact( 1e-6 , 4e-5 , 0 ) , "Delta* smaller than eps" );
+ check( bs.inexact( 1e-6 , 6e-5 , 0 ) , "... and too large an error" );
+ check( bs.inexact( 1e-6 , 4e-5 , 0 , 0.1 ) , "... with a small t" );
+ check( std::abs( bs.allowed() - 5e-6 ) < 1e-12 , "... that scales eps" );
+ check( ! bs.inexact( 1e-6 , 4e-5 , 0 , 10 ) , "... but not a large one" );
+ check( bs.inexact( 1 , 2 , 0 , 1 , 1 ) , "a model that increases" );
+ check( ! bs.inexact( 1 , 2 , 0 , 1 , INF ) , "no model yet" );
+ bs.set_par( idx , 0.0 );
+ check( ! bs.inexact( 1 , 2 , 0 ) , "0 checks nothing" );
 
  root->unregister_Solver( &bs );
  delete root;

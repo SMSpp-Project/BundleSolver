@@ -94,6 +94,16 @@ add_test(NAME master_accuracy_test
          COMMAND master_accuracy_test
          WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
+# ----- the targets of the components [see intTrgtMng] ---------------------- #
+# The cutoffs and the accuracy that a component is given, and the value of
+# the model that they depend on, against their formulae: nothing is solved
+add_executable(trgt_mng_test test_trgt_mng.cpp)
+target_link_libraries(trgt_mng_test PRIVATE SMS++::BundleSolver)
+# it reads MPBCfg-accuracy.txt from the working directory
+add_test(NAME trgt_mng_test
+         COMMAND trgt_mng_test
+         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
 # ----- the lock of a Block refused by set_Block() -------------------------- #
 # A Block that set_Block() refuses by an exception can be locked again, and
 # one owned already is still owned

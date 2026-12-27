@@ -298,7 +298,7 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
  // the one consumed last has been given a new component already
  bool refilled = false;
 
- bool insrtd = f_pool_insrtd;  // rows recovered from the pools
+ f_insrtd = f_pool_insrtd;  // rows recovered from the pools
  for( ; ; ) {
   // wait for any future to be ready, and read it- - - - - - - - - - - - - -
   it = EvalV.begin() + pool.wait_any();
@@ -392,10 +392,10 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
   bool got;
   got = GetGi( wFi );
   if( got )
-   insrtd = true;
+   f_insrtd = true;
 
   // check if the accrued information changes the MP [see MP_changes()] - - -
-  if( ( ! MPchgs ) && MP_changes( wFi , insrtd , got ) )
+  if( ( ! MPchgs ) && MP_changes( wFi , got ) )
    MPchgs = 1;
 
   // check if we can/must wind down - - - - - - - - - - - - - - - - - - - - -
@@ -519,10 +519,10 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
   // get new linearizations - - - - - - - - - - - - - - - - - - - - - - - - -
   const bool got = GetGi( wFi );
   if( got )
-   insrtd = true;
+   f_insrtd = true;
 
   // check if the accrued information changes the MP [see MP_changes()] - - -
-  if( ( ! MPchgs ) && MP_changes( wFi , insrtd , got ) )
+  if( ( ! MPchgs ) && MP_changes( wFi , got ) )
    MPchgs = 1;
 
   }  // end( for( ramp-down phase loop ) )
@@ -651,7 +651,7 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
   launch( f_wFi );
   }
 
- bool insrtd = f_pool_insrtd;  // rows recovered from the pools
+ f_insrtd = f_pool_insrtd;  // rows recovered from the pools
  bool stoplaunch = false;  // once true no new task is started
  Index lastproc = f_wFi;   // last processed component, to restore round-robin
 
@@ -738,10 +738,10 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
    // get new linearizations
    const bool got = GetGi( wFi );
    if( got )
-    insrtd = true;
+    f_insrtd = true;
 
    // check if the accrued information changes the MP [see MP_changes()]
-   if( ( ! MPchgs ) && MP_changes( wFi , insrtd , got ) )
+   if( ( ! MPchgs ) && MP_changes( wFi , got ) )
     MPchgs = 1;
 
    // wind-down tests (skipped in the extrastep path, as in the

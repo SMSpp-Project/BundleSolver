@@ -1332,8 +1332,9 @@ public:
   *            for convex and concave functions)
   *     bit 2: if 1, then the accuracy in compute() is set as the difference
   *            between the upper and lower target save for what bit 3 says
-  *     bit 3: if 1, then the accuracy in compute() is set as (almost) the
-  *            current achieved accuracy (EpsU as computed via tStar);
+  *     bit 3: if 1, then the accuracy in compute() is set as the share of
+  *            the component of the error that the step tolerates, given the
+  *            current achieved accuracy (Delta* as computed via tStar);
   *            note that if both bit 2 and bit 3 are 1, then the accuracy is
   *            set as the *maximum* between the two
   *     bit 4: if 1, then the Lipschitz constant is requested to all the
@@ -1373,8 +1374,10 @@ public:
   *   dblm1, \f$\bar{f}( x )\f$ and \f$\underline{f}( x )\f$ the current
   *   upper and lower estimates of the total value at the trial point x
   *   (\f$\bar{f}_k\f$, \f$\underline{f}_k\f$ those of component k),
-  *   \f$v^* = \sum_k v_k^*\f$ the predicted decrease and
-  *   \f$\Delta^* = D^*_t( z^* ) + \sigma^*\f$, component k gets
+  *   \f$v^* = \sum_k v_k^*\f$ the predicted decrease and \f$\Delta\f$
+  *   what multiplies \f$m_1\f$ in the lower target, i.e.,
+  *   \f$\Delta^* = D^*_t( z^* ) + \sigma^*\f$ if \f$m_1 > 0\f$ and
+  *   \f$- v^*\f$ otherwise [see dblm1], component k gets
   *   \f[
   *     \bar{u}_k = \max\{ \, \bar{\tau} - ( \bar{f}( x ) - \bar{f}_k( x ) )
   *                 \, , \, \bar{f}_k( \bar{x} ) + v_k^*
@@ -1384,7 +1387,7 @@ public:
   *     \underline{u}_k = \min\{ \, \underline{\tau}
   *                 - ( \underline{f}( x ) - \underline{f}_k( x ) )
   *                 \, , \, \bar{f}_k( \bar{x} ) + v_k^*
-  *                 + | m_1 | \beta_k \Delta^* \, \}
+  *                 + | m_1 | \beta_k \Delta \, \}
   *   \f]
   *   (the first term only if the current estimate is finite), set as
   *   dblUpCutOff / dblLwCutOff of the component scaled by its weight
@@ -1394,13 +1397,22 @@ public:
   *   its share (and symmetrically for the NS test), the first is what
   *   component k alone has to reach given the current estimates of the
   *   others, and the component may stop as soon as it crosses either
-  *   cutoff. No cutoff is set
-  *   if either test holds already, or if some component has no
-  *   linearization yet. The accuracy of bit 2 is
-  *   \f$( \bar{u}_k - \underline{u}_k ) / \max\{ 1 ,
+  *   cutoff. No cutoff is set if the step is decided already, i.e., the SS
+  *   test holds, or the NS one does and something has been inserted in the
+  *   bundle, or if some component has no linearization yet. The accuracy of
+  *   bit 2 is \f$( \bar{u}_k - \underline{u}_k ) / \max\{ 1 ,
   *   |\bar{f}_k( \bar{x} )| \}\f$, the one of bit 3 is
-  *   \f$\epsilon_U / 1.01\f$, with \f$\epsilon_U\f$ that of intBPar6;
-  *   it is never below dblRelAcc / 1.01.
+  *   \f[
+  *     \beta_k ( m_2 - | m_1 | ) ( 1 - \chi ) \min\{ 1 , t / t^* \} \,
+  *     \Delta^*_{t^*} / \max\{ 1 , |\bar{f}_k( \bar{x} )| \}
+  *   \f]
+  *   with \f$\Delta^*_{t^*}\f$ the \f$\Delta^*\f$ of the stopping test,
+  *   i.e., with \f$t^*\f$ = | dbltStar | in place of t. This is what
+  *   component k may be wrong by for the step to be decided, the fraction
+  *   \f$\chi\f$ = dblMPAcc (0.9 at most) being left to the error of the
+  *   master problem. The accuracy is never below the same formula with the
+  *   accuracy required to the BundleSolver [see dblMPAcc] in place of
+  *   \f$\Delta^*_{t^*}\f$, since at that point compute() stops.
   *
   * - intMPStbl [0]: type of stabilization of the Master Problem, i.e.,
   *                  the value of MasterProblemBlock::stabilization_type
@@ -1985,25 +1997,30 @@ public:
   *   master problem, which may have nothing to do with that of Fi: a Solver
   *   that only honours that one, or that stops as soon as either is
   *   reached, has to be given a proper value by the Configuration.
-  *   With the proximal stabilization, if the error on the value plus the
-  *   violation of the linearizations is more than eps the BundleSolver may
-  *   be unable to stop with the required accuracy: hence dblMPAcc has to be
-  *   smaller than 1, the larger the cheaper the master problem, with the
-  *   rest left for the violation. With the pure
-  *   level stabilization the value is a squared distance that plays no such
-  *   role, and it is left to the Solver, unless lambda is fixed to 1 [see
-  *   bits 3 and 4 of intDoEasy].
+  *   With the pure level stabilization the value is a squared distance that
+  *   plays no such role, and it is left to the Solver, unless lambda is
+  *   fixed to 1 [see bits 3 and 4 of intDoEasy].
   *
-  *   The violation of the linearizations that is allowed, dblFAccSol of the
-  *   Solver, is left as it is until it matters. This is when a step can be
-  *   neither serious nor null, and the values of the components at the trial
-  *   point say that it is the master problem that is wrong, having violated
-  *   linearizations that it knew, rather than the oracles [see
-  *   master_at_fault()]: then dblFAccSol is divided by 10, until the end of
-  *   compute(), and the same master problem is solved again. When it is the
-  *   oracles, or dblFAccSol cannot be tightened any more, noise reduction is
-  *   done instead. If this ends with kLowPrecision, the log says which of
-  *   the two is inexact.
+  *   Also, after each master problem and before any component is computed
+  *   the error that has actually been made is measured: how much the value
+  *   of the model at the trial point, that of the linearizations and of the
+  *   lower bounds there, is above what the Solver says that it is, plus the
+  *   gap between the bounds of the Solver. If it is more than dblMPAcc times
+  *   Delta* [see dblm1], or eps * min{ 1 , t / | tStar | } if this is
+  *   larger, then the oracles may be unable to decide the step however
+  *   accurate they are: hence, dblFAccSol of the Solver, its dblAbsAcc, or
+  *   both, according to where the error comes from, are tightened and the
+  *   same master problem is solved again, with the same t. The former is
+  *   divided by 10 until the end of compute(), and left as it is until
+  *   then. With the pure level stabilization the model must also give at
+  *   least 1 - dblMPAcc times the decrease that the level asks for. The rest
+  *   of the margin of the step is left to the oracles [see bit 3 of
+  *   intTrgtMng]: hence dblMPAcc should be smaller than 1, the larger the
+  *   cheaper the master problem and the more accurate the oracles have to
+  *   be. A step that is not decided with a master problem that is accurate
+  *   enough, or that its Solver cannot make so, calls for noise reduction.
+  *   If this ends with kLowPrecision, the log says which of the two is
+  *   inexact.
   *
   *   With dblMPAcc == 0 all the accuracies of the Solver are left as they
   *   are. Note that a Solver may have a tightest value that it accepts
@@ -2138,7 +2155,9 @@ public:
   *
   *   where UpFi is the current upper estimate of the value of the objective
   *   function at the current stability center Lambda, v* < 0 is the
-  *   predicted decrease at the new iterate Lambda1, and
+  *   predicted decrease at the new iterate Lambda1, i.e., the value there of
+  *   the model (that of its linearizations and lower bounds, which is not
+  *   exactly what an inexact Master Problem says that it is), and
   *   Delta* = D*_t( z* ) + Sigma* <= - v* is minus the optimal value of the
   *   Master Problem (that of its dual), with t the step scale t~ under the
   *   quadratic stabilizations, i.e., that of the proximal Master Problem
@@ -4199,35 +4218,63 @@ public:
  int solve_master_problem( void );
 
 /*--------------------------------------------------------------------------*/
- /// whether it is the Master Problem that prevents the step from being decided
- /** To be called after InnerLoop() when the step is neither serious nor
-  * null, i.e., the Master Problem need not change. For each component k let
-  * v be the value that the Master Problem claims at Lambda1, u the upper
-  * estimate there, l the value there of the best linearization that the
-  * oracle has returned, and l' that of the ones among them that were in the
-  * Master Problem already. With an exact Master Problem v >= l', hence
+ /// whether the Master Problem is too inexact for the step to be decided
+ /** To be called before the oracles are, with the solution of the Master
+  * Problem read. Let v be the value of the model at Lambda1 and gamma the
+  * error of the Master Problem, i.e., how much the value at d* of its primal
+  * objective, with v in it, is above that of its dual. This is measured as
+  * the sum of
   *
-  *   u - v = ( u - max( l , l' , v ) ) + ( max( l , l' ) - max( l' , v ) )^+
-  *           + ( l' - v )^+
+  * - f_mp_gap, the gap between the bounds that the Solver gives;
   *
-  * where the first term is the error of the oracle, the second one the
-  * information that the Master Problem did not have, and the last one the
-  * error of the Master Problem. Summed over k this is at least m2 | v* | if
-  * the step is not serious. Hence, the Master Problem is at fault if the
-  * first two terms alone sum to less than that: neither the oracles nor
-  * what was not known explain why the step is not serious. The test is with
-  * m2 - | m1 | instead of m2, as when they sum to almost m2 | v* | it is
-  * them that count, however small the error of the Master Problem is. */
+  * - f_mp_viol, by how much v is above what the solution says that it is,
+  *   since the linearizations are violated, without the gap that is a part
+  *   of this difference in the dual form.
+  *
+  * If gamma is at most dblMPAcc * Delta*, then v is negative
+  * enough for the oracles to be able to decide the step, if they are
+  * accurate enough, which is what is left to them. It is also enough that
+  * gamma is at most the same fraction of max_error() * t_ratio(), what
+  * Delta* is about when the BundleSolver stops.
+  *
+  * The pure level Master Problem also has to give at least 1 - dblMPAcc
+  * times the decrease that the level asks for, while f_mp_gap is taken as
+  * zero, since it is that of a squared distance. */
 
- [[nodiscard]] bool master_at_fault( void ) const;
+ [[nodiscard]] bool master_inexact( void );
 
 /*--------------------------------------------------------------------------*/
- /// have the Master Problem violate its linearizations less
- /** Divides by 10 the feasibility tolerance of the Solver of the Master
-  * Problem until the end of compute(). Returns false if this has no effect,
-  * because dblMPAcc is 0 or the Solver does not accept a tighter one. */
+ /// have the Master Problem solved more accurately
+ /** To be called if master_inexact(), to tighten what is responsible for
+  * that: the feasibility tolerance of the Solver of the Master Problem,
+  * divided by 10 until the end of compute(), its dblAbsAcc, or both. Returns
+  * false if there is no point in solving the Master Problem again: dblMPAcc
+  * is 0, the Solver does not accept any tighter value, or an error as small
+  * as required has already been found to be out of its reach. */
 
  bool tighten_master( void );
+
+/*--------------------------------------------------------------------------*/
+ /// how small t is w.r.t. tStar: min{ 1 , t / | tStar | }
+ /** Where t is the parameter of the step, that of the proximal Master
+  * Problem that has the same d* [see MasterProblemBlock::get_step_scale()].
+  * With a t smaller than | tStar | the Delta* of the step is smaller than
+  * the one of the stopping test, by this factor at most. */
+
+ [[nodiscard]] double t_ratio( void ) const {
+  const double ts = std::abs( tStar );
+  return( f_t_step < ts ? f_t_step / ts : 1.0 );
+  }
+
+/*--------------------------------------------------------------------------*/
+ /// what the oracles may use of the decrease that the step is to give
+ /** The margin between the two targets of the step, m2 - | m1 | [see dblm1
+  * and dblm2], less the fraction dblMPAcc of it that is left to the error of
+  * the Master Problem, although never less than one tenth. */
+
+ [[nodiscard]] double oracle_share( void ) const {
+  return( ( m2 - std::abs( m1 ) ) * ( 1 - std::min( MPAcc , 0.9 ) ) );
+  }
 
 /*--------------------------------------------------------------------------*/
  /// move Lambda1 into the Variable and compute the bounds there
@@ -4638,13 +4685,13 @@ public:
 /*--------------------------------------------------------------------------*/
  /* Tells whether what InnerLoop() has gathered after evaluating component
   * wFi guarantees that the Master Problem changes, i.e., whether the SS or
-  * the NS condition holds, so that InnerLoop() may stop: insrtd tells
+  * the NS condition holds, so that InnerLoop() may stop: f_insrtd tells
   * whether any component has inserted something in the bundle so far, and
   * got whether wFi has. With integer Variable the NS condition is also that
   * the linearization of wFi is above the value the master gives wFi at its
   * point, which cuts the point away [see integer_trial_point()]. */
 
- bool MP_changes( Index wFi , bool insrtd , bool got ) const;
+ bool MP_changes( Index wFi , bool got ) const;
 
 /*--------------------------------------------------------------------------*/
  /* Separation from the global pools at the trial point [see intPoolSep],
@@ -5573,12 +5620,6 @@ public:
 
  bool f_lw_model = false;   ///< LwFiLmb was so when it became LwFiLmb
 
- bool f_mp_exact = false;   ///< the last master was solved to optimality
-
- /// the mass of the rows of each component in the master below which its
- /// v^k is not taken as its model [see SetupFiEstimate()]
- static constexpr double MassEps = 1e-7;
-
  VarValue f_est_next = - Inf< VarValue >();
                        ///< the bound below of the estimate of the optimal
                        ///< value given for the next compute(), - INF if
@@ -5642,10 +5683,32 @@ public:
  bool f_MP_fault = false;
  ///< the last step that was not decided was so due to the Master Problem
 
- std::vector< std::pair< VarValue , VarValue > > v_known;
- ///< for each component, the values at the trial point of the best
- ///< linearization returned there, and of the best that was in the bundle
- ///< already [see master_at_fault()]
+ double f_MP_abs = Inf< double >();
+ ///< the largest dblAbsAcc for the next master problem, if smaller than what
+ ///< dblMPAcc says [see master_inexact() and tighten_master()]
+
+ double f_MP_prev = Inf< double >();
+ ///< the error of the master problem when tighten_master() was last called
+
+ double f_MP_least = 0;
+ ///< an error that the Solver of the master problem cannot go below
+
+ double f_MP_tol = 0;  ///< the error allowed by master_inexact()
+
+ double f_mp_viol = 0;
+ ///< the value of the model at Lambda1 minus the one that the solution of
+ ///< the master problem says (and minus f_mp_gap in the dual form), if
+ ///< positive [see master_inexact()]
+
+ double f_mp_gap = 0;  ///< the gap of the Solver of the master problem
+
+ double f_t_step = 0;  ///< the t that DST is computed with [see t_ratio()]
+
+ bool f_insrtd = false;
+ ///< something has entered the bundle at the current trial point
+
+ /// no accuracy is ever asked to be below what double precision allows
+ static constexpr double kMinMPAcc = 1e-12;
 
  double f_ev_ema = -1;  ///< average seconds of an evaluation of a component
 
@@ -6299,13 +6362,21 @@ public:
  void recovery_master( void );
 
 /*--------------------------------------------------------------------------*/
- /// v* of the components with no model
- /** Gives +INF to vStar[ k ] of each hard component with the fictitious
-  * bound [see sync_fictitious_LB()], and then to the total vStar.back():
-  * the value the master gives it is that of the bound, the component having
-  * no subgradient to build a model of F_k with. */
+ /// the value of the model of each component at the step of the master
+ /** Those of MasterProblemBlock::get_model_values(), from the Solver of the
+  * Master Problem if it has them [see MasterProblemModelValueSolver]. */
 
- void no_model_vStar( void );
+ void master_model( std::vector< double > & v ) const;
+
+/*--------------------------------------------------------------------------*/
+ /// set vStar out of the values of the model
+ /** Sets vStar out of \p v, which has the form of what master_model()
+  * gives: vStar[ k ] is +INF if component k has no model, in particular if
+  * it has the fictitious bound [see sync_fictitious_LB()], in which case the
+  * total vStar.back() is so as well, and the total is what the function is
+  * predicted to change by, the easy components included. */
+
+ void read_vStar( const std::vector< double > & v );
 
  /// the translation of the global lower bound of the master
  /** The value that the global lower bound of the master is decreased by, that

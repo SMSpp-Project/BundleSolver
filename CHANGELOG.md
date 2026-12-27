@@ -15,12 +15,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   problem, unless it has a tighter one already; 0 leaves the accuracies of
   that `Solver` as they are; `master_accuracy_test` checks it
 
-- when a step can be neither serious nor null, the `BundleSolver` tells
-  whether it is the oracles that are inexact or the master problem, which
-  has violated linearizations it knew: in the latter case `dblFAccSol` of
-  the `Solver` of the master problem is tightened and the same master
-  problem is solved again, instead of doing noise reduction, and the log of
-  a stop with `kLowPrecision` says which of the two is inexact
+- after each master problem, and before the components are computed, the
+  `BundleSolver` measures the error of its solution: if it is more than the
+  fraction `dblMPAcc` of what the step tolerates, then `dblFAccSol` and / or
+  `dblAbsAcc` of the `Solver` of the master problem are tightened and the
+  same master problem is solved again. An inexact master problem is so told
+  from inexact oracles, which call for noise reduction, and the log of a
+  stop with `kLowPrecision` says which of the two is inexact
+
+- the predicted decrease `v*` that the targets of the step, the cutoffs of
+  `intTrgtMng` and the test of the null step use is the value of the model
+  at the trial point, that of the linearizations and of the lower bounds
+  there, instead of what the solution of the master problem says that it is.
+  The `Solver` of the master problem gives it if it has it [see
+  `MasterProblemModelValueSolver`], otherwise the `MasterProblemBlock`
+  computes it
+
+- the cutoffs and the accuracies of `intTrgtMng`: those of a component are
+  no longer dropped because the condition of the null step holds if nothing
+  has been inserted in the bundle; the lower cutoff follows the lower target
+  also with `dblm1` <= 0; the accuracy of bit 3 is the share of the error
+  that the step tolerates of the component, scaled to `t` and to the value
+  of the component, and so is the least accuracy that is asked for, which
+  was `dblRelAcc` for each of the components
 
 - `intVrtMng` [0], how long the vertical linearizations stay in the
   bundle: 0 as the diagonal ones (removed out of base for `intBPar1`

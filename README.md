@@ -48,8 +48,9 @@ of the same functions. A cutoff given with a margin (`dblCutOffGap`) ends a
 call only at a stability center that reaches it and that the master problem
 can hardly improve, rather than at the first point beyond it. The accuracy
 the master problem is solved with follows from the one required to the bundle
-(`dblMPAcc`), and an inexact master problem is told from an inexact oracle:
-the former is solved more accurately, the latter calls for noise reduction.
+(`dblMPAcc`), and the error made is checked before the oracles are called: a
+master problem that is too inexact for the step to be decided is solved more
+accurately, while inexact oracles call for noise reduction.
 Furthermore, the
 integer variables can be kept integer, which turns the method into a
 stabilized Benders' approach along the lines of [6]. Both the bundle and the

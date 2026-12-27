@@ -23,7 +23,7 @@ NAME = $(MLNAME) zeroth_quadratic_test zeroth_quadratic_e2e_test \
 	cutoff_test linear_constraints_test easy_tminor_test partial_dual_test \
 	time_limit_test mp_recovery_test aggregation_test \
 	recovery_master_test tscale_test value_estimate_test \
-	set_Block_lock_test master_accuracy_test
+	set_Block_lock_test master_accuracy_test trgt_mng_test
 
 # basic directory
 DIR = .
@@ -119,6 +119,9 @@ $(DIR)/xref_tol_test: $(MOBJ) $(DIR)/test_xref_tol.o
 
 $(DIR)/master_accuracy_test: $(MOBJ) $(DIR)/test_master_accuracy.o
 	$(CC) -o $@ $(DIR)/test_master_accuracy.o $(MOBJ) $(MLIB) $(SW)
+
+$(DIR)/trgt_mng_test: $(MOBJ) $(DIR)/test_trgt_mng.o
+	$(CC) -o $@ $(DIR)/test_trgt_mng.o $(MOBJ) $(MLIB) $(SW)
 
 $(DIR)/m1_m2_test: $(MOBJ) $(DIR)/test_m1_m2.o
 	$(CC) -o $@ $(DIR)/test_m1_m2.o $(MOBJ) $(MLIB) $(SW)

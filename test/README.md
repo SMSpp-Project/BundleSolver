@@ -65,8 +65,11 @@ code 77 as well.
 
 - `master_accuracy_test` checks `dblMPAcc`: its default, its name, the values
   it refuses, the accuracies that the `Solver` of the master problem is
-  given, by one that only records them, and how an inexact master problem is
-  told from an inexact oracle.
+  given, by one that only records them, when a master problem is too inexact
+  for the step to be decided, and what is tightened then;
+  `trgt_mng_test` checks the cutoffs and the accuracy that `intTrgtMng`
+  gives to a component, and that the values of the model that the
+  `MasterProblemBlock` computes are those of its rows.
 
 - `set_Block_lock_test` checks that a `Block` refused by `set_Block()` by
   an exception can be locked again, and that one owned already is still

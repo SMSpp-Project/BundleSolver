@@ -557,7 +557,7 @@ class AggregateProbe : public CDASolver {
   // predicted decrease is that of the 0-th component plus those of the
   // polyhedral ones, unless some component has no diagonal row yet, whose
   // decrease is then the one its lower bound gives [see
-  // BundleSolver::no_model_vStar()]; with a level row the multipliers can
+  // BundleSolver::read_vStar()]; with a level row the multipliers can
   // grow by orders of magnitude, and so do the errors of complementary
   // slackness on the box, which is in the total only
   if( mp->uses_pure_level_aggregation() || ( mp->get_r() > 1e-9 ) ||

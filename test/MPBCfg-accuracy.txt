@@ -1,5 +1,5 @@
-# BlockSolverConfig of the master problem of master_accuracy_test: the Solver
-# of the test itself, which only records the accuracies that it is given
+# BlockSolverConfig of the master problem of master_accuracy_test and of
+# trgt_mng_test: the Solver of the test itself, which solves nothing
 
 BlockSolverConfig
 

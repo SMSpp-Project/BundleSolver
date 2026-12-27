@@ -649,6 +649,8 @@ int BundleSolver::compute( bool changedvars )
  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // the tightenings of the master problems are those of this call
  f_MP_feas = 1;
+ f_MP_abs = f_MP_prev = INFshift;
+ f_MP_least = 0;
  f_MP_fault = false;
 
  // if there is a 0-th component and the value had not been computed before
@@ -3921,7 +3923,9 @@ bool BundleSolver::level_refuted( void )
  auto model = INFshift;
  if( ( rc == Solver::kOK ) || ( rc == Solver::kLowPrecision ) ) {
   // the value of the model at the step, as FormD_once() reads it
-  model = UpRifFi.back() + MasterPB->get_FiBLambda();
+  std::vector< double > v;
+  master_model( v );
+  model = UpRifFi.back() + v.back();
   if( NrEasy )
    for( Index k = 0 ; k < NrFi ; ++k )
     if( IsEasy[ k ] )
@@ -4133,16 +4137,40 @@ void BundleSolver::recovery_master( void )
 
 /*--------------------------------------------------------------------------*/
 
-void BundleSolver::no_model_vStar( void )
+void BundleSolver::master_model( std::vector< double > & v ) const
 {
- f_vstar_fresh = false;
- // the value that the master gives a component with the fictitious bound is
- // that of the bound, not of a model [see sync_fictitious_LB()]
+ // the Solver of the master may have the values already
+ const auto & slvs = MasterPB->get_registered_solvers();
+ auto mslv = slvs.empty() ? nullptr :
+  dynamic_cast< MasterProblemModelValueSolver * >( slvs.front() );
+ if( mslv )
+  mslv->get_model_values( v );
+ if( v.size() != NrFi + 1 )
+  MasterPB->get_model_values( v );
+ }
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::read_vStar( const std::vector< double > & v )
+{
+ // a component with no linearization and no lower bound has no model; nor
+ // has one with the fictitious bound, the value of which is that of the
+ // bound [see sync_fictitious_LB()], and then neither has the total, while
+ // in the former case this may have the global lower bound
  for( Index k = 0 ; k < NrFi ; ++k )
-  if( ( k < FictLB.size() ) && FictLB[ k ] ) {
-   vStar[ k ] = INFshift;
-   vStar.back() = INFshift;
-   }
+  vStar[ k ] = std::isfinite( v[ k ] ) ? v[ k ] : INFshift;
+ vStar.back() = std::isfinite( v.back() ) ? v.back() : INFshift;
+
+ for( Index k = 0 ; k < NrFi ; ++k )
+  if( ( k < FictLB.size() ) && FictLB[ k ] )
+   vStar[ k ] = vStar.back() = INFshift;
+
+ // the values of the hard components are translated by those at the centre,
+ // while those of the easy ones are not
+ if( NrEasy && ( vStar.back() < INFshift ) )
+  for( Index k = 0 ; k < NrFi ; ++k )
+   if( IsEasy[ k ] )
+    vStar.back() -= UpRifFi[ k ];
  }
 
 /*--------------------------------------------------------------------------*/
@@ -4660,7 +4688,6 @@ void BundleSolver::FormD_once( void )
    // anything else is forwarded so the surrounding error-handling kicks in
    mps = ( rc == Solver::kOK || rc == Solver::kLowPrecision )
          ? Solver::kOK : rc;
-   f_mp_exact = ( rc == Solver::kOK );  // [see SetupFiEstimate()]
    }
 
   /* The cutting-plane master solved again in a bounded box [see below]:
@@ -5047,56 +5074,58 @@ void BundleSolver::FormD_once( void )
  // read Sigma* (aggregated linearization error)
  if( MasterPB )
   Sigma = MasterPB->get_aggregated_alpha();
- // read the total v* (predicted decrease at Lambda1)
- if( MasterPB )
-  vStar.back() = MasterPB->get_FiBLambda();
+ // read v*, the predicted decrease in Lambda1 w.r.t. the value in Lambda, in
+ // total and of each component; it is the value of the model there, not the
+ // one that the solution of the master says that it is, which may be below
+ // it by as much as the master is not solved exactly; the difference is kept
+ // for master_inexact()
+ //
+ // if any (non-easy) component does not have any subgradient in the bundle
+ // this value is not well-defined (the master problem is added an
+ // artificial constraint to make v[ k ] bounded), and it is +INF for that
+ // component, and therefore for the total v* (the sum)
+ //
+ // for easy components, the master problem produces the *exact* Fi-value
+ // (up = lw) at Lambda1, which is stored unmodified in vStar[ k ] for it to
+ // be retrieved later by FormLambda1()
+ f_mp_viol = f_mp_gap = 0;
+ f_lw1_model = ( MasterPB != nullptr );
+ if( MasterPB ) {
+  std::vector< double > v;
+  master_model( v );
+  f_mp_viol = std::max( v.back() - MasterPB->get_FiBLambda() , 0.0 );
+  if( ! std::isfinite( f_mp_viol ) )
+   f_mp_viol = 0;
+  read_vStar( v );
 
- // v* is the predicted decrease in  Lambda1 w.r.t. the value in Lambda;
- // however, if any (non-easy) component does not have any subgradient
- // in the bundle this value is not well-defined (the master problem is
- // added an artificial constraint to make v[ k ] bounded) and +INF is
- // returned for that component, and therefore for the total v* (the sum)
+  // the gap that the Solver of the master has left
+  if( ! MasterPB->get_registered_solvers().empty() ) {
+   const auto slv = MasterPB->get_registered_solvers().front();
+   f_mp_gap = slv->get_ub() - slv->get_lb();
+   }
+  if( ! ( std::isfinite( f_mp_gap ) && ( f_mp_gap > 0 ) ) )
+   f_mp_gap = 0;
 
- // now retrieve vStar[ k ] for each component: for easy ones, the master
- // problem produces the *exact* Fi-value (up = lw) at Lambda1, which we
- // store unmodified in vStar[ k ] (that is not used anyway) for it to be
- // retrieved later by FormLambda1()
- for( Index k = 0 ; k < NrFi ; ++k )
-  if( MasterPB )
-   vStar[ k ] = MasterPB->get_FiBLambda( int( k ) );
- no_model_vStar();
+  // in the dual form the former difference has all of the error, the gap
+  // being a part of it: the two are to be summed in both forms
+  if( ! MasterPB->is_primal() )
+   f_mp_viol = std::max( f_mp_viol - f_mp_gap , 0.0 );
+  }
 
- // UpRifFi[ k ] + vStar[ k ] is below F_k at the point of the master if the
- // master has been solved to optimality with a positive mass lambda of the
- // rows of each component: in the dual master vStar[ k ] is then the value
- // there of the aggregated linearization of k, a convex combination of its
- // linearizations and of its lower bound; in the primal one, the rows of k
- // having the mass lambda, one of them is active and v^k is the model of k.
- // Otherwise (a master solved with low precision, or the global lower bound
- // or the level row taking all the mass, as in pure level) the v^k of the
- // primal master may be above the model of k, being bound only by their sum
- // [see SetupFiEstimate()]
- f_lw1_model = MasterPB && f_mp_exact &&
-               ( MasterPB->get_lambda() > MassEps );
+ // Sigma* in the primal form comes out of the value of the model as if the
+ // master were solved exactly, hence it may be too small by the gap; in the
+ // dual form it is that of the multipliers
+ const VarValue SigmaErr = MasterPB && MasterPB->is_primal() ? f_mp_gap : 0;
 
- if( NrEasy ) {  // there are easy components
-  // adjust the contribution of the easy components to v* and Sigma*.
-  // get_FiBLambda() / get_aggregated_alpha() already return v* and Sigma*
-  // *translated* by the reference Fi-value for the HARD components (their
-  // cuts are stored in linearization-error form, refreshed against the
-  // current reference by set_reference). The EASY components, instead, have
-  // their value entered into the model un-translated, so only their
-  // reference Fi-value has to be corrected here (note that v* and Sigma*
-  // carry opposite signs, hence the "-=" and the "+=")
-  VarValue EasyRifFi = 0;
+ // get_aggregated_alpha() returns Sigma* *translated* by the reference
+ // Fi-value for the HARD components (their cuts are stored in
+ // linearization-error form, refreshed against the current reference by
+ // set_reference), while the EASY ones have their value entered into the
+ // model un-translated, so their reference Fi-value has to be added here
+ if( NrEasy )
   for( Index k = 0 ; k < NrFi ; ++k )
    if( IsEasy[ k ] )
-    EasyRifFi += UpRifFi[ k ];
-
-  if( vStar.back() < INFshift )
-   vStar.back() -= EasyRifFi;
-  Sigma += EasyRifFi;
-  }
+    Sigma += UpRifFi[ k ];
 
  // v* of this master, for the function the bundle has [see dblCutOffGap]
  f_vstar_fresh = RifeqFi && ( vStar.back() < INFshift );
@@ -5154,7 +5183,8 @@ void BundleSolver::FormD_once( void )
                       ( master_stabilization() !=
                         MasterProblemBlock::kProximal ) )
                     ? MasterPB->get_step_scale() : t;
-  DST = read_DStart( ( ts > 0 ) && std::isfinite( ts ) ? ts : t );
+  f_t_step = ( ts > 0 ) && std::isfinite( ts ) ? ts : t;
+  DST = read_DStart( f_t_step );
   }
 
  // Delta* = DST + Sigma* is <= - v*, and a weaker requirement about
@@ -5264,6 +5294,9 @@ void BundleSolver::FormD_once( void )
   ( ! UsesPureLevelStabilization() ) ||
   ( DSTS + Sigma <= max_error() );
 
+ // v^*, the value of the model, gives a bound only if the master is solved
+ // exactly, while - ( D*_t + Sigma* ) gives one whatever d* is: the smaller
+ // of the two is taken;
  // and v^* is taken as not positive: an exact oracle guarantees it by
  // convexity, while with an inexact one (or by rounding) the linearizations
  // may be above the function, the errors Sigma negative and v^* positive,
@@ -5285,7 +5318,9 @@ void BundleSolver::FormD_once( void )
      ( UpFiLmb.back() < INFshift ) && ( vStar.back() < INFshift ) &&
      ( NrmZFctr < INFshift ) && ( NrmZ <= NrmZFctr * NZEps ) &&
      accurate_level_aggregate ) {
-  const auto lb = UpFiLmb.back() + std::min( vStar.back() , VarValue( 0 ) );
+  const auto lb = UpFiLmb.back() + std::min( { vStar.back() ,
+                                               - DST - Sigma - SigmaErr ,
+                                               VarValue( 0 ) } );
   if( ( f_cutoff_LB <= -INFshift ) || ( lb - max_error() > f_cutoff_LB ) ) {
    f_global_LB = lb;
    refresh_level_after_master();
@@ -5335,6 +5370,20 @@ int BundleSolver::continuous_trial_point( double & tot_time ,
                                           long & tot_NrEvls , Index & cnt )
 {
  f_pool_ns = false;  // set again by pool_separation(), if it decides
+
+ // check if the master problem has to be solved more accurately - - - - - -
+ //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ // this comes before anything that the error of the master may disturb, and
+ // before the oracles, whose answer would be wasted: once it is passed, a
+ // step that cannot be decided is so because of the oracles, which is what
+ // noise reduction is for
+
+ f_MP_fault = master_inexact();
+ if( f_MP_fault && ( ParIter < MaxIter ) && tighten_master() ) {
+  BLOG( 1 , " ~ inexact MP: error " << shrt << f_mp_viol << " + " << f_mp_gap
+            << " > " << f_MP_tol << ", solved again" << std::endl );
+  return( eLoopNext );
+  }
 
  // check if "ex-ante" Noise Reduction is needed - - - - - - - - - - - - - -
  //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -5482,7 +5531,7 @@ int BundleSolver::continuous_trial_point( double & tot_time ,
  CurrNrEvls.assign( NrFi , Index( 0 ) );
  MPchgs = 0;  // != 0 if the MP is guaranteed to change enough after the
               // insertion of new information to ensure convergence
- v_known.assign( NrFi , { -INFshift , -INFshift } );
+ f_insrtd = f_pool_insrtd;
 
  auto start = std::chrono::system_clock::now();
 
@@ -5559,19 +5608,6 @@ int BundleSolver::continuous_step( Index cnt , bool doubly_stabilized ,
    }
   else
    return( eLoopNext );   // go start the actual minimization of Fi()
-  }
-
- // check if the master problem has to be solved more accurately - - - - - -
- //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
- // the step cannot be decided either because the oracles are inexact, which
- // is what noise reduction is for, or because the master problem is, in
- // which case it is solved again, more accurately and otherwise unchanged
-
- f_MP_fault = ( ! MPchgs ) && master_at_fault();
- if( f_MP_fault && ( ParIter < MaxIter ) && tighten_master() ) {
-  BLOG( 1 , "            inexact MP: feasibility tolerance tightened to "
-            << shrt << f_MPS_fea << std::endl );
-  return( eLoopNext );
   }
 
  // check if noise reduction has to be done- - - - - - - - - - - - - - - - -
@@ -5854,9 +5890,6 @@ void BundleSolver::set_master_accuracy( void )
   return;
 
  const auto slv = MasterPB->get_registered_solvers().front();
- // no tolerance is ever asked to be below what double precision allows
- static constexpr double kMin = 1e-12;
-
  // what is not as it was left here has been given by someone else
  const double abs = slv->get_dbl_par( Solver::dblAbsAcc );
  const double fea = slv->get_dbl_par( Solver::dblFAccSol );
@@ -5875,8 +5908,8 @@ void BundleSolver::set_master_accuracy( void )
                          ( ! LevelIsProximal() );
  if( ( MPAcc > 0 ) && ( eps > 0 ) && ( eps < INFshift ) &&
      ( ! pure_level ) ) {
-  const double acc = std::max( MPAcc * eps ,
-                               double( eps_fi( UpFiLmb.back() , kMin ) ) );
+  const double least = eps_fi( UpFiLmb.back() , kMinMPAcc );
+  const double acc = std::max( std::min( MPAcc * eps , f_MP_abs ) , least );
   val = val > 0 ? std::min( val , acc ) : acc;
   }
  if( val != abs )
@@ -5884,8 +5917,8 @@ void BundleSolver::set_master_accuracy( void )
 
  // the feasibility tolerance as tightened so far
  val = f_MPS_fea_given;
- if( ( f_MP_feas < 1 ) && ( val > kMin ) )
-  val = std::max( val * f_MP_feas , kMin );
+ if( ( f_MP_feas < 1 ) && ( val > kMinMPAcc ) )
+  val = std::max( val * f_MP_feas , kMinMPAcc );
  if( val != fea )
   slv->set_par( Solver::dblFAccSol , val );
 
@@ -5906,31 +5939,43 @@ int BundleSolver::solve_master_problem( void )
 
 /*--------------------------------------------------------------------------*/
 
-bool BundleSolver::master_at_fault( void ) const
+bool BundleSolver::master_inexact( void )
 {
- // nothing can be said without a value of the model and of the centre, nor
- // is there a fault if the step is a serious one
- if( ( ! RifeqFi ) || ( ! ( vStar.back() < 0 ) ) ||
-     ( vStar.back() == -INFshift ) || ( UpFiLmb1.back() < UpTrgt ) )
+ // nothing can be said without a value of the model and of the centre
+ f_MP_tol = 0;
+ if( ( ! ( MPAcc > 0 ) ) || ( ! MasterPB ) || ( ! f_MPS ) || ( ! RifeqFi ) ||
+     ( ! ( vStar.back() < INFshift ) ) )
   return( false );
 
- VarValue others = 0;  // the error of the oracles and the new information
- for( Index k = 0 ; k < NrFi ; ++k ) {
-  if( NrEasy && IsEasy[ k ] )
-   continue;
-  if( ! ( vStar[ k ] < INFshift ) )
-   return( false );
+ const double frac = std::min( MPAcc , 1.0 );
+ const double least = eps_fi( UpFiLmb.back() , kMinMPAcc );
 
-  const VarValue v = UpRifFi[ k ] + vStar[ k ];
-  const VarValue known = v_known[ k ].second;
-  const VarValue l = std::max( v_known[ k ].first , known );
-  others += UpFiLmb1[ k ] - std::max( l , v );
-  others += std::max( l - std::max( known , v ) , VarValue( 0 ) );
+ // the pure level master has to give the decrease that the level asks for;
+ // the gap is that of a squared distance, and says nothing
+ if( MasterPB->uses_pure_level_aggregation() && ( ! LevelIsProximal() ) ) {
+  f_mp_gap = 0;
+  const double dlt = UpRifFi.back() - std::max( f_level_value , f_cutoff_LB );
+  f_MP_tol = std::max( frac * dlt , least );
+  if( vStar.back() + dlt > f_MP_tol ) {
+   f_mp_viol = std::max( f_mp_viol , double( vStar.back() + dlt ) );
+   return( true );
+   }
   }
 
- return( others < ( m2 - std::abs( m1 ) ) * std::abs( vStar.back() ) );
+ // the error has to be a fraction of Delta* at most, or of what Delta* is
+ // when the stopping test holds if it is larger than that
+ f_MP_tol = std::max( { frac * ( DST + Sigma ) ,
+                        frac * max_error() * t_ratio() , least } );
+ if( f_mp_viol + f_mp_gap > f_MP_tol )
+  return( true );
 
- }  // end( BundleSolver::master_at_fault )
+ // Delta* changes little from an iteration to the next: what is good for
+ // this master is asked to the next one
+ f_MP_abs = f_MP_tol;
+ f_MP_prev = INFshift;
+ return( false );
+
+ }  // end( BundleSolver::master_inexact )
 
 /*--------------------------------------------------------------------------*/
 
@@ -5939,14 +5984,31 @@ bool BundleSolver::tighten_master( void )
  if( ( ! ( MPAcc > 0 ) ) || ( ! f_MPS ) )
   return( false );
 
- const double old = f_MPS_fea;
- const double feas = f_MP_feas;
- f_MP_feas /= 10;
+ // if the last tightening has not been worth it this is as far as the Solver
+ // goes, and it is not asked for more until compute() ends
+ const double err = f_mp_viol + f_mp_gap;
+ if( err > f_MP_prev / 2 )
+  f_MP_least = std::max( f_MP_least , err );
+ f_MP_prev = err;
+ if( f_MP_tol <= f_MP_least ) {
+  f_MP_prev = INFshift;
+  return( false );
+  }
+
+ const double old_fea = f_MPS_fea , old_abs = f_MPS_abs;
+ const double feas = f_MP_feas , abs = f_MP_abs;
+ if( f_mp_viol > f_MP_tol / 2 )
+  f_MP_feas /= 10;
+ if( f_mp_gap > f_MP_tol / 2 )
+  f_MP_abs = std::min( f_MP_tol / 2 ,
+                       ( old_abs > 0 ? old_abs : f_mp_gap ) / 10 );
  set_master_accuracy();
- if( f_MPS_fea < old )
+ if( ( f_MPS_fea < old_fea ) || ( f_MPS_abs < old_abs ) )
   return( true );
 
- f_MP_feas = feas;  // it is as tight as it can be
+ f_MP_feas = feas;  // they are as tight as they can be
+ f_MP_abs = abs;
+ f_MP_prev = INFshift;
  return( false );
 
  }  // end( BundleSolver::tighten_master )
@@ -6018,16 +6080,18 @@ int BundleSolver::integer_master( double tm )
   }
 
  if( ( rc == Solver::kOK ) || ( rc == Solver::kLowPrecision ) ) {
-  vStar.back() = MasterPB->get_FiBLambda();
-  for( Index k = 0 ; k < NrFi ; ++k )
-   vStar[ k ] = MasterPB->get_FiBLambda( int( k ) );
-  no_model_vStar();
+  std::vector< double > v;
+  master_model( v );
+  f_mp_viol = std::max( v.back() - MasterPB->get_FiBLambda() , 0.0 );
+  if( ! std::isfinite( f_mp_viol ) )
+   f_mp_viol = 0;
+  read_vStar( v );
+  f_vstar_fresh = false;
   }
 
- // the master with integer Variable is a MILP, solved up to its gap and
- // with no multipliers, whose v^k need not be at the model of k [see
- // SetupFiEstimate()]
- f_lw1_model = false;
+ // the values are those of the model at the point even if the master is a
+ // MILP, solved up to its gap and with no multipliers
+ f_lw1_model = ( rc == Solver::kOK ) || ( rc == Solver::kLowPrecision );
 
  return( rc );
 
@@ -6173,11 +6237,13 @@ int BundleSolver::integer_direction( void )
 
   if( explored ||
       ( ( ( rc == Solver::kOK ) || ( rc == Solver::kLowPrecision ) ) &&
-        ( vStar.back() >= - max_error() ) ) ) {
+        ( vStar.back() - f_mp_viol >= - max_error() ) ) ) {
    // the centre is optimal in the region the stabilization allows, which
    // the reverse local branching constraint excludes from now on, provided
    // there are no Variable that are not binary, which the trust region
-   // would have restricted
+   // would have restricted; the value to look at is the one that the Solver
+   // sees, on which it may have stopped [see integer_master()], and not that
+   // of the model, which may be above it
    if( f_int_lbranch && ( ! explored ) && ( f_int_nnb == 0 ) ) {
     MasterPB->add_reverse_local_branching();
     BLOG( 2 , " ~ region of radius " << MasterPB->get_local_branching()
@@ -6381,7 +6447,6 @@ bool BundleSolver::integer_trial_point( double & tot_time , long & tot_NrEvls )
  for( Index i = 0 ; i < NumVar ; ++i )
   Lambda1[ i ] = ( i < d.size() ? d[ i ] : 0.0 ) +
                  ( i < x_bar.size() ? x_bar[ i ] : 0.0 );
- f_lw1_model = false;  // a MILP master [see integer_master()]
  PrepareLambda1();
 
  // with a centre, the NS is sure as soon as a linearization is above the
@@ -6564,8 +6629,6 @@ void BundleSolver::FormLambda1( double Tau )
   if( scale != 1.0 )
    f_lw1_model = false;
   }
- else
-  f_lw1_model = false;
 
  PrepareLambda1();
 
@@ -6609,9 +6672,19 @@ void BundleSolver::PrepareLambda1( bool from_master )
     moved = true;
    }
 
- // the model of the master at its point is not one at another point
+ // the value of the model at its point is not one at another point, where
+ // it is computed anew
  if( moved )
   f_lw1_model = false;
+ if( from_master && ( ! f_lw1_model ) && MasterPB &&
+     ( vStar.back() < INFshift ) ) {
+  std::vector< double > v , d( NumVar );
+  for( Index i = 0 ; i < NumVar ; ++i )
+   d[ i ] = Lambda1[ i ] - Lambda[ i ];
+  MasterPB->get_model_values( v , d );
+  read_vStar( v );
+  f_lw1_model = true;
+  }
 
  // the master has the Constraint, any other point is checked
  f_lc_lmb1_ok = from_master || in_X( Lambda1 );
@@ -6706,7 +6779,8 @@ void BundleSolver::PrepareLambda1( bool from_master )
  // of the master problem [see FormD()]) a serious step has to improve on it
 
  if( vStar.back() < INFshift ) {
-  UpTrgt = UpRifFi.back() + ( 1.0 - m2 ) * vStar.back();
+  UpTrgt = UpRifFi.back() +
+           ( 1.0 - m2 ) * std::min( vStar.back() , VarValue( 0 ) );
 
   if( m1 > 0 )
    LwTrgt = UpRifFi.back() + vStar.back() + m1 * ( DST + Sigma );
@@ -6969,7 +7043,7 @@ BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
                                    : ( NrFi - NrEasy ) * ( - MinNrEvls ) );
  Index ceval = 0;  // how many components have been evaluated so far
 
- for( bool insrtd = f_pool_insrtd ; ; ) {
+ for( f_insrtd = f_pool_insrtd ; ; ) {
   // round-robin-like loop between the different components
   if( ! ( ordered ? FindNextOrdered() : FindNext() ) ) {
    // finding none is an error only if there was something to find: when
@@ -6984,7 +7058,7 @@ BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
   const auto ev0 = std::chrono::steady_clock::now();
   const bool got = FiAndGi( f_wFi , ! extrastep );
   if( got )
-   insrtd = true;
+   f_insrtd = true;
   const double evdt = std::chrono::duration< double >(
                             std::chrono::steady_clock::now() - ev0 ).count();
   f_ev_ema = ( f_ev_ema < 0 ) ? evdt : 0.9 * f_ev_ema + 0.1 * evdt;
@@ -7017,7 +7091,7 @@ BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
    }
   ++CurrNrEvls[ f_wFi ];       // evaluated once more
 
-  if( ( ! MPchgs ) && MP_changes( f_wFi , insrtd , got ) )
+  if( ( ! MPchgs ) && MP_changes( f_wFi , got ) )
    MPchgs = 1;
 
   if( ( MaxTime < INFshift ) && ( get_elapsed_time() > MaxTime ) ) {
@@ -7063,7 +7137,7 @@ BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
 
 /*--------------------------------------------------------------------------*/
 
-bool BundleSolver::MP_changes( Index wFi , bool insrtd , bool got ) const
+bool BundleSolver::MP_changes( Index wFi , bool got ) const
 {
  // a SS can be performed: note the "<" in the SS condition below (which
  // means it is ever so slightly stronger than it should), which is there
@@ -7071,7 +7145,7 @@ bool BundleSolver::MP_changes( Index wFi , bool insrtd , bool got ) const
  if( UpFiLmb1.back() < UpTrgt )
   return( true );
 
- if( insrtd && RifeqFi && ( LwFiLmb1.back() > LwTrgt ) &&
+ if( f_insrtd && RifeqFi && ( LwFiLmb1.back() > LwTrgt ) &&
      ( ( ! f_int_var.empty() ) || ( vStar.back() >= INFshift ) ||
        ( LwTrgt >= UpRifFi.back() + vStar.back() ) ) )
    // doing a NS without possibly evaluating all the components is inhibited
@@ -7467,16 +7541,15 @@ void BundleSolver::SetupFiEstimate( Index wFi )
   *   function as it was at the start of compute(), and a change since then
   *   may have moved the component below it;
   *
-  * - it is the model at the point, i.e., f_lw1_model: the master has been
-  *   solved to optimality with a positive mass of the rows of each
-  *   component, without integer Variable, and Lambda1 is its point, neither
-  *   scaled [see FormLambda1()], nor clamped into the box, nor rounded [see
-  *   PrepareLambda1()]; at the centre [see FrcLstSS], it is the value that
-  *   the point had when it became the centre;
+  * - it is the model at the point, i.e., f_lw1_model: vStar is computed
+  *   there out of the linearizations [see master_model()], whatever the
+  *   accuracy of the master, at the point of the latter or at the one that
+  *   PrepareLambda1() has moved it to; at the centre [see FrcLstSS], it is
+  *   the value that the point had when it became the centre;
   *
   * - LwFiLmb1[ wFi ] is finite, which it is not when vStar[ wFi ] is not,
   *   i.e., when the component has no linearization in the bundle, only the
-  *   fictitious lower bound [see no_model_vStar()]: an empty bundle has no
+  *   fictitious lower bound [see read_vStar()]: an empty bundle has no
   *   model.
   *
   * Each linearization in the bundle is below the component, an inexact
@@ -7493,7 +7566,7 @@ void BundleSolver::SetupFiEstimate( Index wFi )
   * Modification [see FModChg()]; the 0-th component, its constant and its
   * quadratic part have no row in the model of the others; the weight of
   * the component, and the sign of a concave one, are taken away. What is
-  * left is the accuracy of the master and of the linearizations, the edge
+  * left is the accuracy of the linearizations, the edge
   * that the Solver of the component has to absorb, say by solving again
   * without the estimate, as MILPSolver does. */
 
@@ -7538,8 +7611,14 @@ void BundleSolver::SetupFiLambda1( Index wFi )
  auto UpCutOff = INFshift;
  auto LwCutOff = -INFshift;
 
- if( ( TrgtMng & 7 ) &&
-     ( UpFiLmb1.back() > UpTrgt ) && ( LwFiLmb1.back() < LwTrgt ) ) {
+ // the share of component wFi of the error that the step tolerates for each
+ // unit of decrease, the rest being for the master [see dblMPAcc]
+ const auto bk = BetaK( wFi );
+ const double share = bk * oracle_share();
+
+ if( ( TrgtMng & 7 ) && ( vStar[ wFi ] < INFshift ) &&
+     ( UpFiLmb1.back() > UpTrgt ) &&
+     ( ( LwFiLmb1.back() < LwTrgt ) || ( ! f_insrtd ) ) ) {
   // finite upper and lower cutoffs can (and make sense to) be set only if the
   // upper and lower targets are finite (they either both are or none of them
   // are), which depends on the fact that v* = vStar.back() (and its "cousin"
@@ -7603,16 +7682,15 @@ void BundleSolver::SetupFiLambda1( Index wFi )
   // and note that if either one of the two conditions holds already, then
   // no cutoff (be it upper or lower) need be set, and neither does the
   // accuracy, because the fate of the step is already sealed whatever the
-  // information that the oracle provides
+  // information that the oracle provides; but the NS also needs that
+  // something is inserted in the bundle [see MP_changes()]: as long as
+  // nothing is, its condition seals nothing
 
-  // note: the reason why upper and lower cutoffs are not entirely separated
-  // is the computation of BetaK(), which is currently very easy but it may
-  // one day become more sophisticated and therefore costly
-  const auto bk = BetaK( wFi );
   const auto LwFiK = UpRifFi[ wFi ] + vStar[ wFi ];
 
   UpCutOff = LwFiK - m2 * bk * vStar.back();
-  LwCutOff = LwFiK + std::abs( m1 ) * bk * ( DST + Sigma );
+  LwCutOff = LwFiK - std::abs( m1 ) * bk *
+                     ( m1 > 0 ? VarValue( - DST - Sigma ) : vStar.back() );
 
   if( UpCutOff < LwCutOff )  // this should never happen, but account for
    LwCutOff = UpCutOff;      // numerical issues
@@ -7626,7 +7704,7 @@ void BundleSolver::SetupFiLambda1( Index wFi )
                         UpCutOff );
 
   // note that LwFiLmb1.back() > -INFshift ==> LwFiLmb1[ wFi ] > -INFshift
-  if( LwFiLmb1.back() > -INFshift )
+  if( ( LwFiLmb1.back() > -INFshift ) && ( LwFiLmb1.back() < LwTrgt ) )
    LwCutOff = std::min( LwTrgt - ( LwFiLmb1.back() - LwFiLmb1[ wFi ] ) ,
                         LwCutOff );
   }
@@ -7660,16 +7738,25 @@ void BundleSolver::SetupFiLambda1( Index wFi )
    EpsCurr = ( UpCutOff - LwCutOff ) /
                            std::max( 1.0 , std::abs( UpRifFi[ wFi ] ) );
 
-  // set EpsCurr to (almost) the current achieved accuracy EpsU as
-  // computed via tStar if this is larger than the one before (or no
-  // value has been set before)
-  if( ( TrgtMng & 8 ) &&
-      ( ( EpsCurr < EpsU / Nearly ) || ( EpsCurr == 100 ) ) )
-   EpsCurr = EpsU / Nearly;
+  // set EpsCurr to the share of the error that the current achieved accuracy
+  // Delta*, as computed via tStar, tolerates if this is larger than the one
+  // before (or no value has been set before); it is scaled to t, which is
+  // that of the step
+  const double scl = share * t_ratio() /
+                     std::max( 1.0 , std::abs( UpRifFi[ wFi ] ) );
+  if( TrgtMng & 8 ) {
+   // with no value at the centre there is no accuracy to speak of
+   const double epsU = UpFiLmb.back() < INFshift ?
+                       std::min( scl * ( DSTS + Sigma ) , 100.0 ) : 1.0;
+   if( ( EpsCurr < epsU ) || ( EpsCurr == 100 ) )
+    EpsCurr = epsU;
+   }
 
-  // EpsCurr never needs be (much) smaller than the required relative
-  // accuracy for the overall computation,
-  EpsCurr = std::max( EpsCurr , RelAcc / Nearly );
+  // EpsCurr never needs be smaller than what it is when Delta* is the
+  // required accuracy for the overall computation
+  if( const double err = max_error() ; err < INFshift )
+   EpsCurr = std::max( EpsCurr , scl * err );
+  EpsCurr = std::max( EpsCurr , kMinMPAcc );
 
   if( f_log && ( LogVerb > 3 ) )
    *f_log << " ~ eps = " << shrt << EpsCurr;
@@ -7899,11 +7986,6 @@ bool BundleSolver::GetGi( Index wFi )
    // this is the eps so that G1 is an eps-subgradient in Lambda1
    eps = Alfa1k;
 
-   // the value in Lambda1 of the new subgradient [see master_at_fault()]
-   if( wFi < v_known.size() )
-    v_known[ wFi ].first = std::max( v_known[ wFi ].first ,
-                                     UpFiLmb1[ wFi ] - VarValue( eps ) );
-
    // (g, alpha) is built locally and pushed directly into
    // MasterPB->add_cut, so no in-place rewrite is needed; duplicate
    // detection is delegated to MasterPB further below
@@ -8038,20 +8120,6 @@ bool BundleSolver::GetGi( Index wFi )
    assert( ( ItemVcblr[ cp ].first == wFi ) &&
            ( ItemVcblr[ cp ].second < vBPar2[ wFi ] ) &&
            ( InvItemVcblr[ wFi ][ ItemVcblr[ cp ].second ] == cp ) );
-
-   // the value in Lambda1 of the original, if it was in the master that
-   // has given Lambda1, i.e., it has not entered the bundle since then: this
-   // is so at the first evaluation for the first item at least, while of the
-   // others those with OOBase[] == -1 may have just entered
-   if( diagonal && ( wFi < v_known.size() ) && ( ! CurrNrEvls[ wFi ] ) &&
-       ( ( ! Ftchd ) || ( OOBase[ cp ] != -1 ) ) ) {
-    const VarValue da = std::abs( NewA1k - OldA1k );
-    const bool weaker = MasterPB->is_stronger_constant( hard_k( wFi ) ,
-                                                        OldA1k , NewA1k , 0 );
-    v_known[ wFi ].second = std::max( v_known[ wFi ].second ,
-                                      UpFiLmb1[ wFi ] - VarValue( eps ) +
-                                      ( weaker ? - da : da ) );
-    }
 
    const auto AlfaTol = std::max( std::abs( NewA1k ) , double( 1 ) )
                         * RelAcc / 10;
@@ -10683,7 +10751,10 @@ BundleSolver::VarValue BundleSolver::box_lower_bound( void )
  if( s.size() != NumVar )
   return( -INFshift );
 
- const VarValue M = UpFiLmb.back() + std::min( vStar.back() , VarValue( 0 ) );
+ // M is the value at y* of the aggregated linearization, which is that of
+ // the model only if the master is solved exactly
+ const VarValue M = UpFiLmb.back() +
+  std::min( vStar.back() - f_mp_viol - f_mp_gap , VarValue( 0 ) );
 
  if( BoxLB == 0 ) {
   VarValue holder = 0;
