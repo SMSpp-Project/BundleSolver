@@ -84,6 +84,16 @@ add_executable(xref_tol_test test_xref_tol.cpp)
 target_link_libraries(xref_tol_test PRIVATE SMS++::BundleSolver)
 add_test(NAME xref_tol_test COMMAND xref_tol_test)
 
+# ----- the accuracy of the master [see dblMPAcc] --------------------------- #
+# The accuracies that the Solver of the master is given, with a Solver that
+# only records them
+add_executable(master_accuracy_test test_master_accuracy.cpp)
+target_link_libraries(master_accuracy_test PRIVATE SMS++::BundleSolver)
+# it reads MPBCfg-accuracy.txt from the working directory
+add_test(NAME master_accuracy_test
+         COMMAND master_accuracy_test
+         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+
 # ----- the lock of a Block refused by set_Block() -------------------------- #
 # A Block that set_Block() refuses by an exception can be locked again, and
 # one owned already is still owned

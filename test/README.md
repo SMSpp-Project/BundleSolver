@@ -63,6 +63,11 @@ code 77 as well.
   `compute_lock_test` checks that `compute()` gives the mutex back when it
   throws before iterating (called within itself, or | m1 | > m2).
 
+- `master_accuracy_test` checks `dblMPAcc`: its default, its name, the values
+  it refuses, the accuracies that the `Solver` of the master problem is
+  given, by one that only records them, and how an inexact master problem is
+  told from an inexact oracle.
+
 - `set_Block_lock_test` checks that a `Block` refused by `set_Block()` by
   an exception can be locked again, and that one owned already is still
   owned.

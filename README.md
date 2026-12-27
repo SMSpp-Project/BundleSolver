@@ -46,7 +46,11 @@ before they enter the master problem, pass targets and accuracy to inexact
 oracles, and share the global pools of linearizations with the other `Solver`
 of the same functions. A cutoff given with a margin (`dblCutOffGap`) ends a
 call only at a stability center that reaches it and that the master problem
-can hardly improve, rather than at the first point beyond it. Furthermore, the
+can hardly improve, rather than at the first point beyond it. The accuracy
+the master problem is solved with follows from the one required to the bundle
+(`dblMPAcc`), and an inexact master problem is told from an inexact oracle:
+the former is solved more accurately, the latter calls for noise reduction.
+Furthermore, the
 integer variables can be kept integer, which turns the method into a
 stabilized Benders' approach along the lines of [6]. Both the bundle and the
 stability center are kept across calls of `compute()`, and the `Modification`

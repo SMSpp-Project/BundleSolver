@@ -1,0 +1,12 @@
+# BlockSolverConfig of the master problem of master_accuracy_test: the Solver
+# of the test itself, which only records the accuracies that it is given
+
+BlockSolverConfig
+
+1  # the BlockSolverConfig is a "differential" one
+
+1  # number of (the names of) Solver in this BlockSolverConfig
+
+AccSolver
+
+0  # number of ComputeConfig in this BlockSolverConfig

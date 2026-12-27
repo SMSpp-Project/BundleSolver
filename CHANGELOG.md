@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `dblMPAcc` [0.5], the error allowed on the value of the master problem as
+  a fraction of the accuracy required to the `BundleSolver`: the `Solver` of
+  the `MasterProblemBlock` is given it as `dblAbsAcc` before each master
+  problem, unless it has a tighter one already; 0 leaves the accuracies of
+  that `Solver` as they are; `master_accuracy_test` checks it
+
+- when a step can be neither serious nor null, the `BundleSolver` tells
+  whether it is the oracles that are inexact or the master problem, which
+  has violated linearizations it knew: in the latter case `dblFAccSol` of
+  the `Solver` of the master problem is tightened and the same master
+  problem is solved again, instead of doing noise reduction, and the log of
+  a stop with `kLowPrecision` says which of the two is inexact
+
 - `intVrtMng` [0], how long the vertical linearizations stay in the
   bundle: 0 as the diagonal ones (removed out of base for `intBPar1`
   iterations unless the stabilization is the trust region, freed or
@@ -422,6 +435,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cmake/FindCPLEX.cmake` and `cmake/FindGUROBI.cmake`, which nothing used
 
 ### Fixed
+
+- a level that the master problem says is empty, while the function has
+  already been found to be below it at some point, is known not to be empty:
+  it was taken as a lower bound, discarded as wrong and found empty again,
+  possibly forever
+
+- the pure level stabilization no longer repeats the same steps forever when
+  the master problem is solved less accurately than the improvement it has to
+  tell: a null step with the master unchanged after which the level is lowered
+  by the long-term rule counts for `intMaxLevelNR`, as a noise reduction does
 
 - `BundleSolverML::compute()` holds the mutex of the `Solver` also
   before and after `BundleSolver::compute()`, so that the state of the

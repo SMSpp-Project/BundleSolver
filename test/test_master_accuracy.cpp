@@ -1,0 +1,317 @@
+/*--------------------------------------------------------------------------*/
+/*-------------------- File test_master_accuracy.cpp -----------------------*/
+/*--------------------------------------------------------------------------*/
+/** @file
+ * Test of the parameter dblMPAcc of BundleSolver, the error allowed on the
+ * master problem as a fraction of the accuracy required to the BundleSolver:
+ * its default, its name in both directions, the values it refuses, the
+ * dblAbsAcc and dblFAccSol that the Solver of the master problem is given
+ * while its dblRelAcc is left alone [see BundleSolver::set_master_accuracy()
+ * and tighten_master()],
+ * and how it is told if it is the master problem or the oracle that prevents
+ * a step from being decided [see BundleSolver::master_at_fault()]. That
+ * Solver, the AccSolver of MPBCfg-accuracy.txt, only records the accuracies,
+ * and nothing is solved.
+ *
+ * \author Antonio Frangioni \n
+ *         Dipartimento di Informatica \n
+ *         Universita' di Pisa \n
+ *
+ * \copyright &copy; by Antonio Frangioni
+ */
+/*--------------------------------------------------------------------------*/
+/*------------------------------ INCLUDES ----------------------------------*/
+/*--------------------------------------------------------------------------*/
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+#include <string>
+
+#include "AbstractBlock.h"
+#include "BundleSolver.h"
+#include "FRealObjective.h"
+#include "PolyhedralFunction.h"
+
+/*--------------------------------------------------------------------------*/
+
+using namespace std;
+using namespace SMSpp_di_unipi_it;
+
+#define RED( x )   "\x1B[31m" #x "\033[0m"
+#define GREEN( x ) "\x1B[32m" #x "\033[0m"
+
+static constexpr double INF = Inf< double >();
+
+static int failed = 0;
+
+/*--------------------------------------------------------------------------*/
+
+static void check( bool ok , const std::string & what )
+{
+ cout << ( ok ? GREEN( ok ) : RED( KO ) ) << "   " << what << endl;
+ if( ! ok )
+  ++failed;
+ }
+
+/*--------------------------------------------------------------------------*/
+
+/// a Solver that solves nothing: it has its own dblRelAcc, dblAbsAcc and
+/// dblFAccSol, and a tightest value for the latter
+
+class AccSolver : public CDASolver
+{
+ public:
+
+ static constexpr double kMinF = 1e-9;  ///< the tightest dblFAccSol
+
+ int compute( bool = true ) override { return( kError ); }
+
+ void get_var_solution( Configuration * = nullptr ) override {}
+
+ void get_dual_solution( Configuration * = nullptr ) override {}
+
+ [[nodiscard]] double get_dflt_dbl_par( idx_type par ) const override {
+  switch( par ) {
+   case( dblRelAcc ):  return( 1e-4 );
+   case( dblAbsAcc ):  return( 1e-3 );
+   case( dblFAccSol ): return( 1e-6 );
+   }
+  return( CDASolver::get_dflt_dbl_par( par ) );
+  }
+
+ using CDASolver::set_par;
+
+ void set_par( idx_type par , double value ) override {
+  switch( par ) {
+   case( dblRelAcc ):  rel = value;                       return;
+   case( dblAbsAcc ):  abs = value;                       return;
+   case( dblFAccSol ): fea = std::max( value , kMinF );   return;
+   }
+  CDASolver::set_par( par , value );
+  }
+
+ [[nodiscard]] double get_dbl_par( idx_type par ) const override {
+  switch( par ) {
+   case( dblRelAcc ):  return( rel );
+   case( dblAbsAcc ):  return( abs );
+   case( dblFAccSol ): return( fea );
+   }
+  return( CDASolver::get_dbl_par( par ) );
+  }
+
+ double rel = 1e-4;
+ double abs = 1e-3;
+ double fea = 1e-6;
+
+ private:
+
+ SMSpp_insert_in_factory_h;
+ };
+
+SMSpp_insert_in_factory_cpp_0( AccSolver );
+
+/*--------------------------------------------------------------------------*/
+
+/// a BundleSolver whose master problem and state can be reached
+
+class OpenBundleSolver : public BundleSolver
+{
+ public:
+
+ MasterProblemBlock * master( void ) { return( MasterPB ); }
+
+ /// what is done before each master problem, with the value of the function
+ /// at the centre
+ void set_accuracy( double fi ) {
+  if( MasterPB )
+   UpFiLmb.back() = fi;
+  set_master_accuracy();
+  }
+
+ /// what is done when the master problem is at fault
+ bool tighten( void ) { return( tighten_master() ); }
+
+ /// what is done at the beginning of compute()
+ void restart( void ) { f_MP_feas = 1; }
+
+ /// whether the master is at fault, for one component of value 0 at the
+ /// centre with v* == v < 0 when the oracle says that the value is up, with
+ /// a linearization of value low, of which the master had one of value known
+ bool fault( double v , double up , double low , double known ) {
+  RifeqFi = true;
+  UpRifFi.assign( 2 , 0 );
+  vStar.assign( 2 , v );
+  UpFiLmb1.assign( 2 , up );
+  v_known.assign( 1 , { low , known } );
+  UpTrgt = ( 1 - m2 ) * v;
+  return( master_at_fault() );
+  }
+ };
+
+/*--------------------------------------------------------------------------*/
+
+static bool refused( BundleSolver & bs , double value )
+{
+ try {
+  bs.set_par( BundleSolver::dblMPAcc , value );
+  }
+ catch( const std::invalid_argument & ) {
+  return( true );
+  }
+ return( false );
+ }
+
+/*--------------------------------------------------------------------------*/
+
+/// checks the three accuracies that the Solver of the master has
+
+static void check_acc( const AccSolver & slv ,
+                       const std::array< double , 3 > & expected ,
+                       const std::string & what )
+{
+ auto same = []( double a , double b ) {
+  return( ( a == b ) || ( std::abs( a - b ) <= 1e-12 * std::abs( b ) ) );
+  };
+ const bool ok = same( slv.rel , expected[ 0 ] ) &&
+                 same( slv.abs , expected[ 1 ] ) &&
+                 same( slv.fea , expected[ 2 ] );
+ if( ! ok )
+  cout << "relative " << slv.rel << " absolute " << slv.abs
+       << " feasibility " << slv.fea << endl;
+ check( ok , what );
+ }
+
+/*--------------------------------------------------------------------------*/
+/*-------------------------------- main() ----------------------------------*/
+/*--------------------------------------------------------------------------*/
+
+int main( void )
+{
+ OpenBundleSolver bs;
+ const auto idx = BundleSolver::dblMPAcc;
+
+ // the parameter
+ check( bs.get_dflt_dbl_par( idx ) == 0.5 , "the default is 0.5" );
+ check( bs.get_dbl_par( idx ) == 0.5 , "a new BundleSolver has the default" );
+ check( bs.dbl_par_str2idx( "dblMPAcc" ) == idx , "name to index" );
+ check( bs.dbl_par_idx2str( idx ) == "dblMPAcc" , "index to name" );
+ check( idx < bs.get_num_dbl_par() , "the index is among the parameters" );
+ check( refused( bs , -0.1 ) , "a negative value is refused" );
+ check( refused( bs , INF ) , "an infinite value is refused" );
+ check( refused( bs , std::numeric_limits< double >::quiet_NaN() ) ,
+        "NaN is refused" );
+ check( bs.get_dbl_par( idx ) == 0.5 , "a refused value changes nothing" );
+
+ // min max{ x , - x }, for the master problem to be there
+ auto root = new AbstractBlock();
+ auto x = new std::vector< ColVariable >( 1 );
+ root->add_static_variable( *x , "x" );
+ auto sub = new AbstractBlock( root );
+ PolyhedralFunction::MultiVector A = { { 1 } , { -1 } };
+ PolyhedralFunction::RealVector c = { 0 , 0 };
+ auto obj = new FRealObjective( sub ,
+          new PolyhedralFunction( { &(*x)[ 0 ] } , std::move( A ) ,
+                                  std::move( c ) ) );
+ obj->set_sense( Objective::eMin , eNoMod );
+ sub->set_objective( obj , eNoMod );
+ root->add_nested_Block( sub );
+
+ bs.set_par( BundleSolver::strMPBSolverCfg ,
+             std::string( "MPBCfg-accuracy.txt" ) );
+ bs.set_accuracy( 0 );   // no master problem yet: nothing to do
+ root->register_Solver( &bs );
+ auto & slv = *static_cast< AccSolver * >(
+                       bs.master()->get_registered_solvers().front() );
+
+ // the Solver has 1e-4, 1e-3 and 1e-6 - - - - - - - - - - - - - - - - - - -
+ auto set = [ & ]( double rel , double abs , double factor ) {
+  bs.set_par( Solver::dblRelAcc , rel );
+  bs.set_par( Solver::dblAbsAcc , abs );
+  bs.set_par( BundleSolver::dblMPAcc , factor );
+  };
+
+ set( 1e-6 , INF , 0.5 );
+ bs.set_accuracy( INF );
+ check_acc( slv , { 1e-4 , 1e-3 , 1e-6 } , "no value of the function yet" );
+ bs.set_accuracy( -100 );
+ check_acc( slv , { 1e-4 , 5e-5 , 1e-6 } , "half of the required accuracy" );
+ bs.set_accuracy( 1e+5 );
+ check_acc( slv , { 1e-4 , 1e-3 , 1e-6 } ,
+            "what the Solver has is not made looser" );
+ set( 1e-6 , 1e-5 , 0.5 );
+ bs.set_accuracy( 1e+5 );
+ check_acc( slv , { 1e-4 , 5e-6 , 1e-6 } , "the absolute accuracy rules" );
+ set( 1e-6 , 1e-5 , 0.1 );
+ bs.set_accuracy( 1e+5 );
+ check_acc( slv , { 1e-4 , 1e-6 , 1e-6 } , "another factor" );
+ set( 1e-14 , INF , 0.5 );
+ bs.set_accuracy( 10 );
+ check_acc( slv , { 1e-4 , 1e-11 , 1e-6 } , "not below 1e-12, relative" );
+ set( 1e-6 , INF , 0 );
+ bs.set_accuracy( 100 );
+ check_acc( slv , { 1e-4 , 1e-3 , 1e-6 } ,
+            "0 gives the Solver its own accuracies back" );
+ check( ! bs.tighten() , "0 leaves the feasibility tolerance alone" );
+
+ // the feasibility tolerance- - - - - - - - - - - - - - - - - - - - - - - -
+ set( 1e-6 , INF , 0.5 );
+ bs.set_accuracy( 100 );
+ check( bs.tighten() , "the feasibility tolerance is tightened" );
+ check_acc( slv , { 1e-4 , 5e-5 , 1e-7 } , "... by 10" );
+ bs.set_accuracy( 100 );
+ check_acc( slv , { 1e-4 , 5e-5 , 1e-7 } , "... and it stays so" );
+ check( bs.tighten() && bs.tighten() , "... and again, twice" );
+ check_acc( slv , { 1e-4 , 5e-5 , 1e-9 } , "... down to that of the Solver" );
+ check( ! bs.tighten() , "... which cannot be tightened" );
+ bs.restart();
+ bs.set_accuracy( 100 );
+ check_acc( slv , { 1e-4 , 5e-5 , 1e-6 } , "the next call starts anew" );
+
+ // the accuracies given to the Solver of the master by someone else - - - -
+ slv.abs = 1e-6;
+ slv.fea = 1e-3;
+ bs.set_accuracy( 100 );
+ check_acc( slv , { 1e-4 , 1e-6 , 1e-3 } , "a tighter value given is kept" );
+ set( 1e-9 , INF , 0.5 );
+ bs.set_accuracy( 100 );
+ check_acc( slv , { 1e-4 , 5e-8 , 1e-3 } ,
+            "the value given is not tight enough any more" );
+ set( 1e-6 , INF , 0.5 );
+ bs.set_accuracy( 100 );
+ check_acc( slv , { 1e-4 , 1e-6 , 1e-3 } , "the value given is back" );
+
+ // who is at fault, with v* = -1, m1 = -0.01 and m2 = 0.3 - - - - - -
+ bs.set_par( BundleSolver::dblm1 , -0.01 );
+ bs.set_par( BundleSolver::dblm2 , 0.3 );
+ check( ! bs.fault( -1 , -0.8 , -0.8 , -INF ) , "a serious step" );
+ check( ! bs.fault( 1 , 2 , 2 , 2 ) , "no decrease predicted" );
+ check( ! bs.fault( -1 , 1 , -1 , -1 ) ,
+        "exact master, inexact oracle" );
+ check( bs.fault( -1 , 1 , 1 , 1 ) , "inexact master, exact oracle" );
+ check( bs.fault( -1 , 1 , 0.9 , 0.9 ) ,
+        "inexact master, oracle inexact by less than m2 | v* |" );
+ check( ! bs.fault( -1 , 1 , 1 , -1 ) ,
+        "exact master, new linearization" );
+ check( ! bs.fault( -1 , 1 , 0 , -0.9 ) , "both inexact, the oracle more" );
+ check( ! bs.fault( -1 , -0.695 , -0.99 , -0.99 ) ,
+        "both inexact, the oracle by almost m2 | v* |" );
+ check( bs.fault( -1 , 1 , 1 , 0.9 ) ,
+        "inexact master, almost nothing new" );
+
+ root->unregister_Solver( &bs );
+ delete root;
+
+ cout << ( failed ? RED( Shit happened!! ) : GREEN( All tests passed!! ) )
+      << endl;
+
+ return( failed ? 1 : 0 );
+
+ }  // end( main )
+
+/*--------------------------------------------------------------------------*/
+/*------------------ End File test_master_accuracy.cpp ---------------------*/
+/*--------------------------------------------------------------------------*/

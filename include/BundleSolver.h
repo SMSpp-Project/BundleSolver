@@ -513,6 +513,8 @@ public:
 
   dblCutOffGap ,  ///< margin of a cutoff reached by the stability centre
 
+  dblMPAcc ,      ///< error of the master problem w.r.t. the required accuracy
+
   dblLastBndSlvPar ///< first allowed new double parameter for derived classes
                    /**< Convenience value for easily allow derived classes
                     * to extend the set of double algorithmic parameters. */
@@ -703,6 +705,7 @@ public:
   RecMPThr = get_dflt_dbl_par( dblRecMPThr );
   IncrPred = get_dflt_dbl_par( dblIncrPred );
   CutOffGap = get_dflt_dbl_par( dblCutOffGap );
+  MPAcc = get_dflt_dbl_par( dblMPAcc );
 
   v_events.resize( max_event_number() );
   }
@@ -1541,7 +1544,9 @@ public:
   *   linearization has changed it) and the level-row multiplier is at most
   *   1 is a level noise reduction: Delta is multiplied by dblLStabIncr
   *   instead of being shortened, and the level L = Fi( Lambda ) - Delta is
-  *   set again. The count is reset by a Serious Step or by a change of the
+  *   set again. A Null Step with the Master Problem unchanged after which
+  *   Delta is enlarged because the steps have been tiny for a while counts
+  *   as well. The count is reset by a Serious Step or by a change of the
   *   Master Problem; when it reaches intMaxLevelNR the solver stops with
   *   kLowPrecision. It does not apply to the level master with lambda
   *   fixed to 1 [see bits 3 and 4 of intDoEasy], which is a proximal one
@@ -1969,6 +1974,41 @@ public:
   *   Variable and with level or doubly stabilized master problems. Inf,
   *   the default, stops at once, as without it; NaN and negative values
   *   are rejected.
+  *
+  * - dblMPAcc [0.5]: the error allowed on the value of the master problem,
+  *   as a fraction of the accuracy required to the BundleSolver, i.e., of
+  *   eps = min( dblRelAcc * max( 1 , | Fi | ) , dblAbsAcc ). Before each
+  *   master problem its Solver is given dblMPAcc * eps as dblAbsAcc, unless
+  *   it has a tighter one already, so that the Configuration [see
+  *   strMPBSolverCfg] can ask for more and not for less. dblRelAcc of that
+  *   Solver is never changed, since it is relative to the value of the
+  *   master problem, which may have nothing to do with that of Fi: a Solver
+  *   that only honours that one, or that stops as soon as either is
+  *   reached, has to be given a proper value by the Configuration.
+  *   With the proximal stabilization, if the error on the value plus the
+  *   violation of the linearizations is more than eps the BundleSolver may
+  *   be unable to stop with the required accuracy: hence dblMPAcc has to be
+  *   smaller than 1, the larger the cheaper the master problem, with the
+  *   rest left for the violation. With the pure
+  *   level stabilization the value is a squared distance that plays no such
+  *   role, and it is left to the Solver, unless lambda is fixed to 1 [see
+  *   bits 3 and 4 of intDoEasy].
+  *
+  *   The violation of the linearizations that is allowed, dblFAccSol of the
+  *   Solver, is left as it is until it matters. This is when a step can be
+  *   neither serious nor null, and the values of the components at the trial
+  *   point say that it is the master problem that is wrong, having violated
+  *   linearizations that it knew, rather than the oracles [see
+  *   master_at_fault()]: then dblFAccSol is divided by 10, until the end of
+  *   compute(), and the same master problem is solved again. When it is the
+  *   oracles, or dblFAccSol cannot be tightened any more, noise reduction is
+  *   done instead. If this ends with kLowPrecision, the log says which of
+  *   the two is inexact.
+  *
+  *   With dblMPAcc == 0 all the accuracies of the Solver are left as they
+  *   are. Note that a Solver may have a tightest value that it accepts
+  *   (e.g., 1e-9 for the feasibility tolerance of Gurobi), which then is
+  *   the one used.
   *
   * - dblEveryTTm [0]: periodicity of eEveryTTime events
   *
@@ -3319,7 +3359,7 @@ public:
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
 
  [[nodiscard]] double get_dflt_dbl_par( idx_type par ) const override {
-  static const std::array< double , 32 > dflt_dbl_par = {
+  static const std::array< double , 33 > dflt_dbl_par = {
    0 ,      // dblNZEps
    1e+2 ,   // dbltStar
    0 ,      // dblMinNrEvls
@@ -3351,7 +3391,8 @@ public:
    1 ,      // dblRecMPThr (default value is never)
    0 ,      // dblIncrPred
    1 ,      // dbltSPar5
-   Inf< double >()  // dblCutOffGap
+   Inf< double >() ,  // dblCutOffGap
+   0.5      // dblMPAcc
    };
 
   if( ( par >= dblLastParCDAS ) && ( par < dblLastBndSlvPar ) )
@@ -3504,7 +3545,8 @@ public:
    { "dblRecMPThr" , BundleSolver::dblRecMPThr } ,
    { "dblIncrPred" , BundleSolver::dblIncrPred } ,
    { "dbltSPar5" , BundleSolver::dbltSPar5 } ,
-   { "dblCutOffGap" , BundleSolver::dblCutOffGap }
+   { "dblCutOffGap" , BundleSolver::dblCutOffGap } ,
+   { "dblMPAcc" , BundleSolver::dblMPAcc }
    };
 
   const auto it = dbl_pars_map.find( name );
@@ -3583,7 +3625,7 @@ public:
 
  [[nodiscard]] const std::string & dbl_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 32 > dbl_pars_str = {
+  static const std::array< std::string , 33 > dbl_pars_str = {
    "dblNZEps" , "dbltStar" , "dblMinNrEvls" , "dblBPar5" , "dblm1" ,
    "dblm2" , "dblm3" , "dblmxIncr" , "dblmnIncr" , "dblmxDecr" ,
    "dblmnDecr" , "dbltMaior" , "dbltMinor" , "dbltInit" , "dbltSPar2" ,
@@ -3591,7 +3633,7 @@ public:
    "dblLStabSmall" , "dblCmpAggr" , "dblIncrCost" , "dblIntRad" ,
    "dbltSPar4" , "dbltEmpty" , "dblIntFeasTol" , "dblMPXRefTol" ,
    "dblPoolSepTol" , "dblRecMPThr" , "dblIncrPred" , "dbltSPar5" ,
-   "dblCutOffGap" };
+   "dblCutOffGap" , "dblMPAcc" };
 
  if( ( idx >= dblLastParCDAS ) && ( idx < dblLastBndSlvPar ) )
    return( dbl_pars_str[ idx - dblLastParCDAS ] );
@@ -4141,6 +4183,53 @@ public:
  int integer_master( double tm );
 
 /*--------------------------------------------------------------------------*/
+ /// give the Solver of the Master Problem the accuracies it has to have
+ /** Sets dblAbsAcc and dblFAccSol of the Solver of the MasterProblemBlock,
+  * if any, as dblMPAcc says, out of max_error() and of the tightenings done
+  * by tighten_master(). The values that the Solver has been given by others
+  * are kept, since what is set here depends on them each time. */
+
+ void set_master_accuracy( void );
+
+/*--------------------------------------------------------------------------*/
+ /// solve the Master Problem with the accuracy it has to have
+ /** Calls set_master_accuracy() and then MasterProblemBlock::solve_master(),
+  * of which it returns the status. */
+
+ int solve_master_problem( void );
+
+/*--------------------------------------------------------------------------*/
+ /// whether it is the Master Problem that prevents the step from being decided
+ /** To be called after InnerLoop() when the step is neither serious nor
+  * null, i.e., the Master Problem need not change. For each component k let
+  * v be the value that the Master Problem claims at Lambda1, u the upper
+  * estimate there, l the value there of the best linearization that the
+  * oracle has returned, and l' that of the ones among them that were in the
+  * Master Problem already. With an exact Master Problem v >= l', hence
+  *
+  *   u - v = ( u - max( l , l' , v ) ) + ( max( l , l' ) - max( l' , v ) )^+
+  *           + ( l' - v )^+
+  *
+  * where the first term is the error of the oracle, the second one the
+  * information that the Master Problem did not have, and the last one the
+  * error of the Master Problem. Summed over k this is at least m2 | v* | if
+  * the step is not serious. Hence, the Master Problem is at fault if the
+  * first two terms alone sum to less than that: neither the oracles nor
+  * what was not known explain why the step is not serious. The test is with
+  * m2 - | m1 | instead of m2, as when they sum to almost m2 | v* | it is
+  * them that count, however small the error of the Master Problem is. */
+
+ [[nodiscard]] bool master_at_fault( void ) const;
+
+/*--------------------------------------------------------------------------*/
+ /// have the Master Problem violate its linearizations less
+ /** Divides by 10 the feasibility tolerance of the Solver of the Master
+  * Problem until the end of compute(). Returns false if this has no effect,
+  * because dblMPAcc is 0 or the Solver does not accept a tighter one. */
+
+ bool tighten_master( void );
+
+/*--------------------------------------------------------------------------*/
  /// move Lambda1 into the Variable and compute the bounds there
  /** The part of FormLambda1() after Lambda1 has been set: clamps it into
   * the box, rounds its integer entries [see intIntVars], writes it into the
@@ -4425,10 +4514,12 @@ public:
 
  void drop_ds_level( void );
 
- /// true if the master proves that the level it said empty is not
+ /// true if the level that the master said empty is not
  /** The Solver of the master may say the level empty when it is not, and
   * an empty level is taken as a lower bound on the function [see
-  * record_level_lower_bound()]: the master is solved without the level row
+  * record_level_lower_bound()]. If the function has been found to be below
+  * the level at some point, by more than the accuracy, the level is not
+  * empty. Otherwise, the master is solved without the level row
   * (the proximal one under #kLevel, whose initial objective is restored),
   * and if the model at its step is at most the level, plus the accuracy,
   * the level is not empty. Then the master stays without it under
@@ -5532,6 +5623,29 @@ public:
  double PoolSepTol;  ///< share of the margin [see dblPoolSepTol]
  double RecMPThr;    ///< threshold of the recovery master [see dblRecMPThr]
  double CutOffGap;   ///< margin of a cutoff [see dblCutOffGap]
+ double MPAcc;       ///< error of the master problem [see dblMPAcc]
+
+ const Solver * f_MPS = nullptr;
+ ///< the Solver that set_master_accuracy() has last set the accuracies of
+
+ double f_MPS_abs_given = 0;  ///< its dblAbsAcc as it was given to it
+
+ double f_MPS_abs = 0;        ///< the same after set_master_accuracy()
+
+ double f_MPS_fea_given = 0;  ///< its dblFAccSol as it was given to it
+
+ double f_MPS_fea = 0;        ///< the same after set_master_accuracy()
+
+ double f_MP_feas = 1;
+ ///< what the feasibility tolerance is multiplied by [see tighten_master()]
+
+ bool f_MP_fault = false;
+ ///< the last step that was not decided was so due to the Master Problem
+
+ std::vector< std::pair< VarValue , VarValue > > v_known;
+ ///< for each component, the values at the trial point of the best
+ ///< linearization returned there, and of the best that was in the bundle
+ ///< already [see master_at_fault()]
 
  double f_ev_ema = -1;  ///< average seconds of an evaluation of a component
 
