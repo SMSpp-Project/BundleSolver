@@ -393,6 +393,23 @@ if (TARGET SMS++::MILPSolver)
     set_tests_properties(dual_feasible_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
+# ----- the changes of the Variable of the components ----------------------- #
+# A component that gains or loses a Variable may have the same value at the
+# stability centre and yet a lower minimum: the global lower bound of the
+# previous compute() must not stop the next one at the old point
+if (TARGET SMS++::MILPSolver)
+    add_executable(var_change_test test_var_change.cpp)
+    target_link_libraries(var_change_test PRIVATE
+                          SMS++::BundleSolver
+                          SMS++::MILPSolver)
+    # the test reads BSPar-recmp.txt, BSCfg-cut.txt and MPBCfg.txt from the
+    # working directory, and it is skipped without Gurobi
+    add_test(NAME var_change_test
+             COMMAND var_change_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(var_change_test PROPERTIES SKIP_RETURN_CODE 77)
+endif ()
+
 # ----- the parameters of t relative to a reference value ------------------- #
 # The same polyhedral function at a few scales of its value and of its
 # variables: with intTScale the iterations and the scaled value do not

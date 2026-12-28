@@ -11472,6 +11472,14 @@ bool BundleSolver::is_special_GroupMod( GroupModification & gmod )
  // Variable of all the Objective at the same time; note that these
  // contain FunctionModVars* not necessarily C05FunctionModVars* because
  // the Modification may not be strongly quasi-additive
+ //
+ // one Modification can stand for all of them only as long as all the
+ // Function have the same "active" Variable, in the same order: otherwise
+ // the names in each Modification are those of its own Function, and each
+ // has to be processed by itself, as it has when they are not identical
+
+ if( f_sparse_lambda )
+  return( false );
 
  if( gmod.sub_Modifications().size() !=
      NrFi + ( zeroth_component() ? 1 : 0 ) )
@@ -11496,9 +11504,7 @@ bool BundleSolver::is_special_GroupMod( GroupModification & gmod )
    auto modi = std::static_pointer_cast< FunctionModVarsAddd >( *smi );
    if( ( mod0->first() != modi->first() ) ||
        ( mod0->vars() != modi->vars() ) )
-    throw( std::logic_error(
-               "BundleSolver::is_special_GroupMod: "
-               "different Variable change in components" ) );
+    return( false );
    }
 
   return( true );
@@ -11510,9 +11516,7 @@ bool BundleSolver::is_special_GroupMod( GroupModification & gmod )
   for( ; smi != gmod.sub_Modifications().end() ; ++smi ) {
    auto modi = std::static_pointer_cast< FunctionModVarsRngd >( *smi );
    if( mod0->range() != modi->range() )
-    throw( std::logic_error(
-               "BundleSolver::is_special_GroupMod: "
-               "different Variable change in components" ) );
+    return( false );
    }
 
   return( true );
@@ -11524,9 +11528,7 @@ bool BundleSolver::is_special_GroupMod( GroupModification & gmod )
   for( ; smi != gmod.sub_Modifications().end() ; ++smi ) {
    auto modi = std::static_pointer_cast< FunctionModVarsSbst >( *smi );
    if( mod0->subset() != modi->subset() )
-    throw( std::logic_error(
-               "BundleSolver::is_special_GroupMod: "
-               "different Variable change in components" ) );
+    return( false );
    }
 
   return( true );
@@ -11643,6 +11645,15 @@ void BundleSolver::process_outstanding_Modification( void )
  // have removed it again or moved it
  std::vector< std::pair< Index , ColVariable * > > easy_gains;
 
+ // the minimum may now be below the global lower bounds, and below the level
+ // target, which are then no longer valid
+ const auto forget_global_LB = [ & ]( void ) {
+  f_global_LB = -INFshift;
+  f_box_LB = -INFshift;
+  f_encl_g.clear();
+  reset_level_stabilization();
+  };
+
  // the 0-th component has changed in a way that is not a shift: its value,
  // the best value and the global lower bounds are no longer known; this is
  // a change of its coefficients, but also the addition of a Variable, after
@@ -11660,12 +11671,7 @@ void BundleSolver::process_outstanding_Modification( void )
    LwFiLmbdef = NrFi;             // it will have to be recomputed
    }
   UpFiBest = INFshift;            // and the best value as well
-  // the minimum may now be anywhere, below the global lower bounds and
-  // the level target
-  f_global_LB = -INFshift;
-  f_box_LB = -INFshift;
-  f_encl_g.clear();
-  reset_level_stabilization();
+  forget_global_LB();             // the minimum may now be anywhere
   };
 
  bool to_delete;  // should have been defined inside, but there is not
@@ -11912,6 +11918,12 @@ void BundleSolver::process_outstanding_Modification( void )
     }
 
    FModChg( tmod->shift() , wFi );  // change/reset upper/lower values
+
+   // even if the value at the known points has not changed, the minimum may
+   // be lower: a new Variable enlarges the space, and one that leaves a
+   // component no longer counts in it, while the others may still have it
+   forget_global_LB();
+
    if( ( tmod->shift() != 0 ) && ( ! ( NrEasy && IsEasy[ wFi ] ) ) )
     CmptdinL = false;  // as for a FunctionMod above
 
@@ -11938,6 +11950,7 @@ void BundleSolver::process_outstanding_Modification( void )
   if( const auto tmod =
       memo_pointer_cast< GroupModification >( mod ) ) {
    auto fmod = tmod->sub_Modifications().front();
+   forget_global_LB();  // as above
 
    if( memo_pointer_cast< C05FunctionModVarsAddd >( fmod ) )
     continue;
@@ -12744,10 +12757,20 @@ void BundleSolver::process_outstanding_Modification( void )
     // if it is not a "naked" FunctionModVars, it can still be a group of
     // identical *FunctionModVars* "dressed" into a GroupModification
     if( const auto gmod =
-        memo_pointer_cast< GroupModification >( mod ) )
+        memo_pointer_cast< GroupModification >( mod ) ) {
+     // a previous Modification has ended the dense mode: each one has to be
+     // processed by itself, right after this one [see is_special_GroupMod()]
+     if( f_sparse_lambda ) {
+      v_mod_tmp.insert( std::next( imod ) ,
+                        gmod->sub_Modifications().begin() ,
+                        gmod->sub_Modifications().end() );
+      to_delete = true;
+      continue;
+      }
      // if so, pick the first one and act on it
      tmod = std::static_pointer_cast< FunctionModVars >(
                                          gmod->sub_Modifications().front() );
+     }
     }
 
    if( tmod ) {

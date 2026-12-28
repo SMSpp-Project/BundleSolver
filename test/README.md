@@ -138,6 +138,11 @@ code 77 as well.
   true if and only if the combination of the linearizations that the dual
   solution gives has a zero subgradient (Gurobi).
 
+- `var_change_test` adds and removes `Variable` of the components so that
+  their value at the stability centre does not change and the minimum goes
+  down: the next `compute()` finds the new one, and does not stop on the
+  lower bound of the previous one (Gurobi).
+
 - `tscale_test` solves the same polyhedral function at a few scales of its
   value and of its variables, and checks that with `intTScale` the
   iterations and the scaled value do not change (Gurobi).

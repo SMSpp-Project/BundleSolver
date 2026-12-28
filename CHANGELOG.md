@@ -453,6 +453,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- a component that gains or loses a `Variable` makes the `BundleSolver`
+  forget the global lower bound of the previous `compute()`: its value at
+  the stability centre may be the same and the minimum lower, and with
+  bit 3 of `intRstAlg` (the default) the next `compute()` ended at once at
+  the old point with `kOK`; `var_change_test` checks it
+
+- a `GroupModification` that adds or removes `Variable` of all the
+  components is processed for each of them when they do not all have the
+  same `Variable`: only the first one was, whence a wrong access to memory,
+  or an exception if the names were not the same in all of them
+
 - `easy_tminor_test` also solves the problem with copies of a unit with two
   `BundleSolver` at once, for each pair of its configurations, and after the
   easy component has lost its Lagrangian term and got it back
