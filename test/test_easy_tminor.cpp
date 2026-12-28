@@ -81,7 +81,11 @@
  * optimum 6 with k = 2 and a = 1, then 5 after k becomes 3 (set_weight()
  * and the coefficient of the term changed), then 7 after a becomes 1 / 2,
  * a change of the term of the easy component alone, which the master
- * problem has to see.
+ * problem has to see, and 5 again after the component has lost its term
+ * and got it back with a = 1. The same is then asked to two BundleSolver
+ * at once, for each ordered pair of the four configurations: their master
+ * problems share the inner Block, whose father is the one registered last,
+ * and both have to see the weight and each of the changes.
  *
  * In each case, once BundleSolver is gone with its master problem, the
  * Variable of the easy component has to be active in what it was active in
@@ -437,17 +441,35 @@ static bool solve_easy_only( int kind , std::size_t h , EasyRun & res )
  }
 
 /*--------------------------------------------------------------------------*/
+/// the BlockSolverConfig in the file \p cfg
+
+static BlockSolverConfig * read_BSC( const std::string & cfg )
+{
+ auto bsc =
+   dynamic_cast< BlockSolverConfig * >( Configuration::deserialize( cfg ) );
+ if( ! bsc ) {
+  cerr << "Error: " << cfg << " does not hold a BlockSolverConfig" << endl;
+  exit( 1 );
+  }
+ return( bsc );
+ }
+
+/*--------------------------------------------------------------------------*/
 /// solves the problem with copies with the BundleSolver of \p cfg, changes
-/// it twice and solves it again each time; writes the three statuses and
-/// values [see the description of the cases at the top]
+/// it three times and solves it again each time; writes the four statuses
+/// and values [see the description of the cases at the top]. If \p cfg2 is
+/// not empty its BundleSolver is registered as well, and solves the problem
+/// after the first each time: \p res2 has what it gives
 
 struct CopyRun
 {
- int st[ 3 ];
- double val[ 3 ];
+ int st[ 4 ];
+ double val[ 4 ];
  };
 
-static void solve_easy_copies( const std::string & cfg , CopyRun & res )
+static void solve_easy_copies( const std::string & cfg , CopyRun & res ,
+			       const std::string & cfg2 = "" ,
+			       CopyRun * res2 = nullptr )
 {
  auto root = new AbstractBlock();
  auto y = new ColVariable();
@@ -518,28 +540,48 @@ static void solve_easy_copies( const std::string & cfg , CopyRun & res )
  hard->set_objective( hobj , eNoMod );
  root->add_nested_Block( hard );
 
- auto bsc =
-   dynamic_cast< BlockSolverConfig * >( Configuration::deserialize( cfg ) );
- if( ! bsc ) {
-  cerr << "Error: " << cfg << " does not hold a BlockSolverConfig" << endl;
-  exit( 1 );
-  }
+ auto bsc = read_BSC( cfg );
  bsc->apply( root );
-
  auto s = root->get_registered_solvers().front();
- res.st[ 0 ] = s->compute( false );
- res.val[ 0 ] = s->get_var_value();
+
+ // the second BundleSolver, whose master problem registers the inner Block
+ // after that of the first
+ Solver * s2 = nullptr;
+ if( ! cfg2.empty() ) {
+  auto bsc2 = read_BSC( cfg2 );
+  s2 = Solver::new_Solver( "BundleSolver" );
+  s2->set_ComputeConfig( bsc2->get_SolverConfig( 0 ) );
+  root->register_Solver( s2 );
+  delete bsc2;
+  }
+
+ const auto solve_all = [ & ]( int k ) {
+  res.st[ k ] = s->compute( false );
+  res.val[ k ] = s->get_var_value();
+  if( s2 ) {
+   res2->st[ k ] = s2->compute( false );
+   res2->val[ k ] = s2->get_var_value();
+   }
+  };
+
+ solve_all( 0 );
 
  // 3 copies of x: the weight and the coefficient of the term change
  unit->set_weight( 3 );
  lf->modify_coefficient( 0 , -3 );
- res.st[ 1 ] = s->compute( false );
- res.val[ 1 ] = s->get_var_value();
+ solve_all( 1 );
 
  // w gives half: only the term of an easy component changes
  lf->modify_coefficient( 1 , -0.5 );
- res.st[ 2 ] = s->compute( false );
- res.val[ 2 ] = s->get_var_value();
+ solve_all( 2 );
+
+ // the component does not depend on y any longer, then it does again
+ lbf->remove_variables( Block::Range( 0 , 1 ) );
+ LagBFunction::v_dual_pair back;
+ back.emplace_back( y , new LinearFunction(
+   LinearFunction::v_coeff_pair{ { x , -3 } , { w , -1 } } ) );
+ lbf->add_dual_pairs( std::move( back ) );
+ solve_all( 3 );
 
  bsc->clear();
  bsc->apply( root );
@@ -651,23 +693,45 @@ int main( int argc , char ** argv )
          ": status " + std::to_string( r.st ) );
   }
 
- // the copies: 6, 5 and 7 [see solve_easy_copies()], with the proximal
- // and the cutting-plane master, with the inner Block and with a copy
- CopyRun c;
- const double opt[ 3 ] = { 6 , 5 , 7 };
- const char * what[ 3 ] = { "2 copies" , "3 copies" , "half w" };
- for( const std::string cfg :
-      { "BSPar-easy.txt" , "BSPar-easy-cp.txt" , "BSPar-easy-copy.txt" ,
-	"BSPar-easy-cp-copy.txt" } ) {
-  solve_easy_copies( cfg , c );
-  for( int k = 0 ; k < 3 ; ++k )
+ // the copies: 6, 5, 7 and 5 [see solve_easy_copies()], with the proximal
+ // and the cutting-plane master, with the inner Block and with a copy, each
+ // alone and then with each of them registered after it
+ const double opt[ 4 ] = { 6 , 5 , 7 , 5 };
+ const char * what[ 4 ] = { "2 copies" , "3 copies" , "half w" ,
+			    "term lost and got back" };
+ const auto check_copies = [ & ]( const CopyRun & c ,
+				  const std::string & who ) {
+  for( int k = 0 ; k < 4 ; ++k )
    check( ( c.st[ k ] == Solver::kOK ) &&
 	    ( std::abs( c.val[ k ] - opt[ k ] ) <= 1e-6 ) ,
 	  std::string( "easy component with copies, " ) + what[ k ] + ", " +
-	    cfg + ": status " + std::to_string( c.st[ k ] ) + ", value " +
+	    who + ": status " + std::to_string( c.st[ k ] ) + ", value " +
 	    std::to_string( c.val[ k ] ) + " against " +
 	    std::to_string( opt[ k ] ) );
+  };
+
+ const std::vector< std::string > cfgs =
+      { "BSPar-easy.txt" , "BSPar-easy-cp.txt" , "BSPar-easy-copy.txt" ,
+	"BSPar-easy-cp-copy.txt" };
+ for( const auto & cfg : cfgs ) {
+  CopyRun c;
+  solve_easy_copies( cfg , c );
+  check_copies( c , cfg );
   }
+
+ for( const auto & cfg : cfgs )
+  for( const auto & cfg2 : cfgs ) {
+   CopyRun c , c2;
+   try {
+    solve_easy_copies( cfg , c , cfg2 , & c2 );
+    check_copies( c , cfg + " before " + cfg2 );
+    check_copies( c2 , cfg2 + " after " + cfg );
+    }
+   catch( const std::exception & e ) {
+    check( false , "easy component with copies, " + cfg + " and " + cfg2 +
+	   ": " + e.what() );
+    }
+   }
 
  check( ( EasyProbe::Checked > 0 ) && ( EasyProbe::Bad == 0 ) ,
         "finite predicted decrease of h() in " +

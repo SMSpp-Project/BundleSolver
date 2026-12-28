@@ -453,6 +453,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `easy_tminor_test` also solves the problem with copies of a unit with two
+  `BundleSolver` at once, for each pair of its configurations, and after the
+  easy component has lost its Lagrangian term and got it back
+
 - `is_dual_feasible()` also requires that the residual of the dual solution
   that `get_dual_solution()` gives is zero, within `dblNZEps`, `dbltStar`
   or the accuracy, instead of a finite global lower bound only. The dual
