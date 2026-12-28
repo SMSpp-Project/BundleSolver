@@ -29,6 +29,15 @@
  * the second compute() has to give the value of the changed instance
  * solved anew, and a valid bound.
  *
+ * The same changes, in both directions, are then made after a first
+ * compute() stopped after a few iterations, with the components whose value
+ * at the stability centre is not known not computed there (intFrcLstSS 0):
+ * no bound of the first call can stop the second one, which goes on from the
+ * values and the linearizations of the first moved by the change, with an
+ * interval the upper value at the centre moved by hi. The finite shift()
+ * comes here also with NothingChanged, i.e., the constants of the
+ * linearizations are those of before plus the shift.
+ *
  *       ./fmod_weight_test [seed n m]
  *       seed: pseudo-random generator seed of the first instance [0]
  *       n:    number of variables [10]
@@ -86,6 +95,7 @@ const double BND = 1e+6;  ///< bound of the polyhedral component
 const double ACC = 1e-6;  ///< dblRelAcc of BSCfg-cut.txt
 const double W = 3;       ///< weight of the component
 const double DELTA = 5;   ///< |shift| of the component
+const int FEW = 6;        ///< iterations of a first call stopped early
 
 static const char * const STBL[] = { "proximal" ,     "level" ,
 				     "doubly" ,       "primal proximal" ,
@@ -113,16 +123,17 @@ class ShiftPF : public PolyhedralFunction
  public:
  using PolyhedralFunction::PolyhedralFunction;
 
- /// the constant i increases by d[ i ]; the C05FunctionMod says it by
- /// shift() lo if lo = hi, otherwise by shift() NaN and [ lo , hi ]
+ /// the constant i increases by d[ i ]; the C05FunctionMod, of the given
+ /// type, says it by shift() lo if lo = hi, otherwise by shift() NaN and
+ /// [ lo , hi ]
 
- void shift_by( const RealVector & d , double lo , double hi ) {
+ void shift_by( const RealVector & d , double lo , double hi , int type ) {
   RealVector nb( get_b() );
   for( Index i = 0 ; i < nb.size() ; ++i )
    nb[ i ] += d[ i ];
   modify_constants( nb , Range( 0 , nb.size() ) , eNoMod );
   auto mod = std::make_shared< C05FunctionMod >(
-    this , C05FunctionMod::AllLinearizationChanged , Subset() ,
+    this , type , Subset() ,
     lo == hi ? lo : C05FunctionMod::NaNshift );
   if( lo != hi )
    mod->set_shift_interval( lo , hi );
@@ -201,8 +212,10 @@ static AbstractBlock * make_block( Index n , Index m , unsigned seed ,
 /// value and status of the first compute(), then, after the change of the
 /// constants said by [ lo , hi ], those of the second and its bound; the
 /// change is delta for all of them if uneven is false, otherwise e for one
-/// piece active at the solution and e / W for all the others, e being lo
-/// in the minimization and hi in the maximization; d is the change
+/// piece active at the solution and e / W for all the others, e being the
+/// larger in absolute value of lo and hi; d is the change. type is that of
+/// the C05FunctionMod; with early the first compute() is stopped after FEW
+/// iterations and nothing is computed at the stability centre by the second
 
 struct Run
 {
@@ -231,7 +244,9 @@ static void clear_config( AbstractBlock * root , BlockSolverConfig * bsc )
  }
 
 static Run solve( Index n , Index m , unsigned seed , bool concave , Index j ,
-		  double delta , double lo , double hi , bool uneven )
+		  double delta , double lo , double hi , bool uneven ,
+		  int type = C05FunctionMod::AllLinearizationChanged ,
+		  bool early = false )
 {
  ShiftPF * pf = nullptr;
  auto root = make_block( n , m , seed , concave , pf );
@@ -242,7 +257,13 @@ static Run solve( Index n , Index m , unsigned seed , bool concave , Index j ,
    *std::next( root->get_registered_solvers().begin() , j ) );
 
  Run r;
+ const int max_iter = slvr->get_int_par( Solver::intMaxIter );
+ if( early ) {
+  slvr->set_par( BundleSolver::intFrcLstSS , 0 );
+  slvr->set_par( Solver::intMaxIter , FEW );
+  }
  r.st0 = slvr->compute( false );
+ slvr->set_par( Solver::intMaxIter , max_iter );
  r.v0 = slvr->get_var_value();
  const Index m_ = pf->get_A().size();
  r.d.assign( m_ , delta );
@@ -252,7 +273,7 @@ static Run solve( Index n , Index m , unsigned seed , bool concave , Index j ,
   slvr->get_var_solution();
   pf->compute();
   const double fx = pf->get_value();
-  const double e = concave ? hi : lo;
+  const double e = std::abs( hi ) > std::abs( lo ) ? hi : lo;
   Index act = 0;
   double dist = Inf< double >();
   for( Index i = 0 ; i < m_ ; ++i ) {
@@ -268,7 +289,7 @@ static Run solve( Index n , Index m , unsigned seed , bool concave , Index j ,
   r.d.assign( m_ , e / W );
   r.d[ act ] = e;
   }
- pf->shift_by( r.d , lo , hi );
+ pf->shift_by( r.d , lo , hi , type );
  r.st1 = slvr->compute( false );
  r.v1 = slvr->get_var_value();
  r.bound = concave ? slvr->get_ub() : slvr->get_lb();
@@ -353,6 +374,42 @@ int main( int argc , char ** argv )
      check( std::abs( r.v1 - v ) <= tol , inst + ": the new optimum" );
      check( sgn * ( r.bound - v ) <= tol , inst + ": valid bound" );
      }
+
+ // the changes after a first call stopped early, the function going down
+ // and up; 3 is the shift with NothingChanged
+
+ for( unsigned s = seed ; s < seed + 2 ; ++s )
+  for( bool concave : { false , true } )
+   for( Index j = 0 ; j < 6 ; ++j )
+    for( int up : { -1 , 1 } )
+     for( int kind : { 0 , 1 , 2 , 3 } ) {
+      static const char * const KIND[] = { ", shift" , ", interval" ,
+					   ", uneven" , ", nothing changed" };
+      const bool intrvl = ( kind == 1 ) || ( kind == 2 );
+      const double delta = up * DELTA;
+      const double lo = intrvl ? std::min( 8 * up , -2 * up ) : delta;
+      const double hi = intrvl ? std::max( 8 * up , -2 * up ) : delta;
+      const std::string inst = "seed " + std::to_string( s ) +
+			       ( concave ? " max " : " min " ) + STBL[ j ] +
+			       KIND[ kind ] + ( up > 0 ? " up" : " down" ) +
+			       ", early";
+
+      const auto r = solve( n , m , s , concave , j , delta , lo , hi ,
+			    kind == 2 ,
+			    kind == 3 ? C05FunctionMod::NothingChanged
+				      : C05FunctionMod::AllLinearizationChanged ,
+			    true );
+      const double v = solve_anew( n , m , s , concave , j , r.d );
+      const double tol = 10 * ACC * std::max( 1.0 , std::abs( v ) );
+      cout << inst << ": " << r.v1 << " (expected " << v << "), bound "
+	   << r.bound << ", status " << r.st1 << endl;
+      check( r.st0 == Solver::kStopIter , inst + ": the first call stopped" );
+      check( ( r.st1 == Solver::kOK ) || ( r.st1 == Solver::kLowPrecision ) ,
+	     inst + ": kOK or kLowPrecision after the change" );
+      check( std::abs( r.v1 - v ) <= tol , inst + ": the new optimum" );
+      check( ( concave ? -1 : 1 ) * ( r.bound - v ) <= tol ,
+	     inst + ": valid bound" );
+      }
 
  if( failed )
   cout << RED( KO ) << "   " << failed << " checks failed" << endl;

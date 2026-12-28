@@ -268,6 +268,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- a change of a component that is only known to be in an interval
+  [ lo , hi ] [see `FunctionMod::shift_upper()` and bit 3 of `intRstAlg`]
+  moves the upper values by hi, if it is finite, rather than dropping them if
+  hi > 0: the stability centre is kept, with an upper bound on its value, and
+  the first point of the next call becomes the centre only if it improves on
+  it. The upper value of a component computed anyway at the centre by bit 2
+  of `intFrcLstSS` is still dropped
+
 - the "hard" long-term t-strategy (`inttSPar1`, +8) chooses t by the
   `Sensitivity` of `MasterProblemBlock`, asked to the `Solver` of the master
   if it is a `MasterProblemSensitivitySolver` and to the
@@ -493,6 +501,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before and after `BundleSolver::compute()`, so that the state of the
   network that it resets and trains is not changed by another thread at
   the same time [see `Solver::compute()`]
+
+- after a change of a component with a finite `shift()` the master problem
+  kept the old reference value of the component, so that its linearization
+  errors, and with them `v*`, the targets, the lower bounds and the stopping
+  test, were wrong by the shift: with the level stabilization the value and
+  the bound of the next call could be wrong, and if the change was a
+  `NothingChanged`, as the one of the constant term of a `LagBFunction` is,
+  this happened with every stabilization, also with `kOK`, if the previous
+  call had not reached the optimum. The master problem is now given the new
+  reference value, and the constants of the linearizations are read again;
+  `fmod_weight_test` checks it
 
 - the shift of the `Function` of a component with a weight other than 1
   [see `Block::set_objective_weight()`], finite or an interval of a

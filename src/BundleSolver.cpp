@@ -11189,9 +11189,30 @@ void BundleSolver::FModChg( VarValue lo , VarValue hi , Index wFi )
  if( hi < INFshift )
   hi *= cw( wFi );
 
- // the values at the points: an upper estimate stays one if the function
- // cannot grow (hi <= 0), otherwise it is no longer known
- if( hi > 0 ) {
+ // the upper estimates move by hi if it is finite, and the reference values
+ // with them, so that the linearization errors are still computed w.r.t. the
+ // upper estimate at the stability centre
+ if( hi < INFshift ) {
+  if( UpFiLmb[ wFi ] < INFshift )
+   UpFiLmb[ wFi ] += hi;
+  if( UpFiLmb.back() < INFshift )
+   UpFiLmb.back() += hi;
+  if( UpRifFi[ wFi ] < INFshift )
+   UpRifFi[ wFi ] += hi;
+  if( UpRifFi.back() < INFshift )
+   UpRifFi.back() += hi;
+  if( UpFiBest < INFshift )
+   UpFiBest += hi;
+  }
+ else
+  UpFiBest = INFshift;
+
+ // they are no longer known if hi is not finite, and are dropped also if the
+ // component is anyway computed at the stability centre by the next call
+ // [see reevaluate_centre()], as its value there is then known exactly
+ if( ( hi >= INFshift ) ||
+     ( reevaluates_centre( SCalls ) &&
+       ( ! ( NrEasy && IsEasy[ wFi ] ) ) ) ) {
   if( UpFiLmb[ wFi ] < INFshift ) {
    UpFiLmb[ wFi ] = INFshift;
    --UpFiLmbdef;
@@ -11200,7 +11221,6 @@ void BundleSolver::FModChg( VarValue lo , VarValue hi , Index wFi )
    UpFiLmb.back() = INFshift;
    --UpFiLmbdef;
    }
-  UpFiBest = INFshift;
   }
 
  // the lower estimates, at a point and global, move by lo if it is finite
@@ -11644,6 +11664,9 @@ void BundleSolver::process_outstanding_Modification( void )
  // how many non-easy components are reset (easy never are)
  Index cntreset = 0;
 
+ // true if all the constants of the linearizations of component k change
+ std::vector< bool > AlphaC( NrFi , false );
+
  bool Fi0Chgd = false;  // true if the 0-th component changes
 
  bool lc_chgd = false;  // true if the linear Constraint change
@@ -11870,6 +11893,9 @@ void BundleSolver::process_outstanding_Modification( void )
        throw( std::logic_error(
                   "BundleSolver::process_outstanding_Modification: "
                   "convex/concave switch not allowed" ) );
+      // a finite shift moves the constants of all the linearizations
+      if( std::isfinite( tmod->shift() ) && ( tmod->shift() != 0 ) )
+       AlphaC[ wFi ] = true;
       to_delete = true;
      case( C05FunctionMod::AllLinearizationChanged ):
      case( C05FunctionMod::AllEntriesChanged ):
@@ -12114,8 +12140,19 @@ void BundleSolver::process_outstanding_Modification( void )
   MasterPB->set_linear_constraints( {} , {} , {} );
   }
 
- // no more Modification to process, nor terms of easy components to write
- if( v_mod_tmp.empty() && easy_gains.empty() ) {
+ // the reference values that have moved with the values of the components
+ // [see FModChg()] are no longer those of the master
+ bool ref_moved = false;
+ if( MasterPB )
+  for( Index k = 0 ; ( k < NrFi ) && ( ! ref_moved ) ; ++k )
+   ref_moved = ( ! ( NrEasy && IsEasy[ k ] ) ) &&
+               ( UpRifFi[ k ] != MasterPB->get_F_at_x_bar( hard_k( k ) ) );
+
+ // no more Modification to process, nor terms of easy components, reference
+ // values or constants to write
+ if( v_mod_tmp.empty() && easy_gains.empty() && ( ! ref_moved ) &&
+     ( std::find( AlphaC.begin() , AlphaC.end() , true ) == AlphaC.end() )
+     ) {
   rebind_host();
   if( lc_chgd )
    read_lc_again();
@@ -12180,8 +12217,6 @@ void BundleSolver::process_outstanding_Modification( void )
   reset.assign( NrFi , false );  // reset reset (couldn't resist)
   cntreset = 0;
   }
-
- std::vector< bool > AlphaC( NrFi , false );
 
  for( auto rimod = v_mod_tmp.rbegin() ; rimod != v_mod_tmp.rend() ;
       // note the iterator_expression of the for() obtained by defining
@@ -12397,7 +12432,6 @@ void BundleSolver::process_outstanding_Modification( void )
  // is dropped
 
  {
-  bool any_shift = false;
   for( Index k = 0 ; k < NrFi ; ++k ) {
    if( v_lin_shift[ k ].empty() )
     continue;
@@ -12420,13 +12454,13 @@ void BundleSolver::process_outstanding_Modification( void )
     for( Index j = 0 ; j < NumVar ; ++j )
      dx += v_lin_shift[ k ][ j ] * Lambda[ j ];
     UpRifFi[ k ] += dx;
-    any_shift = true;
+    ref_moved = true;
     }
 
    v_lin_shift[ k ].clear();
    }
 
-  if( any_shift ) {   // the references the master holds are no longer those
+  if( ref_moved ) {   // the references the master holds are no longer those
    std::vector< double > F_hard;
    F_hard.reserve( NrFi );
    for( Index k = 0 ; k < NrFi ; ++k ) {

@@ -106,7 +106,8 @@ code 77 as well.
 
 - `fmod_weight_test` checks the shift of a component with a weight, finite
   and an interval, with the proximal, level and doubly stabilized master
-  problems, dual and primal (Gurobi).
+  problems, dual and primal (Gurobi), also after a first call that has not
+  reached the optimum.
 
 - `linear_constraints_test` checks the `FRowConstraint` of the `Block` in
   the primal and in the dual master problem, under each stabilization and

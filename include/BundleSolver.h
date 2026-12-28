@@ -1293,7 +1293,8 @@ public:
   *            whose value at the stability center is not known, for whatever
   *            reason (a Modification with shift() NaN, a reset of the
   *            component, local Variable removed or added, bit 1 after
-  *            put_State()), is computed at the stability center, as bit 0
+  *            put_State()), or is only bounded from above (bit 3 of
+  *            intRstAlg), is computed at the stability center, as bit 0
   *            does at the end, so that the method goes on from the same
   *            center with its value known; otherwise the first trial point
   *            with a finite value becomes the center whatever that value is.
@@ -1505,7 +1506,8 @@ public:
   *                                every point [see
   *                                FunctionMod::shift_lower()] moves the
   *                                lower estimates and the global lower
-  *                                bound by lo times the weight of the
+  *                                bound by lo, and the upper estimates
+  *                                by hi, times the weight of the
   *                                component rather than dropping them,
   *                                and in the next call a value at the
   *                                stability centre within the accuracy of
@@ -6500,13 +6502,21 @@ public:
   * in [ cw( wFi ) lo , cw( wFi ) hi ], as in FModChg( shift , wFi ). A
   * finite lo = hi is the shift of FModChg( lo , wFi ), and so are lo = 0 ,
   * hi = INF (INFshift), lo = - INF , hi = 0 (- INFshift) and both infinite
-  * (NaN). Otherwise, the upper values at the points are no longer known if
-  * hi > 0 and are dropped, as with NaN, while the lower estimates
-  * keep valid moved by lo: if \f$ \underline{f} \leq f_{old}( x ) \f$ for
-  * all x, then \f$ \underline{f} + lo \leq f( x ) \f$ for all x, and the
-  * same holds at a given point. This is the case of LwFiLmb, f_global_LB and
-  * f_box_LB, while the level target is set anew; the lower bound so kept is
-  * recorded in f_kept_LB [see IsOptimal()]. */
+  * (NaN). Otherwise, the lower estimates keep valid moved by lo: if
+  * \f$ \underline{f} \leq f_{old}( x ) \f$ for all x, then
+  * \f$ \underline{f} + lo \leq f( x ) \f$ for all x, and the same holds at
+  * a given point. This is the case of LwFiLmb, f_global_LB and f_box_LB,
+  * while the level target is set anew; the lower bound so kept is recorded
+  * in f_kept_LB [see IsOptimal()]. In the same way the upper estimates
+  * UpFiLmb and UpFiBest keep valid moved by hi, and the reference values
+  * UpRifFi move with them. The value at the stability centre is then only
+  * known to be not larger than UpFiLmb, which is all that the method needs:
+  * the linearization errors are not negative, the steps decrease UpFiLmb,
+  * and the stop proves that UpFiLmb, hence the value, is within the accuracy
+  * of the minimum. An end that is not finite drops the estimates of its
+  * side; those at the stability centre are dropped also if the component is
+  * computed there at the start of the next call [see
+  * reevaluates_centre()]. */
 
  void FModChg( VarValue lo , VarValue hi , Index wFi );
 
