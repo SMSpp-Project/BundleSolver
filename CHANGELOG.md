@@ -268,6 +268,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- the master problem is solved by calling `compute()` of its `Solver`
+  directly, rather than by `MasterProblemBlock::solve_master()`, now
+  removed: the `BundleSolver` sets the time limit, the integrality tolerance
+  and the improvement cutoff of the `Solver` itself, and saves the solution
+  of the easy components in a `MasterProblemBlockSolution`
+
+- the stability centre, the values of the components there and t are given
+  to the master problem together, right before it is solved, rather than the
+  former as soon as they change, so that what depends on all of them is
+  written, and reaches the `Solver`, only once
+
 - a change of a component that is only known to be in an interval
   [ lo , hi ] [see `FunctionMod::shift_upper()` and bit 3 of `intRstAlg`]
   moves the upper values by hi, if it is finite, rather than dropping them if

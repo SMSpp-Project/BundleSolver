@@ -1640,8 +1640,7 @@ public:
   *   \f$ F( \bar{x} ) - ( 1 + 10^{-3} ) \varepsilon \f$, \f$ \varepsilon \f$
   *   = max_error(), so that a point where its Solver stops is better than
   *   the centre by more than \f$ \varepsilon \f$ in the model [see
-  *   MasterProblemBlock::set_improvement_cutoff()]. If no Variable is
-  *   integer, 1 is the same as 0.
+  *   integer_master()]. If no Variable is integer, 1 is the same as 0.
   *
   * - intXtrLife [0]: if positive, an "extra" item, i.e., one fetched from a
   *   component beyond the first at the same function evaluation [see
@@ -4003,8 +4002,7 @@ public:
   *   solved to optimality: its Solver is asked to stop at the first point
   *   whose value is below the one of \f$ \bar{x} \f$ by more than
   *   \f$ \varepsilon \f$, which then has \f$ v^* < - \varepsilon \f$
-  *   and is the trial point [see
-  *   MasterProblemBlock::set_improvement_cutoff()], so that it is solved to
+  *   and is the trial point [see integer_master()], so that it is solved to
   *   optimality only when the centre is optimal in its region;
   *
   * - if \f$ v^* \geq - \varepsilon \f$, i.e., the stabilized master sees
@@ -4216,13 +4214,17 @@ public:
  /// solve the Master Problem with integer Variable and proximal parameter tm
  /** Solves the Master Problem of integer_direction() with proximal parameter
   * \p tm, Inf< double >() giving the cutting-plane master, and on success
-  * reads vStar; returns the status of MasterProblemBlock::solve_master(),
-  * kOK for a kCutOff at a point that reaches the improvement cutoff, which
+  * reads vStar; returns the status of solve_master_problem(), kOK for a kCutOff at a point that reaches the improvement cutoff, which
   * is better than the centre, while a kCutOff of a dblUpCutOff given to
   * the Solver of the master, with or without a point, is returned as it
   * is, with vStar not read. */
 
  int integer_master( double tm );
+
+/*--------------------------------------------------------------------------*/
+ /// the Solver of the Master Problem, nullptr if there is none
+
+ [[nodiscard]] Solver * master_solver( void ) const;
 
 /*--------------------------------------------------------------------------*/
  /// give the Solver of the Master Problem the accuracies it has to have
@@ -4235,10 +4237,20 @@ public:
 
 /*--------------------------------------------------------------------------*/
  /// solve the Master Problem with the accuracy it has to have
- /** Calls set_master_accuracy() and then MasterProblemBlock::solve_master(),
-  * of which it returns the status. */
+ /** Calls set_master_accuracy(), gives \p cutoff to the Solver of the
+  * Master Problem as its dblLwCutOff (- INF, none, if one had been given
+  * before), calls its compute() and has it write its solution, and the dual
+  * one if needed, in the MasterProblemBlock, saving that of the easy
+  * components. The solution is there if the status returned is
+  *
+  * - kOK or kLowPrecision;
+  *
+  * - kCutOff, provided that the Solver has a feasible one.
+  *
+  * Any other status is that of the Solver, or kError if it says that it has
+  * a solution and this is infeasible or cannot be read. */
 
- int solve_master_problem( void );
+ int solve_master_problem( double cutoff = - INFshift );
 
 /*--------------------------------------------------------------------------*/
  /// whether the Master Problem is too inexact for the step to be decided
@@ -4991,14 +5003,30 @@ public:
   }
 
 /*--------------------------------------------------------------------------*/
- /* Move the current point to Lambda1. */
+ /* Move the current point to Lambda1. The master problem gets it later, see
+  * set_master_reference(). */
 
  void GotoLambda1( void );
 
 /*--------------------------------------------------------------------------*/
- /* Ensure that the linearization errors agree with the current point.  */
+ /* Ensure that the linearization errors agree with the current point; the
+  * master problem gets the new values later, see set_master_reference().  */
 
  void GotoLambda( void );
+
+/*--------------------------------------------------------------------------*/
+ /* Give the master problem the stability centre and the values of the hard
+  * components there and, if with_t == true and t has changed since the last
+  * master, also t, so that what depends on both is only written once.
+  *
+  * GotoLambda1() and GotoLambda() only record in f_ref_due that this has to
+  * be done, as nothing needs it before the next master is solved: this is
+  * done by FormD_once(), when t is final, or when the main loop ends.
+  * Whatever reads the linearization errors, or anything else of the master
+  * problem that depends on the stability centre, in between must call this
+  * first if f_ref_due == true. */
+
+ void set_master_reference( bool with_t = false );
 
 /*--------------------------------------------------------------------------*/
  /* Ensure that the linearization errors of the component k; if k >= NrFi,
@@ -5418,6 +5446,10 @@ public:
                        * Lambda, e.g. with increasing precision */
  bool tHasChgd;       ///< true if t has changed since the last MP
 
+ bool f_ref_due = false;  /**< true if the stability centre, or the values
+                           * there, have changed but the master problem has
+                           * not been told [see set_master_reference()] */
+
  char MPchgs;         ///< nonzero if we can prove no cycling will occur
                       /**< MPchgs == 1 means that the conditions for
                        * ensuring that no cycle will occur have been found
@@ -5691,6 +5723,8 @@ public:
 
  const Solver * f_MPS = nullptr;
  ///< the Solver that set_master_accuracy() has last set the accuracies of
+
+ bool f_MPS_cut = false;  ///< if it has a cutoff [see solve_master_problem()]
 
  double f_MPS_abs_given = 0;  ///< its dblAbsAcc as it was given to it
 
@@ -6010,6 +6044,12 @@ public:
  bool f_convex;          ///< true if all objectives are convex
 
  MasterProblemBlock * MasterPB;  ///< the Master Problem Block
+
+ std::unique_ptr< MasterProblemBlockSolution > f_easy_primal;
+ ///< primal solution of the easy components at the last Master Problem
+
+ std::unique_ptr< MasterProblemBlockSolution > f_easy_dual;
+ ///< the dual one, if it is kept [see intDoEasy]
 
  std::vector< ColVariable * > LamVcblr;  ///< map Lambda -> ColVariable
 

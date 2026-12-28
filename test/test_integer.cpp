@@ -26,7 +26,7 @@
  * proximal stabilization: x_j^2 = x_j makes their master a mixed-integer
  * linear problem too [see MasterProblemBlock::set_integer()]. With either
  * stabilization the master stops at the first point better than the centre
- * [see MasterProblemBlock::set_improvement_cutoff()]. The optimal values
+ * [see BundleSolver::integer_master()]. The optimal values
  * have to agree, and the ParallelBundleSolver has to take as many
  * iterations as the BundleSolver, since it inserts the linearizations in
  * the bundle in the same order.

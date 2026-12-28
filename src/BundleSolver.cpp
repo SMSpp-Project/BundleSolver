@@ -616,6 +616,11 @@ int BundleSolver::compute( bool changedvars )
  double tot_time = 0;  // independently keep function evaluation time
  long tot_NrEvls = 0;  // total number of C05Function evaluations
 
+ // a call that an exception has ended may not have told the master problem
+ // that the stability centre has moved
+ if( f_ref_due )
+  set_master_reference();
+
  // first, process any outstanding Modification - - - - - - - - - - - - - - -
  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // v_mod is atomically copied in a temporary data structure to be processed,
@@ -779,7 +784,11 @@ int BundleSolver::compute( bool changedvars )
  if( MasterPB ) {
   MasterPB->set_integer( f_int_var );
   if( ! f_int_var.empty() )
-   MasterPB->set_int_feas_tol( IntFeasTol );
+   if( const auto slv = master_solver() ) {
+    const auto idx = slv->dbl_par_str2idx( "dblIntFeasTol" );
+    if( idx < slv->get_num_dbl_par() )
+     slv->set_par( idx , IntFeasTol );
+    }
   }
 
  // with bit 2 of intFrcLstSS the components whose value at the stability
@@ -1194,6 +1203,11 @@ int BundleSolver::compute( bool changedvars )
    break;
    }
   }  // end( main loop )
+
+ // the master, and the linearization errors with it, agree with the
+ // stability centre also when it has moved after the last solution
+ if( f_ref_due )
+  set_master_reference();
 
  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // main cycle ends here- - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -2216,7 +2230,8 @@ void BundleSolver::set_Block( Block * block )
 
  // the Solver of the master is born here, after set_log() may have been
  // called: it gets the log now [see set_log()]
- MasterPB->forward_log( f_log );
+ if( const auto slv = master_solver() )
+  slv->set_log( f_log );
 
  // the master hosts the Block only now: its Solver locks the master when it
  // is registered, sub-Block included, and the Block is locked here; it then
@@ -2370,9 +2385,7 @@ void BundleSolver::set_par( idx_type par , int value )
    DoEasy = value;
    // which components are easy, and whether they are scaled by a size
    // Variable, is decided by set_Block(), but whether their duals are kept
-   // can change at any time [see InitMPB()]
-   if( MasterPB )
-    MasterPB->keep_easy_duals( DoEasy & 2 );
+   // can change at any time [see solve_master_problem()]
    break;
   case( intWZNorm ):
    if( WZNorm != char( value ) ) {
@@ -2777,8 +2790,8 @@ void BundleSolver::set_par( idx_type par ,
 void BundleSolver::set_log( std::ostream * log_stream )
 {
  f_log = log_stream;
- if( MasterPB )
-  MasterPB->forward_log( f_log );
+ if( const auto slv = master_solver() )
+  slv->set_log( f_log );
  }
 
 /*--------------------------------------------------------------------------*/
@@ -2900,7 +2913,8 @@ void BundleSolver::get_var_solution_easy_pi( Index k )
        "easy component " + std::to_string( k ) + " not registered "
        "in MasterProblemBlock" ) );
 
- MasterPB->restore_easy_dual( easy_k( k ) );
+ if( f_easy_dual )
+  f_easy_dual->write( MasterPB , k );
 
  }  // end( BundleSolver::get_var_solution_easy_pi() )
 
@@ -2924,7 +2938,8 @@ void BundleSolver::get_var_solution_easy_rc( Index k )
        "easy component " + std::to_string( k ) + " not registered "
        "in MasterProblemBlock" ) );
 
- MasterPB->restore_easy_dual( easy_k( k ) );
+ if( f_easy_dual )
+  f_easy_dual->write( MasterPB , k );
 
  }  // end( BundleSolver::get_var_solution_easy_rc() )
 
@@ -3185,7 +3200,8 @@ void BundleSolver::get_dual_solution_easy( Index k )
        "easy component " + std::to_string( k ) + " not registered "
        "in MasterProblemBlock" ) );
 
- MasterPB->restore_easy_primal( easy_k( k ) );
+ if( f_easy_primal )
+  f_easy_primal->write( MasterPB , k );
 
  }  // end( BundleSolver::get_dual_solution_easy() )
 
@@ -4717,6 +4733,11 @@ void BundleSolver::FormD_once( void )
     }
   }
 
+ // the stability centre, if it has moved since the last master, and t are
+ // given together: what depends on both is only written once
+ if( f_ref_due )
+  set_master_reference( true );
+
  if( tHasChgd ) {
   if( MasterPB )
    MasterPB->set_t( t );
@@ -4813,8 +4834,8 @@ void BundleSolver::FormD_once( void )
     Result = kStopTime;
     return;
     }
-   if( MasterPB )
-    MasterPB->set_max_time( left );
+   if( const auto slv = master_solver() )
+    slv->set_par( Solver::dblMaxTime , left );
    }
 
   int mps = Solver::kOK;
@@ -6041,12 +6062,20 @@ int BundleSolver::continuous_step( Index cnt , bool doubly_stabilized ,
 
 /*--------------------------------------------------------------------------*/
 
+Solver * BundleSolver::master_solver( void ) const
+{
+ return( ( ! MasterPB ) || MasterPB->get_registered_solvers().empty()
+         ? nullptr : MasterPB->get_registered_solvers().front() );
+ }
+
+/*--------------------------------------------------------------------------*/
+
 void BundleSolver::set_master_accuracy( void )
 {
- if( ( ! MasterPB ) || MasterPB->get_registered_solvers().empty() )
+ const auto slv = master_solver();
+ if( ! slv )
   return;
 
- const auto slv = MasterPB->get_registered_solvers().front();
  // what is not as it was left here has been given by someone else
  const double abs = slv->get_dbl_par( Solver::dblAbsAcc );
  const double fea = slv->get_dbl_par( Solver::dblFAccSol );
@@ -6087,10 +6116,63 @@ void BundleSolver::set_master_accuracy( void )
 
 /*--------------------------------------------------------------------------*/
 
-int BundleSolver::solve_master_problem( void )
+int BundleSolver::solve_master_problem( double cutoff )
 {
+ const auto slv = master_solver();
+ if( ! slv )
+  throw( std::logic_error( "BundleSolver: the Master Problem has no Solver"
+                           ) );
  set_master_accuracy();
- return( MasterPB->solve_master() );
+
+ // a cutoff is that of one solve only
+ if( ( cutoff > - INFshift ) || f_MPS_cut ) {
+  slv->set_par( Solver::dblLwCutOff , cutoff );
+  f_MPS_cut = ( cutoff > - INFshift );
+  }
+
+ const auto rc = slv->compute();
+ if( ( rc != Solver::kOK ) && ( rc != Solver::kLowPrecision ) &&
+     ( rc != Solver::kCutOff ) )
+  return( rc );
+
+ // a solution with kLowPrecision may exist but be infeasible: neither a
+ // missing nor an infeasible one can be a step. The point at which a lower
+ // cutoff has stopped the Solver is a solution as well, while with
+ // dblUpCutOff there may be none
+ if( ! ( slv->has_var_solution() && slv->is_var_feasible() ) )
+  return( rc == Solver::kCutOff ? rc : int( Solver::kError ) );
+
+ // a Solver that cannot hand over the solution it says it has is a failed
+ // Master Problem, which the caller knows how to deal with, and not a reason
+ // to terminate the whole run
+ try {
+  slv->get_var_solution( nullptr );
+
+  // a master with integer Variable has no dual solution
+  const bool duals = NrEasy && ( DoEasy & 2 );
+  if( MasterPB->needs_dual_solution() || ( duals && f_int_var.empty() ) )
+   if( const auto cda = dynamic_cast< CDASolver * >( slv ) )
+    cda->get_dual_solution( nullptr );
+
+  // the inner Block of the easy components are Block of the model, which
+  // others may write into before the solution is asked for
+  auto save = [ this ]( auto & sol , bool yn , int what ) {
+   if( ! yn )
+    sol.reset();
+   else {
+    if( ! sol )
+     sol = std::make_unique< MasterProblemBlockSolution >( what );
+    sol->read( MasterPB );
+    }
+   };
+  save( f_easy_primal , NrEasy > 0 , MasterProblemBlockSolution::kEasyPrimal );
+  save( f_easy_dual , duals , MasterProblemBlockSolution::kEasyDual );
+  }
+ catch( const std::runtime_error & ) {
+  return( Solver::kError );
+  }
+
+ return( rc );
 
  }  // end( BundleSolver::solve_master_problem )
 
@@ -6189,7 +6271,9 @@ int BundleSolver::integer_master( double tm )
 
  // ensure the master Solver will not take too much time
  if( MaxTime < INFshift )
-  MasterPB->set_max_time( std::max( MaxTime - get_elapsed_time() , 0.0 ) );
+  if( const auto slv = master_solver() )
+   slv->set_par( Solver::dblMaxTime ,
+                 std::max( MaxTime - get_elapsed_time() , 0.0 ) );
 
  std::vector< double > Lbox( NumVar ) , Ubox( NumVar );
  for( Index i = 0 ; i < NumVar ; ++i ) {
@@ -6215,22 +6299,28 @@ int BundleSolver::integer_master( double tm )
 
  // the stabilized master is only asked for a point that the model says is
  // better than the centre, and may stop at the first one it finds, while
- // the cutting-plane one gives a bound, and has to be solved to optimality
- // [see MasterProblemBlock::set_improvement_cutoff()]; the cutoff is
- // (1 + 1e-3) eps rather than eps, so that a point where the Solver stops
- // has v* < - eps, and none is set without a positive eps
+ // the cutting-plane one gives a bound, and has to be solved to optimality.
+ // The Objective at the point of the master is its value at the centre, with
+ // the model equal to the function there, plus v* and the stabilization,
+ // which is nonnegative; the cutoff is (1 + 1e-3) eps below the former
+ // rather than eps, so that a point where the Solver stops has v* < - eps,
+ // and none is set without a positive eps. The level master is not of this
+ // kind, and that of no stabilization gives a bound
  const double e = max_error();
- MasterPB->set_improvement_cutoff( ( tm < Inf< double >() ) &&
-                                   f_int_centre && ( e > 0 )
-                                   ? ( 1 + 1e-3 ) * e : Inf< double >() );
+ const auto stbl = MasterPB->get_stabilization();
+ const bool cut = ( tm < Inf< double >() ) && f_int_centre && ( e > 0 ) &&
+                  ( ( stbl == MasterProblemBlock::kProximal ) ||
+                    ( stbl == MasterProblemBlock::kTrustRegion ) );
 
  // a kCutOff at a point that reaches the improvement cutoff is a point
  // better than the centre, a step; one at the bound, or at a point, of a
  // dblUpCutOff of the Solver of the master is returned as it is, with or
- // without a point [see MasterProblemBlock::solve_master()]
- auto rc = solve_master_problem();
+ // without a point [see solve_master_problem()]
+ auto rc = solve_master_problem( cut ? UpRifFi.back() - f_int_c0 +
+                                       MasterPB->get_objective_shift() -
+                                       ( 1 + 1e-3 ) * e : - INFshift );
  if( rc == Solver::kCutOff ) {
-  const auto slv = MasterPB->get_registered_solvers().front();
+  const auto slv = master_solver();
   if( slv->has_var_solution() &&
       ( slv->get_ub() <= slv->get_dbl_par( Solver::dblLwCutOff ) ) )
    rc = Solver::kOK;
@@ -6479,7 +6569,7 @@ int BundleSolver::integer_direction( void )
    // without the stabilization the master value is a global lower bound
    // outside of the regions the reverse local branching constraints
    // exclude, where nothing is better than the centre
-   VarValue lb = f_int_c0 + MasterPB->get_master_bound();
+   VarValue lb = f_int_c0 + master_solver()->get_lb();
    if( f_int_centre && ( MasterPB->get_num_reverse_local_branching() > 0 ) )
     lb = std::min( lb , UpRifFi.back() );
    if( lb > f_global_LB )
@@ -6561,7 +6651,7 @@ int BundleSolver::integer_level_direction( void )
   MasterPB->set_f_lev( INFshift );
   const int crc = integer_master( Inf< double >() );
   if( ( crc == Solver::kOK ) || ( crc == Solver::kLowPrecision ) ) {
-   const VarValue lb = f_int_c0 + MasterPB->get_master_bound();
+   const VarValue lb = f_int_c0 + master_solver()->get_lb();
    if( lb > f_global_LB )
     f_global_LB = lb;
    BLOG( 2 , " ~ cutting-plane bound " << lb << std::endl );
@@ -8532,34 +8622,12 @@ void BundleSolver::GotoLambda1( void )
  Fi0Lmb = Fi0Lmb1;
  f_lc_lmb_ok = f_lc_lmb1_ok;
 
- // change the current point in the Master Problem - - - - - - - - - - - - -
-
- if( MasterPB ) {
-  // the new reference of the master, x_bar and the F_k( x_bar ) of the
-  // hard components: set_reference() moves x_bar and shifts the stored
-  // constant of every row to the new reference, i.e., by
-  // F_k( x_bar_new ) - F_k( x_bar_old ) and, in the displacement form, by
-  // g_i ( x_bar_new - x_bar_old ) [see MasterProblemBlock::set_reference()]
-  {
-   std::vector< double > F_hard;
-   F_hard.reserve( NrFi );
-   for( Index k = 0 ; k < NrFi ; ++k ) {
-    if( NrEasy && IsEasy[ k ] )
-     continue;
-    F_hard.push_back( UpRifFi[ k ] );
-    }
-   MasterPB->set_reference( Lambda , F_hard );
-   }
-  // set_reference() also calls set_x_bar(), and nothing else has to be
-  // done here
-  }
-
- #if CHECK_DS & 4
-  CheckAlpha();
- #endif
- #if CHECK_DS & 8
-  CheckLBs();
- #endif
+ // the master problem gets the new stability centre, and the values there,
+ // together with t right before it is solved again [see FormD_once()]; the
+ // method for integer Variable changes the master by itself, hence at once
+ f_ref_due = true;
+ if( ! f_int_var.empty() )
+  set_master_reference();
 
  }  // end( BundleSolver::GotoLambda1 )
 
@@ -8570,20 +8638,37 @@ void BundleSolver::GotoLambda( void )
  UpRifFi = UpFiLmb;        // set UpFiLmb as the reference values
  RifeqFi = true;
 
- // only the F_k( x_bar ) of the hard components change, x_bar being the
- // same: set_reference() shifts the stored constant of every diagonal row
- // of component k by F_k( x_bar_new ) - F_k( x_bar_old ) [see
+ // the master gets them as at a serious step [see GotoLambda1()]
+ f_ref_due = true;
+ if( ! f_int_var.empty() )
+  set_master_reference();
+
+ }  // end( BundleSolver::GotoLambda )
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::set_master_reference( bool with_t )
+{
+ f_ref_due = false;
+ if( ! MasterPB )
+  return;
+
+ // set_reference() moves x_bar and shifts the stored constant of every row
+ // to the new reference, i.e., by F_k( x_bar_new ) - F_k( x_bar_old ) and,
+ // in the displacement form, by g_i ( x_bar_new - x_bar_old ) [see
  // MasterProblemBlock::set_reference()]
- if( MasterPB ) {
-  std::vector< double > F_hard;
-  F_hard.reserve( NrFi );
-  for( Index k = 0 ; k < NrFi ; ++k ) {
-   if( NrEasy && IsEasy[ k ] )
-    continue;
+ std::vector< double > F_hard;
+ F_hard.reserve( NrFi );
+ for( Index k = 0 ; k < NrFi ; ++k )
+  if( ! ( NrEasy && IsEasy[ k ] ) )
    F_hard.push_back( UpRifFi[ k ] );
-   }
-  MasterPB->set_reference( Lambda , F_hard );
+
+ if( with_t && tHasChgd ) {
+  MasterPB->set_reference( Lambda , F_hard , t );
+  tHasChgd = false;
   }
+ else
+  MasterPB->set_reference( Lambda , F_hard );
 
  #if CHECK_DS & 4
   CheckAlpha();
@@ -8592,7 +8677,7 @@ void BundleSolver::GotoLambda( void )
   CheckLBs();
  #endif
 
- }  // end( BundleSolver::GotoLambda )
+ }  // end( BundleSolver::set_master_reference )
 
 /*--------------------------------------------------------------------------*/
 
@@ -9192,6 +9277,10 @@ void BundleSolver::update_t_ref( void )
  if( ! ( TScale & 1 ) )
   return;
 
+ // the linearization errors have to be those at the stability centre
+ if( f_ref_due )
+  set_master_reference();
+
  std::vector< VarValue > tg;
  if( ! full_subgradient( tg , true , true ) ) {
   f_t_ref_due = true;  // not yet: some component has no diagonal item
@@ -9785,9 +9874,9 @@ void BundleSolver::InitMPB( void )
                       MPHScaling ,
                       easy_local2global );
 
- // the duals of the easy components are saved at each solve of the master
- // only if they are going to be asked for [see intDoEasy]
- MasterPB->keep_easy_duals( DoEasy & 2 );
+ // what was saved is of the old easy components
+ f_easy_primal.reset();
+ f_easy_dual.reset();
 
  // The storage frame has already been selected before configure(): 0 is the
  // translated/displacement form, 1 the raw/iterate form, and the former may
@@ -9805,6 +9894,7 @@ void BundleSolver::InitMPB( void )
  MasterPB->generate_objective();
 
  tHasChgd = true;
+ f_ref_due = false;  // whoever calls this gives the centre to the new master
 
  }  // end( BundleSolver::InitMPB )
 
@@ -10583,16 +10673,7 @@ void BundleSolver::ReSetAlg( unsigned char RstLvl )
    // installed inside MasterPB starts at 0; subsequent set_reference()
    // calls after the first SS will refresh both x_bar and F_k( x_bar )
    // atomically
-   if( MasterPB ) {
-    std::vector< double > F_hard;
-    F_hard.reserve( NrFi );
-    for( Index k = 0 ; k < NrFi ; ++k ) {
-     if( NrEasy && IsEasy[ k ] )
-      continue;
-     F_hard.push_back( UpRifFi[ k ] );
-     }
-    MasterPB->set_reference( Lambda , F_hard );
-    }
+   set_master_reference();
    Fi0Lmb = INFshift;  // the value of the linear part must be computed
    }
   else  // Lambda was all-0 anyway
@@ -12460,16 +12541,8 @@ void BundleSolver::process_outstanding_Modification( void )
    v_lin_shift[ k ].clear();
    }
 
-  if( ref_moved ) {   // the references the master holds are no longer those
-   std::vector< double > F_hard;
-   F_hard.reserve( NrFi );
-   for( Index k = 0 ; k < NrFi ; ++k ) {
-    if( NrEasy && IsEasy[ k ] )
-     continue;
-    F_hard.push_back( UpRifFi[ k ] );
-    }
-   MasterPB->set_reference( Lambda , F_hard );
-   }
+  if( ref_moved )     // the references the master holds are no longer those
+   set_master_reference();
   }
 
  // note that even if there were no more Modification to process we could not
