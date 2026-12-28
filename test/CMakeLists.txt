@@ -376,6 +376,23 @@ if (TARGET SMS++::MILPSolver)
     set_tests_properties(recovery_master_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
+# ----- the feasibility of the dual solution [see is_dual_feasible()] ------- #
+# The dual solution is declared feasible only if the combination of the
+# linearizations it gives has a zero subgradient, whatever weight a cutoff
+# or the lower bounds of the components have in the master problem
+if (TARGET SMS++::MILPSolver)
+    add_executable(dual_feasible_test test_dual_feasible.cpp)
+    target_link_libraries(dual_feasible_test PRIVATE
+                          SMS++::BundleSolver
+                          SMS++::MILPSolver)
+    # the test reads BSPar-recmp.txt, BSCfg-cut.txt and MPBCfg.txt from the
+    # working directory, and it is skipped without Gurobi
+    add_test(NAME dual_feasible_test
+             COMMAND dual_feasible_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(dual_feasible_test PROPERTIES SKIP_RETURN_CODE 77)
+endif ()
+
 # ----- the parameters of t relative to a reference value ------------------- #
 # The same polyhedral function at a few scales of its value and of its
 # variables: with intTScale the iterations and the scaled value do not

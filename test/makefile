@@ -23,7 +23,8 @@ NAME = $(MLNAME) zeroth_quadratic_test zeroth_quadratic_e2e_test \
 	cutoff_test linear_constraints_test easy_tminor_test partial_dual_test \
 	time_limit_test mp_recovery_test aggregation_test \
 	recovery_master_test tscale_test value_estimate_test \
-	set_Block_lock_test master_accuracy_test trgt_mng_test
+	set_Block_lock_test master_accuracy_test trgt_mng_test \
+	dual_feasible_test
 
 # basic directory
 DIR = .
@@ -122,6 +123,9 @@ $(DIR)/master_accuracy_test: $(MOBJ) $(DIR)/test_master_accuracy.o
 
 $(DIR)/trgt_mng_test: $(MOBJ) $(DIR)/test_trgt_mng.o
 	$(CC) -o $@ $(DIR)/test_trgt_mng.o $(MOBJ) $(MLIB) $(SW)
+
+$(DIR)/dual_feasible_test: $(MOBJ) $(DIR)/test_dual_feasible.o
+	$(CC) -o $@ $(DIR)/test_dual_feasible.o $(MOBJ) $(MLIB) $(SW)
 
 $(DIR)/m1_m2_test: $(MOBJ) $(DIR)/test_m1_m2.o
 	$(CC) -o $@ $(DIR)/test_m1_m2.o $(MOBJ) $(MLIB) $(SW)
@@ -262,6 +266,12 @@ $(DIR)/test_aggregation.o: $(DIR)/test_aggregation.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 $(DIR)/test_recovery_master.o: $(DIR)/test_recovery_master.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_dual_feasible.o: $(DIR)/test_dual_feasible.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_trgt_mng.o: $(DIR)/test_trgt_mng.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 $(DIR)/test_tscale.o: $(DIR)/test_tscale.cpp $(MH)

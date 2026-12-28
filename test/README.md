@@ -131,6 +131,11 @@ code 77 as well.
   component is a convex combination, and the run is the same as without
   the recovery master problem (Gurobi).
 
+- `dual_feasible_test` checks `is_dual_feasible()` with cutoffs and lower
+  bounds of the components at a few distances from the optimal value: it is
+  true if and only if the combination of the linearizations that the dual
+  solution gives has a zero subgradient (Gurobi).
+
 - `tscale_test` solves the same polyhedral function at a few scales of its
   value and of its variables, and checks that with `intTScale` the
   iterations and the scaled value do not change (Gurobi).

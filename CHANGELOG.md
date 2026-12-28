@@ -453,6 +453,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `is_dual_feasible()` also requires that the residual of the dual solution
+  that `get_dual_solution()` gives is zero, within `dblNZEps`, `dbltStar`
+  or the accuracy, instead of a finite global lower bound only. The dual
+  solution leaves out the lower bound rows of the master problem, that of
+  a cutoff comprised, and with them in base it need not be feasible: a
+  `LagrangianDualSolver` using a `BundleSolver` and stopped at a cutoff said
+  that its solution was feasible, and the `LagBFunction` it was the `Solver`
+  of gave linearizations above the function, with which the Lagrangian Dual
+  of Lagrangian Duals with `intTrgtMng` did not converge;
+  `dual_feasible_test` checks it
+
 - a level that the master problem says is empty, while the function has
   already been found to be below it at some point, is known not to be empty:
   it was taken as a lower bound, discarded as wrong and found empty again,

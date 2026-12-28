@@ -3013,6 +3013,163 @@ bool BundleSolver::has_dual_solution( void )
 
 /*--------------------------------------------------------------------------*/
 
+bool BundleSolver::is_dual_feasible( void )
+{
+ if( f_global_LB <= - INFshift )
+  return( false );
+
+ // with no hard component the master is the problem, and with integer
+ // Variable it may have no multipliers
+ if( ( ! MasterPB ) || ( NrEasy == NrFi ) || ( ! f_int_var.empty() ) )
+  return( true );
+
+ std::vector< double > w;
+ if( ! dual_solution_residual( w ) )
+  return( false );
+
+ // the ways in which compute() takes z* as zero: its norm - - - - - - - - -
+
+ if( ( NrmZFctr < INFshift ) &&
+     ( ::norm( w , WZNorm & 3 ) <= NrmZFctr * NZEps ) )
+  return( true );
+
+ // the test with t*, if active - - - - - - - - - - - - - - - - - - - - - - -
+
+ const auto err = max_error();
+ if( err >= INFshift )
+  return( false );
+
+ if( tStar > 0 ) {
+  const double n = ::norm( w , ( trust_region_radius() > 0 ) ? 1 : 2 );
+  if( ( ( trust_region_radius() > 0 ) ? tStar * n
+                                      : tStar * n * n / 2 ) <= err )
+   return( true );
+  }
+
+ // how much w changes the linearization over the box - - - - - - - - - - - -
+
+ const auto d = MasterPB->get_d_vector();
+ if( d.size() != NumVar )
+  return( false );
+
+ double loss = 0;
+ for( Index i = 0 ; i < NumVar ; ++i ) {
+  if( w[ i ] == 0 )
+   continue;
+  const auto & bounds = box_of( i );
+  const double y = Lambda[ i ] + d[ i ];
+  loss += std::abs( w[ i ] ) * std::max( std::abs( bounds.second - y ) ,
+                                         std::abs( y - bounds.first ) );
+  }
+
+ return( loss <= err );
+
+ }  // end( BundleSolver::is_dual_feasible() )
+
+/*--------------------------------------------------------------------------*/
+
+bool BundleSolver::dual_solution_residual( std::vector< double > & w )
+{
+ // the multipliers of the lower bound rows - - - - - - - - - - - - - - - - -
+
+ const double r = ( f_LB_row > - INFshift ) ? MasterPB->get_r() : 0;
+ bool bounds = ( r > 0 );
+ std::vector< double > gamma( NrFi , 0 );
+ for( Index k = 0 ; k < NrFi ; ++k )
+  if( ( ! ( NrEasy && IsEasy[ k ] ) ) && ( LowerBound[ k ] > - INFshift ) ) {
+   gamma[ k ] = std::max( MasterPB->get_gamma( hard_k( k ) ) , 0.0 );
+   if( gamma[ k ] > 0 )
+    bounds = true;
+   }
+
+ // what only the master has the multipliers of: the easy components, the
+ // linear Constraint and the gradient of the quadratic 0-th component at
+ // the trial point
+ const bool scale = ( ! bounds ) || NrEasy || f_qf || f_host ||
+                    ( ! v_lc_A.empty() );
+ const double lambda = MasterPB->get_lambda();
+ if( scale ) {
+  // z* has the bound rows, whose subgradient is zero, in the mass it is
+  // divided by, while the dual solution is divided by the rest of it
+  if( ! ( lambda > 0 ) )
+   return( false );
+  try {
+   w = MasterPB->get_z_vector();
+   }
+  catch( const std::domain_error & ) {  // the level row has no multiplier
+   return( false );
+   }
+  if( w.size() != NumVar )
+   return( false );
+  if( ! bounds )
+   return( true );
+  const double c = MasterPB->aggregate_mass() / lambda;
+  for( auto & wi : w )
+   wi *= c;
+  }
+ else {
+  // the subgradient of the 0-th component
+  std::vector< VarValue > b;
+  full_subgradient( b , false , false );
+  w.assign( b.begin() , b.end() );
+  if( ! f_convex )
+   for( auto & wi : w )
+    wi = - wi;
+  }
+
+ // the combination that get_dual_solution() gives for each component: all
+ // of it, or what dividing it by lambda - gamma_k rather than by lambda
+ // adds to z*
+ std::vector< std::pair< int , double > > comb;
+ std::vector< VarValue > g( NumVar );
+ for( Index k = 0 ; k < NrFi ; ++k ) {
+  if( ( NrEasy && IsEasy[ k ] ) || ( scale && ( gamma[ k ] <= 0 ) ) )
+   continue;
+
+  if( MasterPB->get_aggregate_combination( hard_k( k ) , comb ,
+                                           aggregate_eps() , true ) ||
+      comb.empty() )
+   return( false );
+
+  const double ck = rs( scale ? gamma[ k ] / lambda : 1.0 );
+  const Index nv = f_sparse_lambda ? v_c05f[ k ]->get_num_active_var()
+                                   : NumVar;
+  for( const auto & [ name , c ] : comb ) {
+   const auto i = ItemVcblr[ Index( name ) ].second;
+   if( ! v_c05f[ k ]->is_linearization_there( i ) )
+    return( false );
+   lin_coeffs( k , g.data() , Range( 0 , nv ) , i );
+   for( Index j = 0 ; j < nv ; ++j )
+    w[ f_sparse_lambda ? v_local2global[ k ][ j ] : j ] += ck * c * g[ j ];
+   }
+  }
+
+ if( scale )
+  return( true );
+
+ // the part in the normal cone of the box is not a residual: that of the
+ // sign of the only finite bound of a Variable, or that of the bound the
+ // trial point is at if both are
+ const auto d = MasterPB->get_d_vector();
+ if( d.size() != NumVar )
+  return( false );
+ for( Index i = 0 ; i < NumVar ; ++i ) {
+  const auto & box = box_of( i );
+  const bool lo = std::isfinite( box.first );
+  const bool up = std::isfinite( box.second );
+  const double y = Lambda[ i ] + d[ i ];
+  const double tol = 1e-9 * std::max( 1.0 , std::abs( y ) );
+  if( ( ( w[ i ] > 0 ) && lo && ( ( ! up ) || ( y <= box.first + tol ) ) ) ||
+      ( ( w[ i ] < 0 ) && up && ( ( ! lo ) || ( y >= box.second - tol ) ) ) )
+   w[ i ] = 0;
+  }
+
+ return( true );
+
+ }  // end( BundleSolver::dual_solution_residual() )
+
+/*--------------------------------------------------------------------------*/
+
 void BundleSolver::get_dual_solution_easy( Index k )
 {
  // The optimal primal u^k of the k-th easy component is the primal

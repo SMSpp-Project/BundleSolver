@@ -2985,9 +2985,29 @@ public:
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
 
- bool is_dual_feasible( void ) override {
-  return( f_global_LB > - INFshift );
-  }
+ /// true if the dual solution that get_dual_solution() gives is feasible
+ /** Besides a finite global lower bound, the residual w of the dual solution
+  * [see dual_solution_residual()] has to be zero, by any of the ways in
+  * which compute() takes \f$ z^* \f$ as such: its norm is within the
+  * tolerance of dblNZEps, the test with dbltStar (if positive) is
+  * satisfied, or over the box of the Variable w changes the value of the
+  * linearization by no more than the accuracy. In the Lagrangian case w is
+  * the violation of the relaxed constraints by the convexified solution.
+  *
+  * That \f$ z^* \f$ is zero is not enough, as the dual solution leaves out
+  * the lower bound rows of the master and is divided by the mass of the
+  * others. With a cutoff nearly tight, which is the global lower bound of
+  * the master, that mass may well be 1e-9: after kCutOff the bound is then
+  * valid, but the dual solution is feasible only by chance. A
+  * LagBFunction whose inner Solver is a LagrangianDualSolver using this one
+  * then has no linearization to give, rather than one above the function
+  * [see LagBFunction::has_linearization()]. See dblRecMPThr for a dual
+  * solution with a smaller residual.
+  *
+  * As has_dual_solution(), it has to be called after compute(), and before
+  * the master problem is changed. */
+
+ bool is_dual_feasible( void ) override;
 
 /*--------------------------------------------------------------------------*/
  /// write the "current" solution
@@ -6346,6 +6366,22 @@ public:
   * the others. */
 
  void sync_fictitious_LB( void );
+
+/*--------------------------------------------------------------------------*/
+ /// the residual of the dual solution that get_dual_solution() gives
+ /** Writes in \p w the subgradient, of the function that the solver
+  * minimizes, that the dual solution gives: that of the 0-th component plus
+  * the combinations of the linearizations of the components, without the
+  * part in the normal cone of the box of the Variable. It is
+  * \f$ z^* \f$ if no lower bound row of the master has a multiplier.
+  * Otherwise it is computed out of the linearizations; with easy
+  * components, linear Constraint or a quadratic 0-th component, whose part
+  * only the master has, it is \f$ z^* \f$ times \f$ ( \lambda + r ) /
+  * \lambda \f$ [see dblRecMPThr], plus the difference that the lower
+  * bounds of the components make. Returns false if there is no combination
+  * to compute it with. */
+
+ bool dual_solution_residual( std::vector< double > & w );
 
 /*--------------------------------------------------------------------------*/
  /// the master without its lower bound rows, for the dual solution
