@@ -1,0 +1,26 @@
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - - - - -  BSPar-level.txt  - - - - - - - - - - - - - -
+#
+# The BundleSolver of BSCfg-level.txt, with the level stabilization and at
+# most 100 iterations: its incremental evaluation (the default) goes on
+# while the serious step is still possible, and the small instances of mcf,
+# ics and fl take 18 to 44 iterations, which were 125 to 642 when a null
+# step shown on part of the components ended it
+#
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
+BlockSolverConfig     # exact type of the Configuration object
+
+0  # the BlockSolverConfig is not a "differential" one: values are being set
+
+1  # number of (the names of) Solver in this BlockSolverConfig
+BundleSolver # name of Solver
+
+1  # number of ComputeConfig in this BlockSolverConfig
+
+*BSCfg-level.txt # the ComputeConfig
+
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - - - - END BSPar-level.txt - - - - - - - - - - - - - -
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -

@@ -108,7 +108,7 @@ public:
   * - bit 0 (1): if 0, the "completion-order" formulation is used, whereby
   *   ready std::future are consumed in completion order; this is fast but
   *   the set and order of the evaluated components, hence the whole
-  *   trajectory of the algorithm, depend on thread timing and is therefore
+  *   trajectory of the algorithm, depend on thread timing and are therefore
   *   not reproducible. If 1, futures are instead consumed in a fixed
   *   round-robin index order, which makes the run deterministic;
   *
@@ -127,13 +127,15 @@ public:
   * deterministic batch.
   *
   * The thread that ends the evaluation of a component is given the next
-  * one before the linearizations of the former are gathered, so that it
-  * does not wait for them: with the completion-order formulation always, a
-  * component launched so when the inner loop then stops being consumed with
-  * the others still in flight; with the deterministic ones only when that
-  * launches the same components in the same order as launching it after,
-  * i.e., in batch mode or while fewer components than dblMinNrEvls asks
-  * have been evaluated. */
+  * component before the linearizations of the former are gathered, so that
+  * it does not wait for them. In the completion-order formulation this is
+  * done whenever the round-robin order finds an eligible component before
+  * getting back to the one just ended; if the inner loop then stops, the
+  * component launched in this way is consumed together with the others
+  * still in flight. In the deterministic formulations it is done only when
+  * the components launched, and their order, are the same as if the next
+  * one were launched after the gathering, i.e., in batch mode or while
+  * fewer components than dblMinNrEvls requires have been evaluated. */
 
  intLastPBndSlvPar  ///< first allowed new int parameter for derived classes
  /**< Convenience value for easily allow derived classes
@@ -187,6 +189,10 @@ public:
  *
  *  @{ */
 
+ using BundleSolver::set_par;  // restore the hidden overloaded methods
+ using BundleSolver::get_int_par;
+ using BundleSolver::get_dbl_par;
+
  /// set the int parameters of ParallelBundleSolver
  /** Set the int parameters specific of ParallelBundleSolver, one of which
   * is a parameter of ThinComputeInterface that ParallelBundleSolver
@@ -200,15 +206,23 @@ public:
   *   started the first time InnerLoop() needs them and live as long as the
   *   ParallelBundleSolver does, waiting between one evaluation and the
   *   next, so that no thread is created per evaluation; their number is
-  *   that of intMaxThread, at most that of the hard components;
+  *   that of intMaxThread, at most that of the hard components unless some
+  *   of these are groups [see C05SumFunction], whose members are then
+  *   evaluated on the same threads. When the process cannot create them
+  *   all (std::system_error), the inner loop runs on those it could create,
+  *   whose number is kept and never asked again until intMaxThread is set
+  *   anew, and when it could create none InnerLoop() is the sequential one
+  *   of BundleSolver and the members of the groups are evaluated one at a
+  *   time;
   *
-  * - intParFrm [0]: the formulation of the parallel InnerLoop() [see
-  *                  intParFrm]. */
+  * - intParFrm [0]: the formulation of the parallel InnerLoop(), see the
+  *                  documentation of the enum value intParFrm. */
 
  void set_par( idx_type par , int value ) override {
   if( par == intMaxThread ) {
    MaxThreadPar = value;
    MaxThread = value == 1 ? 0 : Index( max_thread( value ) );
+   ThreadCap = Inf< Index >();  // the process may create them now
    }
   else
    if( par == intParFrm )
@@ -403,6 +417,10 @@ public:
  class EvalPool {
  public:
 
+  /// starts n threads, or as many as the process can create, at least 1
+  /** When the process cannot create the i-th thread (std::system_error) the
+   * pool keeps the i - 1 it has, and size() says how many; with none, the
+   * exception leaves the constructor. */
   explicit EvalPool( Index n );
 
   ~EvalPool();
@@ -446,8 +464,15 @@ public:
 
  std::unique_ptr< EvalPool > f_pool;  ///< the threads, once they are needed
 
+ /// the threads the process could create, Inf< Index >() if not known
+ Index ThreadCap = Inf< Index >();
+
  /// returns f_pool, (re)started if it has fewer than n threads
- EvalPool & get_pool( Index n );
+ /** f_pool is (re)started with n threads, at most ThreadCap of them; when
+  * the process cannot create them all, f_pool keeps those it has created
+  * and ThreadCap becomes their number, so that the next calls ask for no
+  * more. nullptr when it cannot create any. */
+ EvalPool * get_pool( Index n );
 
 /*--------------------------------------------------------------------------*/
 

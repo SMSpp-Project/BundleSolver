@@ -224,6 +224,14 @@ int main( int argc , char ** argv )
   return( 1 );
   }
 
+ // the files the tests are given [see CMakeLists.txt] solve the
+ // subproblems, the master problem and the reference with Gurobi
+ if( ! Solver::has_Solver( "GRBMILPSolver" ) ) {
+  std::cout << "GRBMILPSolver is not in this build: nothing to do"
+            << std::endl;
+  return( 77 );
+  }
+
  const auto I = read_instance( argv[ 1 ] );
  const double tol = ( argc > 5 ) ? std::atof( argv[ 5 ] ) : 1e-6;
  std::cout << std::setprecision( 12 );

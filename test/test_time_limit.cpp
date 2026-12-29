@@ -21,15 +21,22 @@
  * time limit.
  * The instance is solved by the two BundleSolver of BSPar-time.txt:
  *
- * - the first, with no time limit, has to end in kStopIter at the
- *   stability centre after its few iterations [see intMaxIter]: at each of
- *   them the recovery removes the items one at a time, those of the current
+ * - the first, with no time limit, has to end in kError at the stability
+ *   centre before its iteration limit [see intMaxIter]: at each iteration
+ *   the recovery removes the items one at a time, those of the current
  *   iteration as well, the master problem with an empty bundle, which HiGHS
- *   solves, is the centre itself, and the cuts there make it fail again;
+ *   solves, is the centre itself, and the cuts there make it fail again,
+ *   which at the second such iteration in a row gives the master up;
  *
  * - the second, with dblMaxTime well below the time the recovery takes,
  *   has to end in kStopTime soon after the time limit, with the value of
  *   the stability centre (get_ub()), which is finite.
+ *
+ * The time that is left is given to the Solver of the master problem and to
+ * the components, which may have a time limit of their own: during the call
+ * the limit has to be the smaller of the two, and at the end each of them has
+ * to have its own back, so that a following call with no time limit is not
+ * stopped by what was left to this one.
  *
  * The test is skipped (exit status 77) if HiGHSMILPSolver is not in the
  * build.
@@ -47,10 +54,12 @@
 /*------------------------------ INCLUDES ----------------------------------*/
 /*--------------------------------------------------------------------------*/
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <iostream>
 #include <iterator>
+#include <memory>
 #include <random>
 #include <string>
 #include <thread>
@@ -61,6 +70,8 @@
 #include "BlockSolverConfig.h"
 
 #include "CDASolver.h"
+
+#include "C05SumFunction.h"
 
 #include "ColVariable.h"
 
@@ -93,6 +104,8 @@ const double BND = 1e+6;     ///< bound of each component
 const double WAIT = 0.05;    ///< seconds each master problem takes
 const double MAXT = 1;       ///< dblMaxTime of the 2nd BundleSolver
 const long GOOD = 5;         ///< master problems solved before the failures
+const double OWN = 100;      ///< the time limit that some have of their own
+const double SHORT = 0.5;    ///< one shorter than MAXT
 
 static int failed = 0;
 
@@ -109,6 +122,8 @@ class FailingMPSolver : public CDASolver {
  ~FailingMPSolver() override = default;
 
  int compute( bool changedvars = true ) override {
+  Last = this;
+  Largest = std::max( Largest , f_max_time );
   auto mp = dynamic_cast< MasterProblemBlock * >( get_Block() );
   if( ( ++f_calls > GOOD ) && mp && ( ! mp->is_bundle_empty() ) ) {
    ++Failures;
@@ -142,8 +157,25 @@ class FailingMPSolver : public CDASolver {
 
  void add_Modification( sp_Mod & mod ) override {}
 
+ using CDASolver::set_par;
+ void set_par( idx_type par , double value ) override {
+  if( par == dblMaxTime )
+   f_max_time = value;
+  }
+
+ using CDASolver::get_dbl_par;
+ [[nodiscard]] double get_dbl_par( idx_type par ) const override {
+  return( par == dblMaxTime ? f_max_time : CDASolver::get_dbl_par( par ) );
+  }
+
  /// how many calls have failed, in all the instances
  static inline long Failures = 0;
+
+ /// the largest time limit that any instance has had in a call
+ static inline double Largest = 0;
+
+ /// the last instance that has been called
+ static inline FailingMPSolver * Last = nullptr;
 
  SMSpp_insert_in_factory_h;
 
@@ -155,9 +187,17 @@ class FailingMPSolver : public CDASolver {
   }
 
  long f_calls = 0;
+ double f_max_time = Inf< double >();
  };
 
 SMSpp_insert_in_factory_cpp_0( FailingMPSolver );
+
+/// the components, each the sum of one PolyhedralFunction since, unlike it,
+/// a C05SumFunction has a time limit
+static std::vector< C05SumFunction * > cmps;
+
+/// the PolyhedralFunction, which the C05SumFunction does not own
+static std::vector< std::unique_ptr< PolyhedralFunction > > members;
 
 /*--------------------------------------------------------------------------*/
 /*------------------------------ FUNCTIONS ---------------------------------*/
@@ -206,9 +246,11 @@ static AbstractBlock * make_block( unsigned seed )
   for( Index i = 0 ; i < N ; ++i )
    vars[ i ] = &(*x)[ i ];
 
-  auto PF = new PolyhedralFunction( std::move( vars ) , std::move( A ) ,
-                                    std::move( c ) , - BND , true );
-  auto obj = new FRealObjective( sub , PF );
+  members.push_back( std::make_unique< PolyhedralFunction >(
+                      std::move( vars ) , std::move( A ) , std::move( c ) ,
+                      - BND , true ) );
+  cmps.push_back( new C05SumFunction( { members.back().get() } ) );
+  auto obj = new FRealObjective( sub , cmps.back() );
   obj->set_sense( Objective::eMin , eNoMod );
   sub->set_objective( obj , eNoMod );
   root->add_nested_Block( sub );
@@ -246,15 +288,16 @@ int main( int argc , char ** argv )
 
  // with no time limit the recovery removes the items one at a time, at WAIT
  // seconds each, until the bundle is empty and the master problem gives the
- // centre, whose cuts make it fail again: the call ends at the iteration
- // limit with the centre, after much longer than the time limit
+ // centre, whose cuts make it fail again: the call ends in kError at the
+ // second such iteration with the centre, after much longer than the time
+ // limit
  const auto st0 = nolimit->compute( false );
  const double t0 = nolimit->get_elapsed_time();
  const double v0 = nolimit->get_ub();  // the value at the stability centre
  const long f0 = FailingMPSolver::Failures;
  cout << "no time limit: status " << st0 << " in " << t0 << " s, " << f0
       << " failed master problems" << endl;
- check( st0 == Solver::kStopIter , "kStopIter with no time limit" );
+ check( st0 == Solver::kError , "kError with no time limit" );
  check( std::isfinite( v0 ) , "the value of the stability centre with no "
 	                      "time limit" );
  check( t0 > MAXT + 10 * WAIT , "the recovery outlasts the time limit" );
@@ -271,6 +314,41 @@ int main( int argc , char ** argv )
  check( st1 == Solver::kStopTime , "kStopTime with the time limit" );
  check( t1 < MAXT + 10 * WAIT , "stopped soon after the time limit" );
  check( std::isfinite( v1 ) , "the value of the stability centre" );
+
+ // the time limits of the master and of the components are those they had
+ auto master = FailingMPSolver::Last;
+ auto cmps_have = [ & ]( double value ) {
+  return( std::all_of( cmps.begin() , cmps.end() , [ value ]( auto f ) {
+   return( f->get_dbl_par( C05Function::dblMaxTime ) == value ); } ) );
+  };
+ const double none = Inf< double >();
+ check( master->get_dbl_par( Solver::dblMaxTime ) == none ,
+        "the master has no time limit again" );
+ check( cmps_have( none ) , "the components have no time limit again" );
+
+ // one of its own, longer than what is left, does not prolong the call, and
+ // is there after it, for the master and for the components
+ master->set_par( Solver::dblMaxTime , OWN );
+ for( auto f : cmps )
+  f->set_par( C05Function::dblMaxTime , OWN );
+ FailingMPSolver::Largest = 0;
+ const auto st2 = limit->compute( true );
+ cout << "dblMaxTime " << MAXT << " again: status " << st2 << " in "
+      << limit->get_elapsed_time() << " s" << endl;
+ check( FailingMPSolver::Largest <= MAXT , "the master has the time left" );
+ check( master->get_dbl_par( Solver::dblMaxTime ) == OWN ,
+        "the master has its own time limit back" );
+ check( cmps_have( OWN ) , "the components have their own back" );
+
+ // one that is shorter holds in the call as well
+ master->set_par( Solver::dblMaxTime , SHORT );
+ FailingMPSolver::Largest = 0;
+ limit->compute( true );
+ check( ( FailingMPSolver::Largest > 0 ) &&
+        ( FailingMPSolver::Largest <= SHORT ) ,
+        "the master keeps a shorter time limit of its own" );
+ check( master->get_dbl_par( Solver::dblMaxTime ) == SHORT ,
+        "the master has the shorter one after the call" );
 
  bsc->clear();
  bsc->apply( root );

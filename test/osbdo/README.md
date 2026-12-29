@@ -73,7 +73,9 @@ its agents are geometric means, which no `:MILPSolver` represents.
 
 Every tester fails if the status of `BundleSolver` is not optimal or if its
 value differs from the reference by more than `tol` (default `1e-6`),
-relative to `max( 1 , | ref | )`.
+relative to `max( 1 , | ref | )`. The files below solve the subproblems,
+the master problem and the reference with `GRBMILPSolver`, so without it
+every tester ends with code 77, which `ctest` counts as a skip.
 
 - `gen_*.py` write the instances; with the default arguments they write the
   instances of the paper (of the notebooks of OSBDO for the intersection of
@@ -82,7 +84,10 @@ relative to `max( 1 , | ref | )`.
   are the instances `ctest` runs.
 - `BSPar.txt` (`BundleSolver`, default parameters), `MPBCfg.txt` (the Solver
   of its master problem), `LPPar_inner.txt` (the subproblems) and `LPPar.txt`
-  (the reference LP or QP).
+  (the reference LP or QP); `BSPar-level.txt` is `BSPar.txt` with the level
+  stabilization and at most 100 iterations (`BSCfg-level.txt`), which `ctest`
+  runs on the instances of mcf, ics and fl, and `BSPar-level-sc.txt` the
+  same with at most 1000 iterations, which it runs on that of sc.
 
 The `makefile` builds the four testers, including the `BundleSolver` module
 and its dependencies, `MILPSolver` and the core SMS++ library.

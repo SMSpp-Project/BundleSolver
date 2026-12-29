@@ -26,6 +26,8 @@
 
 #include <iomanip>
 
+#include <system_error>
+
 /*--------------------------------------------------------------------------*/
 /*-------------------------------- MACROS ----------------------------------*/
 /*--------------------------------------------------------------------------*/
@@ -146,24 +148,39 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
   * case, where the outer loop has nothing to spend the threads on and they
   * are all the group's, which is why this comes before the check below. */
 
-  if( MaxThread && ( ! v_groups.empty() ) ) {
-  const Index at_once = std::max( std::min( MaxThread , NrFi - NrEasy ) ,
-                                  Index( 1 ) );
-  const int each = int( MaxThread / at_once );
+ // the threads to run on: MaxThread, or those the process can create if
+ // fewer [see get_pool()], none (the sequential loop) if it creates none.
+ // The pool is sized for the components evaluated at once, and for all
+ // MaxThread when the groups have some to spend on their members
+ const Index hard = NrFi - NrEasy;
+ Index nthr = 0;
+ if( MaxThread ) {
+  Index want = std::min( MaxThread , hard );
+  if( ( ! v_groups.empty() ) &&
+      ( MaxThread / std::max( want , Index( 1 ) ) > 1 ) )
+   want = MaxThread;
+  if( want && ( ( want > 1 ) || ( hard > 1 ) ) )
+   if( const auto pool = get_pool( want ) )
+    nthr = std::min( pool->size() , MaxThread );
+  }
+
+ if( MaxThread && ( ! v_groups.empty() ) ) {
+  const Index at_once = std::max( std::min( nthr , hard ) , Index( 1 ) );
+  const int each = int( nthr / at_once );
 
   /* The two levels run on the same threads. The pool is sized for both,
    * i.e. for the components evaluated at once times the members each of
-   * them may evaluate at once, which is MaxThread by construction; a group
+   * them may evaluate at once, which is nthr by construction; a group
    * runs one of its members in the thread that is waiting for them anyway,
    * so that no thread of the pool is ever held doing nothing and the
-   * members cannot be starved by the components. */
+   * members cannot be starved by the components. With no thread at all,
+   * the members are evaluated one at a time. */
 
-  if( each > 1 )
-   get_pool( MaxThread );
+  const bool pooled = ( each > 1 );
 
   for( auto & group : v_groups ) {
-   group->set_members_at_once( each );
-   if( each > 1 )
+   group->set_members_at_once( pooled ? each : 1 );
+   if( pooled )
     group->set_member_runner( [ this ]( ThinComputeInterface * f ,
                                        bool cv ) {
                                return( f_pool->submit( f , cv , InINF ) );
@@ -177,7 +194,8 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // with at most one "hard" component (none at all if every one is "easy",
  // when no evaluation would ever end) the base version is the one to run
- if( ( NrFi - NrEasy <= 1 ) || ( MaxThread == 0 ) )
+ // as it is when the process cannot create any thread
+ if( ( hard <= 1 ) || ( nthr == 0 ) )
   return( BundleSolver::InnerLoop( extrastep , all ) );
 
  // every component in the order of the sequential version [see the header]
@@ -195,14 +213,18 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
 		                   : ( NrFi - NrEasy ) * ( - MinNrEvls ) );
  Index ceval = 0;  // how many components have been evaluated so far
 
+ // the state of the deferral of the null steps [see dblIncrPred]
+ if( ! extrastep )
+  incr_start();
+
  // define the vector of std::future
  using EvalEl = std::pair< Index , std::future< int > >;
 
- std::vector< EvalEl > EvalV( std::min( MaxThread , NrFi - NrEasy ) );
+ std::vector< EvalEl > EvalV( std::min( nthr , hard ) );
 
  // the threads, and the end of each evaluation is announced by the index of
  // its position in EvalV
- auto & pool = get_pool( EvalV.size() );
+ auto & pool = *get_pool( EvalV.size() );
 
  // FindNext() does not know which components are being evaluated right now:
  // one of them must not be handed out again, or two compute() would run on
@@ -276,14 +298,15 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
  // the one consumed last has been given a new component already
  bool refilled = false;
 
- bool insrtd = false;
+ f_insrtd = f_pool_insrtd;  // rows recovered from the pools
  for( ; ; ) {
   // wait for any future to be ready, and read it- - - - - - - - - - - - - -
   it = EvalV.begin() + pool.wait_any();
   refilled = false;
 
   Index wFi = it->first;
-  if( ! CurrNrEvls[ wFi ] )  // not evaluated before
+  const bool first = ! CurrNrEvls[ wFi ];
+  if( first )                // not evaluated before
    ++ceval;                  // one more evaluated
   ++CurrNrEvls[ wFi ];       // evaluated once more
 
@@ -341,7 +364,12 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
    goto PutInNewTask;
    }
   
-  update_Fi_estimates( wFi , true , ue , le );
+  {
+   const auto lw0 = LwFiLmb1[ wFi ];
+   update_Fi_estimates( wFi , true , ue , le );
+   if( first )
+    incr_record( wFi , LwFiLmb1[ wFi ] - lw0 , -1 );
+   }
 
   // the thread that has ended is given the next component now, rather than
   // after the linearizations of wFi have been gathered, unless the
@@ -364,10 +392,10 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
   bool got;
   got = GetGi( wFi );
   if( got )
-   insrtd = true;
+   f_insrtd = true;
 
   // check if the accrued information changes the MP [see MP_changes()] - - -
-  if( ( ! MPchgs ) && MP_changes( wFi , insrtd , got ) )
+  if( ( ! MPchgs ) && MP_changes( wFi , got ) )
    MPchgs = 1;
 
   // check if we can/must wind down - - - - - - - - - - - - - - - - - - - - -
@@ -376,8 +404,10 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
    break;                  // start ramp-down
    }
 
-  // the MP is guaranteed to change and enough components evaluated
-  if( MPchgs && ( ceval >= minceval ) )
+  // the MP is guaranteed to change and enough components evaluated, unless
+  // f predicted at the trial point is that of a serious step [see
+  // dblIncrPred]
+  if( MPchgs && ( ceval >= minceval ) && ( ! incr_continue() ) )
    break;                  // start ramp-down
 
   // run a new task in the same position- - - - - - - - - - - - - - - - - - -
@@ -489,10 +519,10 @@ BundleSolver::Index ParallelBundleSolver::InnerLoop( bool extrastep ,
   // get new linearizations - - - - - - - - - - - - - - - - - - - - - - - - -
   const bool got = GetGi( wFi );
   if( got )
-   insrtd = true;
+   f_insrtd = true;
 
   // check if the accrued information changes the MP [see MP_changes()] - - -
-  if( ( ! MPchgs ) && MP_changes( wFi , insrtd , got ) )
+  if( ( ! MPchgs ) && MP_changes( wFi , got ) )
    MPchgs = 1;
 
   }  // end( for( ramp-down phase loop ) )
@@ -540,6 +570,10 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
 
  Index ceval = 0;  // how many distinct components have been evaluated
 
+ // the state of the deferral of the null steps [see dblIncrPred]
+ if( ! extrastep )
+  incr_start();
+
  // an in-flight task: the component, its FiStatus before the (provisional)
  // overwrite (needed to restore it on discard), and the std::future
  struct Task { Index wFi; int prev; std::future< int > fut; };
@@ -548,7 +582,9 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
  // launch the evaluation of component w and push it at the back of the queue
  // note: w is marked in flight so that it is not produced again until it is
  // consumed, and FiStatus is provisionally set to kOK (see InnerLoop())
- auto & pool = get_pool( std::min( MaxThread , NrFi - NrEasy ) );
+ // the pool has been made by InnerLoop(), with nthr threads
+ auto & pool = *get_pool( std::min( MaxThread , NrFi - NrEasy ) );
+ const Index nthr = std::min( pool.size() , MaxThread );
 
  // FindNext() does not know which components are in flight: one of them
  // must not be launched again [see InnerLoop()]
@@ -608,14 +644,14 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
   queue.clear();
   };
 
- // ramp-up: launch up to MaxThread components in round-robin order - - - - -
- for( Index i = std::min( MaxThread , NrFi - NrEasy ) ; i ; --i ) {
+ // ramp-up: launch up to nthr components in round-robin order - - - - - - -
+ for( Index i = std::min( nthr , NrFi - NrEasy ) ; i ; --i ) {
   if( ! find_next() )
    break;
   launch( f_wFi );
   }
 
- bool insrtd = false;
+ f_insrtd = f_pool_insrtd;  // rows recovered from the pools
  bool stoplaunch = false;  // once true no new task is started
  Index lastproc = f_wFi;   // last processed component, to restore round-robin
 
@@ -630,7 +666,8 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
   FiStatus[ wFi ] = t.fut.get();  // get() the status of compute()
   inflight[ wFi ] = 0;
 
-  if( ! CurrNrEvls[ wFi ] )  // not evaluated before
+  const bool first = ! CurrNrEvls[ wFi ];
+  if( first )                // not evaluated before
    ++ceval;                  // one more evaluated
   ++CurrNrEvls[ wFi ];       // evaluated once more
   lastproc = wFi;
@@ -681,7 +718,10 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
    update_Fi_estimates( wFi , false , ue , le );
    }
   else {
+   const auto lw0 = LwFiLmb1[ wFi ];
    update_Fi_estimates( wFi , true , ue , le );
+   if( first )
+    incr_record( wFi , LwFiLmb1[ wFi ] - lw0 , -1 );
 
    // the next component is launched now, rather than after the
    // linearizations of wFi have been gathered, if it is launched whatever
@@ -698,10 +738,10 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
    // get new linearizations
    const bool got = GetGi( wFi );
    if( got )
-    insrtd = true;
+    f_insrtd = true;
 
    // check if the accrued information changes the MP [see MP_changes()]
-   if( ( ! MPchgs ) && MP_changes( wFi , insrtd , got ) )
+   if( ( ! MPchgs ) && MP_changes( wFi , got ) )
     MPchgs = 1;
 
    // wind-down tests (skipped in the extrastep path, as in the
@@ -719,7 +759,8 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
     earlystop = true;
     }
 
-   if( ( ! batch ) && MPchgs && ( ceval >= minceval ) )
+   if( ( ! batch ) && MPchgs && ( ceval >= minceval ) &&
+       ( ! incr_continue() ) )
     earlystop = true;
 
    if( earlystop ) {
@@ -755,32 +796,52 @@ BundleSolver::Index ParallelBundleSolver::InnerLoopOrdered( bool extrastep ,
 ParallelBundleSolver::EvalPool::EvalPool( Index n )
 {
  v_thread.reserve( n );
- for( Index i = 0 ; i < n ; ++i )
-  v_thread.emplace_back( [ this ]() {
-   for( ; ; ) {
-    Job job;
-    {
-     std::unique_lock< std::mutex > lock( f_mutex );
-     f_job_cv.wait( lock , [ this ]() {
-                              return( f_stop || ( ! q_job.empty() ) );
-                              } );
-     if( q_job.empty() )  // f_stop and nothing left to run
-      return;
-     job = std::move( q_job.front() );
-     q_job.pop_front();
-     }
-
-    job.task();  // the outcome, exception included, goes in the future
-
-    if( job.tag != InINF ) {
+ // a thread that cannot be created (std::system_error) leaves the pool with
+ // those that have been; with none, or any other exception, these end before
+ // the exception leaves: the destructor is not called on an object whose
+ // constructor throws, and a joinable std::thread destroyed ends the process
+ try {
+  for( Index i = 0 ; i < n ; ++i )
+   v_thread.emplace_back( [ this ]() {
+    for( ; ; ) {
+     Job job;
      {
-      std::lock_guard< std::mutex > lock( f_mutex );
-      q_done.push_back( job.tag );
+      std::unique_lock< std::mutex > lock( f_mutex );
+      f_job_cv.wait( lock , [ this ]() {
+                               return( f_stop || ( ! q_job.empty() ) );
+                               } );
+      if( q_job.empty() )  // f_stop and nothing left to run
+       return;
+      job = std::move( q_job.front() );
+      q_job.pop_front();
       }
-     f_done_cv.notify_one();
+
+     job.task();  // the outcome, exception included, goes in the future
+
+     if( job.tag != InINF ) {
+      {
+       std::lock_guard< std::mutex > lock( f_mutex );
+       q_done.push_back( job.tag );
+       }
+      f_done_cv.notify_one();
+      }
      }
-    }
-   } );
+    } );
+  }
+ catch( const std::system_error & ) {
+  if( v_thread.empty() )
+   throw;
+  }
+ catch( ... ) {
+  {
+   std::lock_guard< std::mutex > lock( f_mutex );
+   f_stop = true;
+   }
+  f_job_cv.notify_all();
+  for( auto & t : v_thread )
+   t.join();
+  throw;
+  }
  }
 
 /*--------------------------------------------------------------------------*/
@@ -834,15 +895,26 @@ void ParallelBundleSolver::EvalPool::clear_finished( void )
 
 /*--------------------------------------------------------------------------*/
 
-ParallelBundleSolver::EvalPool & ParallelBundleSolver::get_pool( Index n )
+ParallelBundleSolver::EvalPool * ParallelBundleSolver::get_pool( Index n )
 {
+ n = std::min( n , ThreadCap );
+ if( n == 0 )  // the process has not been able to create a single one
+  return( nullptr );
  if( ( ! f_pool ) || ( f_pool->size() < n ) ) {
   f_pool.reset();  // the old threads end before the new ones start
-  f_pool = std::make_unique< EvalPool >( n );
+  try {
+   f_pool = std::make_unique< EvalPool >( n );
+   }
+  catch( const std::system_error & ) {
+   ThreadCap = 0;  // not a single one: the sequential loop from now on
+   return( nullptr );
+   }
+  if( f_pool->size() < n )  // fewer than asked: no more are asked for
+   ThreadCap = f_pool->size();
   }
 
  f_pool->clear_finished();
- return( *f_pool );
+ return( f_pool.get() );
  }
 
 /*--------------------------------------------------------------------------*/

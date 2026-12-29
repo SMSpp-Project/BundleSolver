@@ -1,10 +1,12 @@
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # - - - - - - - - - - - - - - - MPBCfg-easy.txt - - - - - - - - - - - - - - -
 #
-# The :MILPSolver of the master of BSPar-easy.txt: Gurobi with the dual
-# simplex and the tolerances of the master of the unit commitment
-# configurations, under which a badly scaled first master can be declared
-# unbounded when it is not.
+# The Solvers of the master of BSPar-easy.txt: EasyProbe of
+# test_easy_tminor.cpp, which the master problem is given to, and the
+# :MILPSolver that solves it, Gurobi with the dual simplex and the
+# tolerances of the master of the unit commitment configurations, under
+# which a badly scaled first master can be declared unbounded when it is
+# not.
 #
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -13,15 +15,19 @@ BlockSolverConfig     # exact type of the Configuration object
 
 1  # the BlockSolverConfig is a "differential" one
 
-1  # number of (the names of) Solver in this BlockSolverConfig
+2  # number of (the names of) Solver in this BlockSolverConfig
 
 # now all the names of the Solver - - - - - - - - - - - - - - - - - - - - - -
-GRBMILPSolver         # name of Solver
+EasyProbe             # 1st: the one the master problem is given to
+GRBMILPSolver         # 2nd: the one that solves it
 
-1  # number of ComputeConfig in this BlockSolverConfig
+2  # number of ComputeConfig in this BlockSolverConfig
 
 # now all the ComputeConfig
 # 1st ComputeConfig - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+*  # [none]  # it has no parameters to set
+
+# 2nd ComputeConfig - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 ComputeConfig # exact type of the ComputeConfig object
 

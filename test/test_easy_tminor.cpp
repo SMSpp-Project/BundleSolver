@@ -33,12 +33,73 @@
  *   master says at the first master and once more after t is restored:
  *   BundleSolver has to return kUnbounded, after solving the master again.
  *
+ * - \f$ X = [ 0 , +\infty ) \f$ and the centre \f$ y = 0 \f$, but with
+ *   h() having no global upper bound, hence a hard component that the first
+ *   master sees with no linearization and no bound of its own, and with a
+ *   finite dblUpCutOff, which is the global lower bound of the master: the
+ *   easy component cannot be scaled, so that the bound row of the dual
+ *   master is idle and h() has to keep its fictitious bound, or the first
+ *   master is unbounded with no evaluation at all; BundleSolver has to find
+ *   the optimum 0 with a cutoff above it and stop with kCutOff at a point
+ *   at least as good as one below it.
+ *
+ * - \f$ X = [ 0 , +\infty ) \f$, the centre \f$ y = -1 \f$, h() with no
+ *   global upper bound and no stabilization, i.e., the cutting-plane
+ *   master, where the linearization of h() at the centre is
+ *   \f$ y + 1 / 2 \f$, unbounded above on the domain \f$ y \geq -1 \f$ of
+ *   L() while the problem is not: the master is unbounded because of the
+ *   model of h(), which proves nothing, and BundleSolver has to tell it
+ *   from an answer of the easy component by solving it again in a bounded
+ *   box, and stop with kError, as with a cutting-plane master unbounded
+ *   without easy components, rather than with kUnbounded;
+ *
+ * - X empty with the cutting-plane master, which is unbounded in the box
+ *   as well: BundleSolver has to return kUnbounded.
+ *
+ * Then the problem is L() alone, with \f$ X = [ -1 , 1 ] \f$ and a
+ * constant 5 in the inner Objective, whence
+ * \f$ L( y ) = 5 - | 1 + y | \f$ with the maximum 5 at \f$ y = -1 \f$:
+ * with every component easy the master problem is the problem itself, and
+ * each stabilization has to give the maximum and its point in 2 iterations
+ * (the solve of the master problem and the stop), as well as kUnbounded
+ * with X empty and kInfeasible with an inner variable that is free and has
+ * a cost, whence \f$ L \equiv -\infty \f$.
+ *
+ * Then the problem is the Lagrangian Dual of
+ * \f[
+ *   \min \{ k x + 2 w \,:\, k x + a w \geq 4 \,,\; x \in [ 0 , 1 ] \,,\;
+ *            w \in [ 0 , 10 ] \} \; ,
+ * \f]
+ * with k copies of a unit x, i.e., x in a sub-Block of weight k, and the
+ * row relaxed by y >= 0: the component of x and w is easy, and 4 y is a
+ * hard one. The term of x has the coefficient -k, i.e., that of the row
+ * times the constraints weight, as LagrangianDualSolver writes it, and the
+ * master problem must not apply the weight a second time. With the
+ * proximal and the cutting-plane master, each with the inner Block as it
+ * is and with a copy of it sized by lambda (bit 4 of intDoEasy), whose
+ * sub-Block has the weight of the original, the bound has to be the
+ * optimum 6 with k = 2 and a = 1, then 5 after k becomes 3 (set_weight()
+ * and the coefficient of the term changed), then 7 after a becomes 1 / 2,
+ * a change of the term of the easy component alone, which the master
+ * problem has to see, and 5 again after the component has lost its term
+ * and got it back with a = 1. The same is then asked to two BundleSolver
+ * at once, for each ordered pair of the four configurations: their master
+ * problems share the inner Block, whose father is the one registered last,
+ * and both have to see the weight and each of the changes.
+ *
  * In each case, once BundleSolver is gone with its master problem, the
  * Variable of the easy component has to be active in what it was active in
- * before, and in nothing of the master.
+ * before, and in nothing of the master; and each master problem solved with
+ * a diagonal row of h() has to give a finite predicted decrease of h(),
+ * which is asked by its index among all the components, i.e., 1, while it
+ * is the 0-th hard one [see MasterProblemBlock::get_FiBLambda()].
  *
- * The configuration of BundleSolver is read from BSPar-easy.txt, that of
- * its master problem from MPBCfg-easy.txt.
+ * The configuration of BundleSolver is read from BSPar-easy.txt, from
+ * BSPar-easy-cp.txt for the cutting-plane master, from BSPar-easy-copy.txt
+ * and BSPar-easy-cp-copy.txt for the two with a copy of the inner Block,
+ * and from BSPar-easy-stbl.txt, which has one BundleSolver per
+ * stabilization, for L() alone; that of its master problem from
+ * MPBCfg-easy.txt.
  *
  * \author Donato Meoli \n
  *         Dipartimento di Informatica \n
@@ -52,6 +113,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -59,6 +121,8 @@
 #include "AbstractBlock.h"
 
 #include "BlockSolverConfig.h"
+
+#include "CDASolver.h"
 
 #include "ColVariable.h"
 
@@ -68,9 +132,13 @@
 
 #include "LinearFunction.h"
 
+#include "MasterProblemBlock.h"
+
 #include "OneVarConstraint.h"
 
 #include "PolyhedralFunction.h"
+
+#include "PolyhedralFunctionBlock.h"
 
 #include "BundleSolver.h"
 
@@ -101,10 +169,108 @@ static void check( bool ok , const std::string & what )
  }
 
 /*--------------------------------------------------------------------------*/
+/// the Solver of the master problem: after each call, it checks the
+/// predicted decrease of the hard component, the master being solved by the
+/// Solver registered after it [see MPBCfg-easy.txt]
+
+class EasyProbe : public CDASolver {
+ public:
+ EasyProbe( void ) : CDASolver() {}
+ ~EasyProbe() override = default;
+
+ int compute( bool changedvars = true ) override {
+  const int rc = real()->compute( changedvars );
+  if( rc == kOK )
+   check_decrease();
+  return( rc );
+  }
+
+ bool has_var_solution( void ) override {
+  return( real()->has_var_solution() );
+  }
+ bool is_var_feasible( void ) override {
+  return( real()->is_var_feasible() );
+  }
+ void get_var_solution( Configuration * solc = nullptr ) override {
+  real()->get_var_solution( solc );
+  }
+ bool has_dual_solution( void ) override {
+  return( real()->has_dual_solution() );
+  }
+ bool is_dual_feasible( void ) override {
+  return( real()->is_dual_feasible() );
+  }
+ void get_dual_solution( Configuration * solc = nullptr ) override {
+  real()->get_dual_solution( solc );
+  }
+ OFValue get_var_value( void ) override { return( real()->get_var_value() ); }
+ OFValue get_lb( void ) override { return( real()->get_lb() ); }
+ OFValue get_ub( void ) override { return( real()->get_ub() ); }
+
+ using CDASolver::set_par;
+
+ void set_par( idx_type par , int value ) override {
+  CDASolver::set_par( par , value );
+  real()->set_par( par , value );
+  }
+
+ void set_par( idx_type par , double value ) override {
+  CDASolver::set_par( par , value );
+  real()->set_par( par , value );
+  }
+
+ void add_Modification( sp_Mod & mod ) override {}
+
+ // the weights are handled by the Solver that solves the master problem
+ bool handles_weight_change( void ) const override { return( true ); }
+ bool handles_constraints_weight( void ) const override { return( true ); }
+
+ /// the number of master problems with a diagonal row of h() checked
+ static inline long Checked = 0;
+
+ /// the number of them whose predicted decrease of h() is not finite
+ static inline long Bad = 0;
+
+ SMSpp_insert_in_factory_h;
+
+ private:
+
+ CDASolver * real( void ) {
+  return( static_cast< CDASolver * >(
+	      *std::next( f_Block->get_registered_solvers().begin() ) ) );
+  }
+
+ /// h() is the component 1, the 0-th hard one: with a diagonal row its
+ /// predicted decrease is finite
+
+ void check_decrease( void ) {
+  auto mp = static_cast< MasterProblemBlock * >( f_Block );
+  auto pfb = dynamic_cast< PolyhedralFunctionBlock * >(
+						 mp->get_hard_component( 0 ) );
+  if( ! pfb )
+   return;
+  auto & pf = pfb->get_PolyhedralFunction();
+  bool diagonal = false;
+  for( PolyhedralFunction::Index i = 0 ; i < pf.get_nrows() ; ++i )
+   if( ! pf.is_row_vertical( i ) )
+    diagonal = true;
+  if( ! diagonal )
+   return;
+  ++Checked;
+  if( ! std::isfinite( mp->get_FiBLambda( 1 ) ) )
+   ++Bad;
+  }
+ };
+
+SMSpp_insert_in_factory_cpp_0( EasyProbe );
+
+/*--------------------------------------------------------------------------*/
 /// solves the instance, returns the status and writes the value in val
 
 static int solve( bool empty_X , double y0 , double & val ,
-                  std::string & log )
+                  std::string & log , bool bounded = true ,
+                  double cutoff = Inf< double >() ,
+                  const std::string & cfg = "BSPar-easy.txt" )
 {
  auto root = new AbstractBlock();
  auto y = new ColVariable();
@@ -145,7 +311,8 @@ static int solve( bool empty_X , double y0 , double & val ,
  auto hard = new AbstractBlock( root );
  auto PF = new PolyhedralFunction( PolyhedralFunction::VarVector{ y } ,
                                    MultiVector{ { 1 } , { -1 } } ,
-                                   RealVector{ - YSTAR , YSTAR } , BND ,
+                                   RealVector{ - YSTAR , YSTAR } ,
+                                   bounded ? BND : Inf< double >() ,
                                    false );
  auto hobj = new FRealObjective( hard , PF );
  hobj->set_sense( Objective::eMax , eNoMod );
@@ -158,14 +325,16 @@ static int solve( bool empty_X , double y0 , double & val ,
  const auto active = x->get_num_active();
 
  auto bsc = dynamic_cast< BlockSolverConfig * >(
-                             Configuration::deserialize( "BSPar-easy.txt" ) );
+                             Configuration::deserialize( cfg ) );
  if( ! bsc ) {
-  cerr << "Error: BSPar-easy.txt does not hold a BlockSolverConfig" << endl;
+  cerr << "Error: " << cfg << " does not hold a BlockSolverConfig" << endl;
   exit( 1 );
   }
  bsc->apply( root );
 
  auto slvr = root->get_registered_solvers().front();
+ // the cutoff is the value of an incumbent, which a caller gives at run time
+ slvr->set_par( Solver::dblUpCutOff , cutoff );
  std::ostringstream os;
  slvr->set_log( &os );
  const int status = slvr->compute( false );
@@ -189,9 +358,250 @@ static int solve( bool empty_X , double y0 , double & val ,
  }
 
 /*--------------------------------------------------------------------------*/
+/// solves L() alone, with X = [ -1 , 1 ] and the constant 5 (kind 0), X
+/// empty (kind 1) or a free inner variable with cost 1 (kind 2), with the
+/// h-th BundleSolver of BSPar-easy-stbl.txt; writes the status, the value,
+/// y and the iterations; returns false if there is no h-th one
+
+struct EasyRun { int st; double val; double y; long its; };
+
+static bool solve_easy_only( int kind , std::size_t h , EasyRun & res )
+{
+ auto root = new AbstractBlock();
+ auto y = new ColVariable();
+ y->is_positive( false , eNoMod );
+ y->is_unitary( false , eNoMod );
+ root->add_static_variable( *y , "y" );
+
+ // L( y ) = min { ( 1 + y ) x + 5 [ + z ] : x in X }
+ auto inner = new AbstractBlock();
+ auto x = new ColVariable();
+ x->is_positive( false , eNoMod );
+ inner->add_static_variable( *x , "x" );
+ auto box = new BoxConstraint();
+ box->set_variable( x , eNoMod );
+ box->set_lhs( kind == 1 ? 1 : -1 , eNoMod );
+ box->set_rhs( kind == 1 ? -1 : 1 , eNoMod );
+ inner->add_static_constraint( *box , "box" );
+ LinearFunction::v_coeff_pair cf{ { x , 1 } };
+ if( kind == 2 ) {
+  auto z = new ColVariable();
+  z->is_positive( false , eNoMod );
+  inner->add_static_variable( *z , "z" );
+  cf.emplace_back( z , 1 );
+  }
+ auto iobj = new FRealObjective( inner , new LinearFunction( std::move( cf ) ,
+                                                            5 ) );
+ iobj->set_sense( Objective::eMin , eNoMod );
+ inner->set_objective( iobj , eNoMod );
+
+ auto lbf = new LagBFunction( inner );
+ LagBFunction::v_dual_pair dp;
+ dp.emplace_back( y , new LinearFunction(
+                            LinearFunction::v_coeff_pair{ { x , 1 } } ) );
+ lbf->set_dual_pairs( std::move( dp ) );
+
+ auto easy = new AbstractBlock( root );
+ auto eobj = new FRealObjective( easy , lbf );
+ eobj->set_sense( Objective::eMax , eNoMod );
+ easy->set_objective( eobj , eNoMod );
+ root->add_nested_Block( easy );
+
+ auto bsc = dynamic_cast< BlockSolverConfig * >(
+                     Configuration::deserialize( "BSPar-easy-stbl.txt" ) );
+ if( ! bsc ) {
+  cerr << "Error: BSPar-easy-stbl.txt does not hold a BlockSolverConfig"
+       << endl;
+  exit( 1 );
+  }
+ bsc->apply( root );
+
+ // only the h-th Solver is called, so that each runs on a Block of its own
+ const auto & slvrs = root->get_registered_solvers();
+ const bool there = ( h < slvrs.size() );
+ if( there ) {
+  auto s = *std::next( slvrs.begin() , h );
+  res.st = s->compute( false );
+  res.val = s->get_var_value();
+  res.y = Inf< double >();
+  if( res.st == Solver::kOK ) {
+   s->get_var_solution();
+   res.y = y->get_value();
+   }
+  res.its = static_cast< CDASolver * >( s )->get_elapsed_iterations();
+  }
+
+ bsc->clear();
+ bsc->apply( root );
+ delete bsc;
+
+ eobj->set_function( nullptr , eNoMod , true );
+ delete root;
+ return( there );
+ }
+
+/*--------------------------------------------------------------------------*/
+/// the BlockSolverConfig in the file \p cfg
+
+static BlockSolverConfig * read_BSC( const std::string & cfg )
+{
+ auto bsc =
+   dynamic_cast< BlockSolverConfig * >( Configuration::deserialize( cfg ) );
+ if( ! bsc ) {
+  cerr << "Error: " << cfg << " does not hold a BlockSolverConfig" << endl;
+  exit( 1 );
+  }
+ return( bsc );
+ }
+
+/*--------------------------------------------------------------------------*/
+/// solves the problem with copies with the BundleSolver of \p cfg, changes
+/// it three times and solves it again each time; writes the four statuses
+/// and values [see the description of the cases at the top]. If \p cfg2 is
+/// not empty its BundleSolver is registered as well, and solves the problem
+/// after the first each time: \p res2 has what it gives
+
+struct CopyRun
+{
+ int st[ 4 ];
+ double val[ 4 ];
+ };
+
+static void solve_easy_copies( const std::string & cfg , CopyRun & res ,
+			       const std::string & cfg2 = "" ,
+			       CopyRun * res2 = nullptr )
+{
+ auto root = new AbstractBlock();
+ auto y = new ColVariable();
+ y->is_positive( true , eNoMod );  // the multiplier of a >= row
+ y->is_unitary( false , eNoMod );
+ root->add_static_variable( *y , "y" );
+
+ const auto box = []( AbstractBlock * b , ColVariable * v , double lo ,
+		      double up ,
+		      const char * name ) {
+  auto bc = new BoxConstraint();
+  bc->set_variable( v , eNoMod );
+  bc->set_lhs( lo , eNoMod );
+  bc->set_rhs( up , eNoMod );
+  b->add_static_constraint( *bc , name );
+  };
+
+ // the units: the inner Block holds w and its sub-Block, of weight 2, x;
+ // the Lagrangian term has the coefficients of the row times the
+ // constraints weight, as LagrangianDualSolver writes them
+ auto inner = new AbstractBlock();
+ auto w = new ColVariable();
+ w->is_positive( false , eNoMod );
+ inner->add_static_variable( *w , "w" );
+ box( inner , w , 0 , 10 , "wbox" );
+ inner->set_objective(
+   new FRealObjective(
+     inner ,
+     new LinearFunction( LinearFunction::v_coeff_pair{ { w , 2 } } ) ) ,
+   eNoMod );
+ inner->get_objective()->set_sense( Objective::eMin , eNoMod );
+
+ auto unit = new AbstractBlock( inner );
+ auto x = new ColVariable();
+ x->is_positive( false , eNoMod );
+ unit->add_static_variable( *x , "x" );
+ box( unit , x , 0 , 1 , "xbox" );
+ unit->set_objective(
+   new FRealObjective(
+     unit , new LinearFunction( LinearFunction::v_coeff_pair{ { x , 1 } } ) ) ,
+   eNoMod );
+ unit->get_objective()->set_sense( Objective::eMin , eNoMod );
+ inner->add_nested_Block( unit );
+ unit->set_weight( 2 , eNoMod );
+
+ auto lbf = new LagBFunction( inner );
+ auto lf =
+   new LinearFunction( LinearFunction::v_coeff_pair{ { x , -2 } ,
+						     { w , -1 } } );
+ LagBFunction::v_dual_pair dp;
+ dp.emplace_back( y , lf );
+ lbf->set_dual_pairs( std::move( dp ) );
+
+ auto easy = new AbstractBlock( root );
+ auto eobj = new FRealObjective( easy , lbf );
+ eobj->set_sense( Objective::eMax , eNoMod );
+ easy->set_objective( eobj , eNoMod );
+ root->add_nested_Block( easy );
+
+ // the demand: the hard component h( y ) = 4 y
+ auto hard = new AbstractBlock( root );
+ auto PF =
+   new PolyhedralFunction( PolyhedralFunction::VarVector{ y } ,
+			   MultiVector{ { 4 } } , RealVector{ 0 } , BND ,
+			   false );
+ auto hobj = new FRealObjective( hard , PF );
+ hobj->set_sense( Objective::eMax , eNoMod );
+ hard->set_objective( hobj , eNoMod );
+ root->add_nested_Block( hard );
+
+ auto bsc = read_BSC( cfg );
+ bsc->apply( root );
+ auto s = root->get_registered_solvers().front();
+
+ // the second BundleSolver, whose master problem registers the inner Block
+ // after that of the first
+ Solver * s2 = nullptr;
+ if( ! cfg2.empty() ) {
+  auto bsc2 = read_BSC( cfg2 );
+  s2 = Solver::new_Solver( "BundleSolver" );
+  s2->set_ComputeConfig( bsc2->get_SolverConfig( 0 ) );
+  root->register_Solver( s2 );
+  delete bsc2;
+  }
+
+ const auto solve_all = [ & ]( int k ) {
+  res.st[ k ] = s->compute( false );
+  res.val[ k ] = s->get_var_value();
+  if( s2 ) {
+   res2->st[ k ] = s2->compute( false );
+   res2->val[ k ] = s2->get_var_value();
+   }
+  };
+
+ solve_all( 0 );
+
+ // 3 copies of x: the weight and the coefficient of the term change
+ unit->set_weight( 3 );
+ lf->modify_coefficient( 0 , -3 );
+ solve_all( 1 );
+
+ // w gives half: only the term of an easy component changes
+ lf->modify_coefficient( 1 , -0.5 );
+ solve_all( 2 );
+
+ // the component does not depend on y any longer, then it does again
+ lbf->remove_variables( Block::Range( 0 , 1 ) );
+ LagBFunction::v_dual_pair back;
+ back.emplace_back( y , new LinearFunction(
+   LinearFunction::v_coeff_pair{ { x , -3 } , { w , -1 } } ) );
+ lbf->add_dual_pairs( std::move( back ) );
+ solve_all( 3 );
+
+ bsc->clear();
+ bsc->apply( root );
+ delete bsc;
+
+ eobj->set_function( nullptr , eNoMod , true );
+ delete root;
+ }
+
+/*--------------------------------------------------------------------------*/
 
 int main( int argc , char ** argv )
 {
+ // the master problems are Gurobi's [see MPBCfg-easy.txt]
+ if( ! Solver::has_Solver( "GRBMILPSolver" ) ) {
+  std::cout << "GRBMILPSolver is not in this build: nothing to do"
+            << std::endl;
+  return( 77 );
+  }
+
  const bool verbose = ( argc > 1 );
  const std::string again = "solving again with t";
 
@@ -221,6 +631,112 @@ int main( int argc , char ** argv )
         "easy region empty: status " + std::to_string( st ) );
  check( log.find( again ) != std::string::npos ,
         "easy region empty: master solved again with the previous t" );
+
+ // no bound on the hard component, which the first master sees empty
+ st = solve( false , 0 , val , log , false );
+ if( verbose ) cout << log << endl;
+ check( ( st == Solver::kOK ) && ( std::abs( val ) <= 1e-6 ) ,
+        "unbounded hard component: status " + std::to_string( st ) +
+        ", value " + std::to_string( val ) );
+
+ // the same with a cutoff above the optimum, never reached
+ st = solve( false , 0 , val , log , false , 1 );
+ if( verbose ) cout << log << endl;
+ check( ( st == Solver::kOK ) && ( std::abs( val ) <= 1e-6 ) ,
+        "cutoff never reached: status " + std::to_string( st ) +
+        ", value " + std::to_string( val ) );
+
+ // and with one below it, which a point reaches
+ st = solve( false , 0 , val , log , false , -1 );
+ if( verbose ) cout << log << endl;
+ check( ( st == Solver::kCutOff ) && ( val >= -1 - 1e-6 ) &&
+        ( val <= 1e-6 ) ,
+        "cutoff reached: status " + std::to_string( st ) +
+        ", value " + std::to_string( val ) );
+
+ // the cutting-plane master, whose model of h() at the centre y = -1 is
+ // y + 1 / 2 , unbounded above on the domain y >= -1 of L()
+ const std::string boxed = "again in a bounded box";
+ st = solve( false , -1 , val , log , false , Inf< double >() ,
+             "BSPar-easy-cp.txt" );
+ if( verbose ) cout << log << endl;
+ check( ( st == Solver::kError ) &&
+        ( log.find( boxed ) != std::string::npos ) ,
+        "cutting-plane master unbounded by the model of h(): status " +
+        std::to_string( st ) );
+
+ // and the one of the easy region empty, still unbounded in the box
+ st = solve( true , 0 , val , log , false , Inf< double >() ,
+             "BSPar-easy-cp.txt" );
+ if( verbose ) cout << log << endl;
+ check( st == Solver::kUnbounded ,
+        "cutting-plane master, easy region empty: status " +
+        std::to_string( st ) );
+
+ // L() alone: the master problem is the problem, whatever the stabilization;
+ // the first solve of the master gives the optimum, the second the stop
+ EasyRun r;
+ for( std::size_t i = 0 ; solve_easy_only( 0 , i , r ) ; ++i ) {
+  check( ( r.st == Solver::kOK ) && ( std::abs( r.val - 5 ) <= 5e-12 ) &&
+         ( std::abs( r.y + 1 ) <= 1e-9 ) && ( r.its <= 2 ) ,
+         "every component easy, intMPStbl " + std::to_string( i ) +
+         ": status " + std::to_string( r.st ) + ", value 5 + " +
+         std::to_string( r.val - 5 ) + ", y " + std::to_string( r.y ) +
+         ", " + std::to_string( r.its ) + " iterations" );
+  solve_easy_only( 1 , i , r );
+  check( r.st == Solver::kUnbounded ,
+         "every component easy, X empty, intMPStbl " + std::to_string( i ) +
+         ": status " + std::to_string( r.st ) );
+  solve_easy_only( 2 , i , r );
+  check( r.st == Solver::kInfeasible ,
+         "every component easy, L = -inf, intMPStbl " + std::to_string( i ) +
+         ": status " + std::to_string( r.st ) );
+  }
+
+ // the copies: 6, 5, 7 and 5 [see solve_easy_copies()], with the proximal
+ // and the cutting-plane master, with the inner Block and with a copy, each
+ // alone and then with each of them registered after it
+ const double opt[ 4 ] = { 6 , 5 , 7 , 5 };
+ const char * what[ 4 ] = { "2 copies" , "3 copies" , "half w" ,
+			    "term lost and got back" };
+ const auto check_copies = [ & ]( const CopyRun & c ,
+				  const std::string & who ) {
+  for( int k = 0 ; k < 4 ; ++k )
+   check( ( c.st[ k ] == Solver::kOK ) &&
+	    ( std::abs( c.val[ k ] - opt[ k ] ) <= 1e-6 ) ,
+	  std::string( "easy component with copies, " ) + what[ k ] + ", " +
+	    who + ": status " + std::to_string( c.st[ k ] ) + ", value " +
+	    std::to_string( c.val[ k ] ) + " against " +
+	    std::to_string( opt[ k ] ) );
+  };
+
+ const std::vector< std::string > cfgs =
+      { "BSPar-easy.txt" , "BSPar-easy-cp.txt" , "BSPar-easy-copy.txt" ,
+	"BSPar-easy-cp-copy.txt" };
+ for( const auto & cfg : cfgs ) {
+  CopyRun c;
+  solve_easy_copies( cfg , c );
+  check_copies( c , cfg );
+  }
+
+ for( const auto & cfg : cfgs )
+  for( const auto & cfg2 : cfgs ) {
+   CopyRun c , c2;
+   try {
+    solve_easy_copies( cfg , c , cfg2 , & c2 );
+    check_copies( c , cfg + " before " + cfg2 );
+    check_copies( c2 , cfg2 + " after " + cfg );
+    }
+   catch( const std::exception & e ) {
+    check( false , "easy component with copies, " + cfg + " and " + cfg2 +
+	   ": " + e.what() );
+    }
+   }
+
+ check( ( EasyProbe::Checked > 0 ) && ( EasyProbe::Bad == 0 ) ,
+        "finite predicted decrease of h() in " +
+        std::to_string( EasyProbe::Checked - EasyProbe::Bad ) + " of " +
+        std::to_string( EasyProbe::Checked ) + " master problems" );
 
  cout << ( failed ? RED( Shit happened!! ) : GREEN( All tests passed!! ) )
       << endl;

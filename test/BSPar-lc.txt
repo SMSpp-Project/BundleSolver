@@ -8,9 +8,10 @@
 # linear ones as multipliers, under the proximal (also with the quadratic
 # term fixed, i.e., intMPFixQuad 1, and with the lazy reference of
 # dblMPXRefTol, also with the quadratic term fixed), the level and the
-# trust-region stabilizations [see BSCfg-cut.txt]; the primal masters are
-# those of MPBCfg-qcp.txt, since the Block gets a quadratic row. The tester
-# changes the Constraint between the calls of each of them.
+# trust-region stabilizations [see BSCfg-cut.txt], the last four as the
+# first four with the bound over the box of intBoxLB 2; the primal masters
+# are those of MPBCfg-qcp.txt, since the Block gets a quadratic row. The
+# tester changes the Constraint between the calls of each of them.
 #
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -19,7 +20,7 @@ BlockSolverConfig     # exact type of the Configuration object
 
 1  # the BlockSolverConfig is a "differential" one
 
-8  # number of (the names of) Solver in this BlockSolverConfig
+12 # number of (the names of) Solver in this BlockSolverConfig
 
 # now all the names of the Solver - - - - - - - - - - - - - - - - - - - - - -
 BundleSolver          # 1st: proximal, dual master
@@ -30,8 +31,12 @@ BundleSolver          # 5th: level, dual master, iterate form
 BundleSolver          # 6th: proximal, dual master, fixed quadratic term
 BundleSolver          # 7th: proximal, dual master, lazy reference
 BundleSolver          # 8th: the 6th with the lazy reference
+BundleSolver          # 9th: the 1st with the bound of intBoxLB 2
+BundleSolver          # 10th: the 2nd with the bound of intBoxLB 2
+BundleSolver          # 11th: the 3rd with the bound of intBoxLB 2
+BundleSolver          # 12th: the 4th with the bound of intBoxLB 2
 
-8  # number of ComputeConfig in this BlockSolverConfig
+12 # number of ComputeConfig in this BlockSolverConfig
 
 # now all the ComputeConfig - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -288,6 +293,163 @@ dblMPXRefTol    0.5   # the cuts follow the centre 0.5 away
 
 # now all the string parameters
 # [none]
+
+0  # number of vector-of-int parameters
+
+# now all the vector-of-int parameters
+# [none]
+
+0  # number of vector-of-double parameters
+
+# now all the vector-of-double parameters
+# [none]
+
+0  # number of vector-of-string parameters
+
+# now all the vector-of-string parameters
+# [none]
+
+# pointer to the "extra" Configuration
+*  # [none]
+
+# 9th ComputeConfig: the 1st with intBoxLB 2 - - - - - - - - - - - - - - - -
+*BSCfg-cut.txt +
+
+1  # f_diff == 1 ==> only the entries below are changed
+
+1  # number of integer parameters
+
+# now all the integer parameters
+intBoxLB        2     # bound by sign over an enclosure
+
+0  # number of double parameters
+
+# now all the double parameters
+# [none]
+
+0  # number of string parameters
+
+# now all the string parameters
+# [none]
+
+0  # number of vector-of-int parameters
+
+# now all the vector-of-int parameters
+# [none]
+
+0  # number of vector-of-double parameters
+
+# now all the vector-of-double parameters
+# [none]
+
+0  # number of vector-of-string parameters
+
+# now all the vector-of-string parameters
+# [none]
+
+# pointer to the "extra" Configuration
+*  # [none]
+
+# 10th ComputeConfig: the 2nd with intBoxLB 2 - - - - - - - - - - - - - - - -
+*BSCfg-cut.txt +
+
+1  # f_diff == 1 ==> only the entries below are changed
+
+2  # number of integer parameters
+
+# now all the integer parameters
+intMPPrimal     1     # the primal master
+intBoxLB        2     # bound by sign over an enclosure
+
+0  # number of double parameters
+
+# now all the double parameters
+# [none]
+
+1  # number of string parameters
+
+# now all the string parameters
+strMPBSolverCfg MPBCfg-qcp.txt  # the master with the quadratic row
+
+0  # number of vector-of-int parameters
+
+# now all the vector-of-int parameters
+# [none]
+
+0  # number of vector-of-double parameters
+
+# now all the vector-of-double parameters
+# [none]
+
+0  # number of vector-of-string parameters
+
+# now all the vector-of-string parameters
+# [none]
+
+# pointer to the "extra" Configuration
+*  # [none]
+
+# 11th ComputeConfig: the 3rd with intBoxLB 2 - - - - - - - - - - - - - - - -
+*BSCfg-cut.txt +
+
+1  # f_diff == 1 ==> only the entries below are changed
+
+2  # number of integer parameters
+
+# now all the integer parameters
+intMPStbl       4     # 4 = trust region
+intBoxLB        2     # bound by sign over an enclosure
+
+0  # number of double parameters
+
+# now all the double parameters
+# [none]
+
+0  # number of string parameters
+
+# now all the string parameters
+# [none]
+
+0  # number of vector-of-int parameters
+
+# now all the vector-of-int parameters
+# [none]
+
+0  # number of vector-of-double parameters
+
+# now all the vector-of-double parameters
+# [none]
+
+0  # number of vector-of-string parameters
+
+# now all the vector-of-string parameters
+# [none]
+
+# pointer to the "extra" Configuration
+*  # [none]
+
+# 12th ComputeConfig: the 4th with intBoxLB 2 - - - - - - - - - - - - - - - -
+*BSCfg-cut.txt +
+
+1  # f_diff == 1 ==> only the entries below are changed
+
+4  # number of integer parameters
+
+# now all the integer parameters
+intMPPrimal     1     # the primal master
+intMPStbl       4     # 4 = trust region
+intMPV2Form     1     # the iterate form
+intBoxLB        2     # bound by sign over an enclosure
+
+0  # number of double parameters
+
+# now all the double parameters
+# [none]
+
+1  # number of string parameters
+
+# now all the string parameters
+strMPBSolverCfg MPBCfg-qcp.txt  # the master with the quadratic row
 
 0  # number of vector-of-int parameters
 

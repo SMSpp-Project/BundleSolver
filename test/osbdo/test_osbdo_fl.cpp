@@ -150,6 +150,7 @@ class LogisticFunction : public C05Function {
   }
 
  using C05Function::set_par;
+ using C05Function::get_int_par;
 
  int get_int_par( idx_type par ) const override {
   if( par == intGPMaxSz )
@@ -466,6 +467,14 @@ int main( int argc , char ** argv )
   std::cerr << "Usage: " << argv[ 0 ] << " instance BSPar [ ref [ tol ] ]"
             << std::endl;
   return( 1 );
+  }
+
+ // the files the tests are given [see CMakeLists.txt] solve the
+ // subproblems, the master problem and the reference with Gurobi
+ if( ! Solver::has_Solver( "GRBMILPSolver" ) ) {
+  std::cout << "GRBMILPSolver is not in this build: nothing to do"
+            << std::endl;
+  return( 77 );
   }
 
  using clk = std::chrono::steady_clock;

@@ -199,6 +199,13 @@ static double solve_fresh( Index n , Index m , unsigned seed , double bscale ,
 
 int main( void )
 {
+ // the master problems are Gurobi's [see MPBCfg-rho.txt]
+ if( ! Solver::has_Solver( "GRBMILPSolver" ) ) {
+  std::cout << "GRBMILPSolver is not in this build: nothing to do"
+            << std::endl;
+  return( 77 );
+  }
+
  // the Block of the sequence: n , m , seed , scale of b , rho , whether it
  // is the previous Block attached again, and what the step tests
  struct Step {

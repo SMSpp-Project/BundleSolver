@@ -44,8 +44,8 @@
  *   integer ones treated as such (intIntVars == 0, the default), unless
  *   they are kept integer with intIntVars == 1 [see intIntVars];
  *
- * - has no Constraint, except possibly BoxConstraint (upper and/or lower
- *   bounds on the ColVariable), and any Constraint the Solver of the primal
+ * - has no Constraint, except possibly BoxConstraint (any bounds L <= U on
+ *   the ColVariable), and any Constraint the Solver of the primal
  *   Master Problem (intMPPrimal == 1) can read, possibly on Variable of the
  *   Block other than the ColVariable of the components, since the primal
  *   Master Problem hosts the Block [see host_Block()]; with the dual one,
@@ -55,9 +55,11 @@
  * - either its Objective is a FRealObjective containing a C05Function, and
  *   it has no sub-Block;
  *
- * - or its Objective is a is a FRealObjective containing a LinearFunction,
- *   and each of its sub-Block has no Constraint and Variable, and its
- *   Objective is a FRealObjective containing a C05Function.
+ * - or its Objective is a FRealObjective containing a LinearFunction or a
+ *   DQuadFunction (or is empty), the "0-th component" of the sum, and each
+ *   of its sub-Block has no Constraint and Variable, and its Objective is a
+ *   FRealObjective containing a C05Function [see the comments to the class
+ *   for the details].
  *
  * A special treatment is given to the case where some of the C05Function
  * actually are LagBFunction whose inner Block only contains ColVariable, whose
@@ -66,7 +68,7 @@
  * BoxConstraint). These can be passed to the Master Problem of the bundle
  * algorithm as "easy components", see
  *
- *   A. Frangioni, E. Gorgone "Generalized Bundle Methods for Sum-Functions
+ *   A. Frangioni, E. Gorgone "Bundle Methods for Sum-Functions
  *   with "Easy" Components: Applications to Multicommodity Network Design"
  *   Mathematical Programming 145(1), 133 – 161, 2014
  *
@@ -133,6 +135,8 @@
 /*------------------------------ INCLUDES ----------------------------------*/
 /*--------------------------------------------------------------------------*/
 
+#include <array>
+#include <cmath>
 #include <chrono>
 #include <queue>
 #include <memory>
@@ -219,8 +223,8 @@ namespace SMSpp_di_unipi_it
  *
  * - only has "continuous" ColVariable (is_integer() == false), or has the
  *   integer ones treated as such unless intIntVars == 1 [see intIntVars],
- *   that are either unconstrained below (lower bound == - INF) or
- *   non-negative (lower bound == 0);
+ *   whose own bounds (those of their type, e.g., [ -1 , 1 ] for a unitary
+ *   one) enter the box of the master as those of the Constraint below;
  *
  * - has no Constraint, except possibly NNConstraint (bounds >= 0) or
  *   BoxConstraint (any bounds L <= U, which together with those of the
@@ -243,11 +247,20 @@ namespace SMSpp_di_unipi_it
  *     (or is empty, which is taken to be the constantly 0 LinearFunction),
  *     the "0-th component" of the sum, and each of its sub-Block
  *     has no Constraint and Variable and its Objective is a "generic"
- *     C05Function;
+ *     C05Function; if the DQuadFunction has some positive quadratic
+ *     coefficient, a true lower bound of the Block [see
+ *     set_valid_lower_bound() in Block.h] has to be one of the function
+ *     without the quadratic part of the DQuadFunction, i.e., of its linear
+ *     part plus the other components, which is also one of the function;
+ *     the master bounds the model of the former with it [see
+ *     global_LB_row()], and a bound of the whole function may cut off the
+ *     optimum, hence if none of the former is known none has to be set;
  *
  * - all the C05Function in all the Objective are either all convex or all
  *   concave (note that a linear function is both convex and concave and
- *   therefore is fine in both cases).
+ *   therefore is fine in both cases), and so is the DQuadFunction of the
+ *   0-th component, if any: its quadratic coefficients are all nonnegative
+ *   with convex sub-Block and all nonpositive with concave ones.
  *
  * A special treatment is given to the case where some of the C05Function
  * actually are LagBFunction whose inner Block only contains ColVariable, whose
@@ -256,7 +269,7 @@ namespace SMSpp_di_unipi_it
  * OneVarConstraint). These can be passed to the Master Problem of the bundle
  * algorithm as "easy components", see
  *
- *   A. Frangioni, E. Gorgone "Generalized Bundle Methods for Sum-Functions
+ *   A. Frangioni, E. Gorgone "Bundle Methods for Sum-Functions
  *   with "Easy" Components: Applications to Multicommodity Network Design"
  *   Mathematical Programming 145(1), 133–161, 2014
  *
@@ -412,6 +425,18 @@ public:
 
  intMPFixQuad ,    ///< t out of the quadratic term of the dual MP
 
+ intMPAlphaRef ,   ///< moves of the reference between exact constants
+
+ intBoxLB ,        ///< which lower bound over the box of the variables
+
+ intPoolSep ,      ///< separation from the global pools before the oracle
+
+ intTScale ,       ///< t parameters relative to a reference value of t
+
+ intIncrOrder ,    ///< order of the incremental evaluation
+
+ intVrtMng ,       ///< how long the vertical linearizations are kept
+
  intLastBndSlvPar  ///< first allowed new int parameter for derived classes
                    /**< Convenience value for easily allow derived classes
                     * to extend the set of int algorithmic parameters. */
@@ -478,6 +503,17 @@ public:
   dbltEmpty ,     ///< t of the master problem while the bundle is empty
   dblIntFeasTol , ///< integrality tolerance of the integer master
   dblMPXRefTol ,  ///< tolerance of the lazy reference of the master
+  dblPoolSepTol , ///< share of the margin a recovered row has to exceed
+
+  dblRecMPThr ,   ///< share of the bounds that asks for the recovery master
+
+  dblIncrPred ,   ///< weight of the predicted error of a deferred null step
+
+  dbltSPar5 ,     ///< factor of the gate of Kiwiel's control at a NS
+
+  dblCutOffGap ,  ///< margin of a cutoff reached by the stability centre
+
+  dblMPAcc ,      ///< error of the master problem w.r.t. the required accuracy
 
   dblLastBndSlvPar ///< first allowed new double parameter for derived classes
                    /**< Convenience value for easily allow derived classes
@@ -588,8 +624,8 @@ public:
   CmptdinL( false ) , UpFiBest( INFshift ) , UpFiLmb1def( 0 ) ,
   LwFiLmb1def( 0 ) , UpFiLmbdef( 0 ) , LwFiLmbdef( 0 ) , Fi0Lmb( 0 ) ,
   Fi0Lmb1( 0 ) , DST( 0 ) , NrmD( 0 ) , NrmDInf( 0 ) , NrmZ( 0 ) ,
-  NrmZFctr( 1 ) , c_start() , aBP3( 0 ) , LevelNRCntr( 0 ) , NRtMax( 0 ) ,
-  LevelStagCntr( 0 )
+  NrmZ2( 0 ) , NrmZFctr( 1 ) , c_start() , aBP3( 0 ) , LevelNRCntr( 0 ) ,
+  NRtMax( 0 ) , LevelStagCntr( 0 )
  {
   // ensure all parameters are properly given their default value
   MaxIter = CDASolver::get_dflt_int_par( intMaxIter );
@@ -649,14 +685,27 @@ public:
   XtrLife = get_dflt_int_par( intXtrLife );
   XtrOnNS = get_dflt_int_par( intXtrOnNS );
   MPFixQuad = get_dflt_int_par( intMPFixQuad );
+  MPAlphaRef = get_dflt_int_par( intMPAlphaRef );
+  BoxLB = get_dflt_int_par( intBoxLB );
+  PoolSep = get_dflt_int_par( intPoolSep );
+  TScale = get_dflt_int_par( intTScale );
+  IncrOrder = get_dflt_int_par( intIncrOrder );
+  VrtMng = get_dflt_int_par( intVrtMng );
   LastNS = false;
   CmpAggr = get_dflt_dbl_par( dblCmpAggr );
   IncrCost = get_dflt_dbl_par( dblIncrCost );
   IntRad = get_dflt_dbl_par( dblIntRad );
   tSPar4 = get_dflt_dbl_par( dbltSPar4 );
+  tSPar5 = get_dflt_dbl_par( dbltSPar5 );
   tEmpty = get_dflt_dbl_par( dbltEmpty );
+  f_t_par = { tInit , tMinor , tMaior , tEmpty , tStar };
   IntFeasTol = get_dflt_dbl_par( dblIntFeasTol );
   MPXRefTol = get_dflt_dbl_par( dblMPXRefTol );
+  PoolSepTol = get_dflt_dbl_par( dblPoolSepTol );
+  RecMPThr = get_dflt_dbl_par( dblRecMPThr );
+  IncrPred = get_dflt_dbl_par( dblIncrPred );
+  CutOffGap = get_dflt_dbl_par( dblCutOffGap );
+  MPAcc = get_dflt_dbl_par( dblMPAcc );
 
   v_events.resize( max_event_number() );
   }
@@ -701,6 +750,13 @@ public:
   }
 
 /*--------------------------------------------------------------------------*/
+ using CDASolver::set_par;  // restore the hidden overloaded methods
+ using CDASolver::get_int_par;
+ using CDASolver::get_dbl_par;
+ using CDASolver::get_str_par;
+ using CDASolver::get_vint_par;
+ using CDASolver::get_vstr_par;
+
  /// set the int parameters of BundleSolver
  /** Set the int parameters specific of BundleSolver, together with the
   * parameters of CDASolver that BundleSolver actually "listens to". Note
@@ -715,9 +771,9 @@ public:
   *                  Bundle methods are "almost" monotone ones, they typically
   *   produce only one solution, which is the stability center at termination.
   *   However, this is "almost" true: in fact, that solution may not be the
-  *   best one ever found. If intMaxSol > 1, also the best solution will be
-  *   kept and separately reported (assuming it is not the stability center
-  *   at termination).
+  *   best one ever found. If intMaxSol > 1, the best solution is kept, and
+  *   get_var_solution() writes it instead of the stability center when it
+  *   is strictly better than the latter.
   *
   * - intEverykIt [0]: after how many iterations call the
   *                    eEverykIteration events
@@ -730,6 +786,32 @@ public:
   *                   4 = as 3 + print every function value computed
   *                   5 = as 4 + print the tentative point at every iteration
   *                   6 = as 5 + print all the UB/LB at the tentative point
+  *   From 1 on, each call ends with the line "Call", the line "BUNDLESTAT"
+  *   and, if the components are grouped [see dblCmpAggr] or the pools are
+  *   searched [see intPoolSep], a line on each; if some vertical item has
+  *   entered the bundle or some bundle has been found full, two more lines
+  *
+  *     vertical: G new (R again) of N rows, D removed, F freed, X deleted,
+  *               A in Z aggregates, P% of the slots at most
+  *     bundle full: K times in C components; null steps: longest run L,
+  *                  V vertical of its W rows
+  *
+  *   (each on one line), i.e., G of the N new items of the call are
+  *   vertical, R of them with the same coefficients (element-wise) as a
+  *   vertical item that has left the bundle before in the call, each item
+  *   gone matching at most one new item, hence R <= D + F + X + Z; D
+  *   vertical items are removed (out of base for too long, or to save a
+  *   failed master problem), F freed to make room for a new item, X
+  *   deleted because their component says so (a Modification that removes
+  *   them from its global pool or resets it, or the reset of the bundle at
+  *   the start of the call [see intRstAlg]), A folded into Z vertical
+  *   aggregates, each of which takes the place of one of them; the
+  *   vertical items fill at most P% of the slots of the bundle at the start
+  *   of an iteration; K times a new item finds the bundle of its component
+  *   full, in C distinct components; the longest run of consecutive
+  *   iterations that do not move the stability centre is L long, and V of
+  *   the W new items of its iterations are vertical. The same numbers are
+  *   given by get_vertical_stats().
   *
   * - intBPar1 [10]: if an item has had a zero multiplier for the last
   *                  intBPar1 steps, it is eliminated; if intBPar1 is "too
@@ -755,42 +837,50 @@ public:
   * - intBPar4 [1]: minimum number of new linearizations to be fetched from
   *                 each (non-easy) C05Function at each function evaluation
   *
-  * - intBPar6 [0]: together with the double parameters dblBPar3, dblBPar4
-  *                 and dblBPar5, controls how the actual number of
-  *   linearization that are requested to the C05Function evolves as the
-  *   algorithm proceeds; note that what varies in practice is the maximum
-  *   number, as it is always legal for the C05Function to refuse giving
-  *   other items, although the BundleSolver will complain and
-  *   stop if less than BPar4 are given. In BundleSolver,
-  *   the number
+  * - intBPar6 [0]: together with dblBPar5, controls how the number aBP3
+  *                 of linearizations requested to each (non-easy)
+  *   C05Function at each evaluation evolves as the algorithm proceeds,
+  *   between intBPar4 and intBPar3 (what varies in practice is the
+  *   maximum number, as it is always legal for the C05Function to refuse
+  *   giving other items, although BundleSolver complains and stops if
+  *   fewer than intBPar4 are given). The rules use the estimate
+  *   \f[
+  *     \epsilon_U = \frac{ \sigma + D^*_{t^*}( z^* ) }
+  *                       { \max\{ |f(\bar{x})| , 1 \} }
+  *   \f]
+  *   of the relative gap of the stability center \f$\bar{x}\f$, where
+  *   \f$\sigma = \sum_i f_{i,B}^*( z_i^* ) + \sigma_L( w )\f$ and
+  *   \f$z^* = - \sum_i z_i^*\f$ is the optimal solution of the
+  *   stabilized Dual Master Problem; IsOptimal() returns true if
+  *   \f$\epsilon_U \leq\f$ RelAcc, hence \f$\rho = \f$ RelAcc /
+  *   \f$\epsilon_U < 1\f$ and \f$\rho\f$ typically increases as the
+  *   algorithm proceeds. With \f$b = \f$ intBPar4 if dblBPar5 > 0 and
+  *   \f$b = \f$ intBPar3 otherwise, and \f$\beta = \f$ dblBPar5:
   *
-  *      EpsU = ( Sigma + D_{tStar}*( z* ) ) / max( | FiVal | , 1 ) ,
+  *    0: aBP3 = intBPar3, never changed;
   *
-  *   where Sigma = Sum_i Fi[ i ]_{B,Lambda}*( z[ i ]* ) + sigma_L( w ) and
-  *   z* = - Sum_i z[ i ]* is the optimal solution of the stabilized Dual
-  *   Master Problem, and FiVal = Sum_i Fi[ i ]( Lambda ) is the function
-  *   value in the current point, is used as an estimate of the relative
-  *   gap between the current and the optimal solution; that is, IsOptimal()
-  *   returns true if EpsU <= RelAcc. Thus, the number RelAcc / EpsU is
-  *   always smaller than one, and typically increases as the algorithm
-  *   proceeds. Depending on the value of intBPar6, the following formulae
-  *   for the actual value of BPar3, aBP3, are used:
+  *    1: aBP3 starts at \f$b\f$ and is increased by 1 every
+  *       \f$\max\{ [ \beta ] , 1 \}\f$ iterations if \f$\beta > 0\f$,
+  *       decreased by 1 every \f$\max\{ [ -\beta ] , 1 \}\f$
+  *       iterations if \f$\beta < 0\f$;
   *
-  *    0: aBP3 is set to BPar3 and never changed;
+  *    2: aBP3 \f$= b + [ \beta \rho ]\f$;
   *
-  *    1: if BPar5 > 0 then aBP3 is initialized to BPar4 and increased
-  *        every BPar5 iterations, while if BPar5 <= 0 then aBP3 is
-  *        initialized to BPar3 and decreased every - BPar5 iterations;
+  *    3: aBP3 \f$= b + [ \beta \sqrt{\rho} ]\f$;
   *
-  *    2: aBP3 is set to
-  *       ( BPar5 > 0 ? BPar4 : BPar3 ) + BPar5 * ( RelAcc / EpsU )
+  *    4: aBP3 \f$= b + [ \beta / \log_{10}( 1 / \rho ) ]\f$,
   *
-  *    3: aBP3 is set to
-  *       ( BPar5 > 0 ? BPar4 : BPar3 ) + BPar5 / sqrt( EpsU / RelAcc )
+  *   with \f$[ \cdot ]\f$ the truncation to an integer.
   *
-  *    4: aBP3 is set to
-  *       ( BPar5 > 0 ? BPar4 : BPar3 ) + BPar5 / log10( EpsU / RelAcc )
-  *
+  *   In all cases aBP3 is then clipped to [ intBPar4 , intBPar3 ], and
+  *   nothing changes if dblBPar5 == 0. Rules 2-4 are only applied when
+  *   a finite upper estimate of the function value at the current point
+  *   is available. These are heuristic rules of BundleSolver, with no
+  *   source in the literature: with dblBPar5 > 0 the number grows from
+  *   intBPar4 towards intBPar3 as the gap closes (few linearizations
+  *   early, when the model is far from the function anyway, more near
+  *   the optimum), with dblBPar5 < 0 it shrinks from intBPar3.
+
   * - intBPar7 [3]: This parameter, coded bit-wise, controls if
   *                 BundleSolver "tries to play nice" with any
   *   other Solver that may concurrently be using the same C05Function. The
@@ -843,7 +933,8 @@ public:
   *       Solver should complain if the weaker constraint is removed
   *       provided that the better one is added), still the old
   *       linearization is kept in the global pool (but not in the bundle)
-  *       unless it is strictly necessary to do so.
+  *       unless it is strictly necessary to do so. Note that this
+  *       setting is not implemented yet, and 2 is currently handled as 1.
   *
   *   = 3 means that BundleSolver will immediately delete from
   *       the global pool any linearization that it removes from the
@@ -876,6 +967,11 @@ public:
   *   pair with the default value of 3 for the first two bits, indicating
   *   exclusive ownership).
   *
+  *   With intPoolSep != 0, the first two bits equal to 2 or 3 act as 0: the
+  *   separation from the global pools needs the linearizations removed
+  *   from the bundle, which are therefore kept in the pool until their slot
+  *   is needed.
+  *
   * - intMnSSC [0]: minimum number of consecutive SS with the same t that
   *                 have to be performed before t is allowed to grow
   *
@@ -898,20 +994,31 @@ public:
   *
   *    01 (+ 4): the "soft" long-term t-strategy is used: the value EpsU is
   *              maintained (cf. intBPar6) which estimates the current
-  *              relative error, and decreases of t are inhibited whenever
-  *              v < tSPar2 * EpsU * | FiVal |
+  *              relative error, and decreases of t at a NS are inhibited
+  *              whenever | v* | <= tSPar2 * EpsU * eps, with eps the
+  *              accuracy of the stopping test (see dblRelAcc and dblAbsAcc)
   *
-  *    10 (+ 8): the "hard" long-term t-strategy is used: the value EpsU is
-  *              maintained as above, and t is increased whenever
-  *              v < tSPar2 * EpsU * | FiVal |
+  *    10 (+ 8): the "hard" long-term t-strategy is used: decreases of t at
+  *              a NS are inhibited as above, and furthermore, whenever
+  *              | v* | <= tSPar2 * EpsU * max( | FiVal | , 1 ), before the
+  *              trial point is formed t is increased (but not above
+  *              | dbltStar |, whatever the stopping criterion that its sign
+  *              chooses) until | v* | reaches that threshold. The next t is
+  *              that where the sensitivity analysis of the master problem
+  *              says that this happens, if it can, and otherwise at least
+  *              twice the largest t that it covers. How far this is depends
+  *              on the Solver of the master, a
+  *              MasterProblemSensitivitySolver knowing more than what
+  *              MasterProblemBlock::sensitivity_analysis() can say
   *
   *    11 (+12): the "balancing" long-term t-strategy is used, where the two
-  *              terms D*_t( -z* ) and Sigma* are kept of "roughly the same
-  *              size": if D*_1( -z* ) <= tSPar2 * Sigma* then t increases
-  *              are inhibited (increasing t causes a decrease of D*_1( -z* )
-  *              that is already small), if tSPar2 * D*_1( -z* ) >= Sigma*
-  *              then t decreases are inhibited (decreasing t causes an
-  *              increase of D*_1( -z* ) that is already big)
+  *              terms D*_t*( -z* ) and Sigma* are kept of "roughly the same
+  *              size": if D*_t*( -z* ) <= tSPar2 * Sigma* then t increases
+  *              are inhibited at a SS (increasing t causes a decrease of
+  *              D*_t*( -z* ) that is already small), if tSPar2 * D*_t*( -z* )
+  *              >= | Sigma* | then t decreases are inhibited at a NS
+  *              (decreasing t causes an increase of D*_t*( -z* ) that is
+  *              already big)
   *
   *   These three long-term t-strategies are mutually exclusive. The following
   *   2 bits (bit 4 and 5) of inttSPar1 can instead be used to specify
@@ -919,9 +1026,10 @@ public:
   *   following values:
   *
   *    bit 4: 1 (+16) if the "endgame" t-strategy is used, where if
-  *           D*_t*( -z* ) = ( | t* | / 2 ) || z* ||^2 is "small" (~ 1/10 of
-  *           the current absolute epsilon) t is decreased no matter what the
-  *           other strategies dictated.
+  *           D*_t*( -z* ) = ( | t* | / 2 ) || z* ||^2 is "small" (below 1/10
+  *           of the epsilon of the stopping test, see dblRelAcc and
+  *           dblAbsAcc) t is decreased no matter what the other strategies
+  *           dictated.
   *           The rationale is that we are "towards the end" of the
   *           optimization and here t needs decrease. However, note that
   *           having D*_t*( -z* ) "small" is no guarantee that we actually
@@ -932,11 +1040,43 @@ public:
   *
   *   The following 2 bits (bits 6 and 7) dictate which of the available
   *   heuristics are used to select t during a SS, if this is activated (see
-  *   the bit 0). There are four heuristics available. The first three are
-  *   based on a quadratic interpolation of the function based on known data,
-  *   differing about which three of the four data points available (function
-  *   values and derivatives in 0 and t) are used, while the fourth one is
-  *   the so-called reversal form of the poorman's quasi-Newton update.
+  *   the bit 0). There are four heuristics available. With
+  *   \f$d^* = - t z^*\f$ the step, g the new subgradient at
+  *   \f$\bar{x} + d^*\f$, \f$\alpha\f$ its linearization error at
+  *   \f$\bar{x}\f$ and \f$\Delta f = f( \bar{x} + d^* ) - f( \bar{x} )\f$
+  *   (its lower estimate when not all components have been evaluated),
+  *   the first three fit a quadratic \f$m( \tau )\f$ to some of the data
+  *   \f$m'( 0 ) = -\| z^* \|^2\f$, \f$m( t ) = \Delta f\f$ and
+  *   \f$m'( t ) = \langle g , d^* \rangle / t\f$, together with a value at
+  *   0, and return its minimizer:
+  *   \f[
+  *     t_1 = \frac{ t^2 \| z^* \|^2 }
+  *                { 2 ( \Delta f + t \| z^* \|^2 + \sigma^* ) } , \quad
+  *     t_2 = t \, \frac{ 2 \alpha - \langle g , d^* \rangle }{ 2 \alpha } ,
+  *     \quad
+  *     t_3 = \frac{ t \| z^* \|^2 }
+  *                { \langle g , d^* \rangle / t + \| z^* \|^2 }
+  *   \f]
+  *   (Heuristic1 uses \f$m( 0 ) = -\sigma^*\f$, \f$m'( 0 )\f$ and
+  *   \f$m( t )\f$, Heuristic2 \f$m( 0 ) = 0\f$, \f$m( t )\f$, in the form
+  *   \f$\langle g , d^* \rangle - \alpha\f$, and \f$m'( t )\f$, Heuristic3
+  *   the two derivatives only, which fix the minimizer; when
+  *   the quadratic is not convex the result is dbltMaior or dbltMinor by
+  *   the sign of its slope); these are our construction, the derivation
+  *   is in BundleSolver.cpp. The fourth is the reversal form of the
+  *   poorman's quasi-Newton update
+  *   \f[
+  *     t_4 = t + \frac{ \langle g - z^* , d^* \rangle }
+  *                    { \| g - z^* \|^2 }
+  *   \f]
+  *   [C. Lemarechal, C. Sagastizabal, "Variable Metric Bundle Methods:
+  *   from Conceptual to Implementable Forms", Math. Program. 76(3), 1997;
+  *   P.A. Rey, C. Sagastizabal, "Dynamical Adjustment of the
+  *   Prox-Parameter in Bundle Methods", Optimization 51(2), 2002], meant
+  *   for a SS. The proposed t then goes through the long-term
+  *   t-strategies and the factors dblmxIncr, dblmnIncr, dblmxDecr,
+  *   dblmnDecr; no heuristic is used with the level and trust-region
+  *   stabilizations, nor at a SS with the doubly stabilized one.
   *   The setting of the bits is:
   *
   *     00 (+  0):  Heuristic1 is used
@@ -958,7 +1098,45 @@ public:
   *   exp( - dbltSPar4 c ), with c the cosine of the angle between the new
   *   subgradient g and the step d from the stability center to the trial
   *   point, i.e., t increases if < g , d > < 0 (the step was too short)
-  *   and decreases if < g , d > > 0 (it was too long).
+  *   and decreases if < g , d > > 0 (it was too long). This is our
+  *   construction: by convexity \f$f( \bar{x} + d ) - f( \bar{x} ) \leq
+  *   \langle g , d \rangle\f$, and along the path \f$d( t )\f$ of the
+  *   proximal master the derivative of \f$f( \bar{x} + d( t ) )\f$ is
+  *   about \f$\langle g , d \rangle / t\f$, so the sign of the cosine
+  *   tells whether a larger or a smaller t would have done better, and
+  *   the factor is within \f$[ e^{-\beta} , e^{\beta} ]\f$, with
+  *   \f$\beta\f$ = dbltSPar4.
+  *
+  *   Bit 11 (+2048), if set, replaces at a NS the heuristic of bits 8 and
+  *   9 and the factor dblmnDecr with the proximity control of
+  *   [K.C. Kiwiel, "Proximity Control in Bundle Methods for Convex
+  *   Nondifferentiable Minimization", Math. Program. 46, 1990]. When the
+  *   counter of intMnNSC and the long-term t-strategy allow a decrease, t
+  *   is decreased only if the new linearizations are far from the model,
+  *   i.e.,
+  *   \f[
+  *     \sum_{k \in E} \alpha_k > c \, ( - v^* ) ,
+  *   \f]
+  *   with E the components evaluated in the iteration, \f$\alpha_k\f$
+  *   the linearization error at \f$\bar{x}\f$ of the first new
+  *   subgradient of component k and c = dbltSPar5; otherwise the NS is due
+  *   to the model, not to the length of the step, and t is kept (and the
+  *   counter too, so that the next NS tests again). With some component
+  *   not evaluated the sum is a lower bound of the error of the whole new
+  *   linearization, and the test is stricter. The new t is the minimizer
+  *   of the quadratic in the fraction of the step with slope v* in 0 and
+  *   value \f$\Delta f\f$ in 1,
+  *   \f[
+  *     t_K = t \, \frac{ - v^* }{ 2 ( \Delta f - v^* ) } ,
+  *   \f]
+  *   taken in [ t dblmxDecr , t ] (Kiwiel's [ t / 10 , t ] with the
+  *   default dblmxDecr): t never increases at a NS, as the convergence
+  *   theory asks. Kiwiel's gate is \f$\alpha > \max\{ \varepsilon_v ,
+  *   - 10 v^* \}\f$, with \f$\varepsilon_v\f$ a running estimate of
+  *   the "variation" of f that depends on the scale of the variables,
+  *   which is left out here, and c is 1 by default. As the heuristics,
+  *   the control is not used with the level and trust-region
+  *   stabilizations.
   *
   * - intMaxNrEvls [2]: max number of function evaluations for each
   *                (non-easy) C05Function for each iteration; multiple
@@ -977,7 +1155,9 @@ public:
   *
   *   - with 0 all components are treated as "hard" even if they could be
   *     treated as "easy", and with any nonzero value all the "easy"
-  *     components are treated as such;
+  *     components are treated as such; with every component easy the
+  *     Master Problem is the problem itself, and it is solved with no
+  *     stabilization whatever intMPStbl says;
   *
   *   - bit 1 (+2): the dual values of the easy components are saved at each
   *     solution of the Master Problem, so that get_var_solution() can write
@@ -995,10 +1175,13 @@ public:
   *     its inner Block; if all of them are, lambda is free, so that the
   *     global lower bound enters the Master Problem; with bit 3, or if some
   *     easy component cannot be scaled, lambda is 1 and the global lower
-  *     bound
-  *     has no effect there, which gives a model that may be cheaper to
-  *     solve [see MasterProblemBlock::use_easy_size_variables()]. As which
-  *     components are easy, it is read when the Block is set;
+  *     bound has no effect there, which gives a model that may be cheaper
+  *     to solve [see MasterProblemBlock::use_easy_size_variables()]; the
+  *     level master (intMPStbl == 1) is then the proximal one with the t
+  *     of the solver, which no level makes empty, and its stopping test
+  *     and its noise reduction, which increases t, are the proximal ones
+  *     [see LevelIsProximal()]. As which components are easy, it is read
+  *     when the Block is set;
   *
   *   - bit 4 (+16): an easy component whose inner Block neither owns nor
   *     takes a size Variable is scaled through a copy of its inner Block
@@ -1007,8 +1190,9 @@ public:
   *     its place and that follows the changes of the inner Block; a change
   *     the copy cannot follow puts the inner Block back, unscaled, with
   *     lambda fixed to 1 [see MasterProblemBlock::use_easy_mirrors()].
-  *     Without it such a component is not scaled. It has no effect with
-  *     bit 3, and it is read when the Block is set.
+  *     Without it such a component is not scaled, and lambda is fixed to 1
+  *     as with bit 3. It has no effect with bit 3, and it is read when the
+  *     Block is set.
   *
   *   - bit 5 (+32): the easy components are evaluated as the hard ones,
   *     their value in the Master Problem being a lower estimate of theirs
@@ -1094,8 +1278,8 @@ public:
   *   taken to mean "almost 0" in the specific sense dictated by this
   *   parameter together with dblNZEps.
   *
-  * - intFrcLstSS [0]: bit-wise encoding that controls two "symmetric"
-  *                    issues about "trusting" input/output state.
+  * - intFrcLstSS [0]: bit-wise encoding that controls three issues about
+  *                    "trusting" input/output state.
   *     bit 0: if 1, it ensures that all the non-easy components have been
   *            evaluated the last time on the point that is returned
   *            (first) by get_var_solution(). Some approaches using
@@ -1106,11 +1290,18 @@ public:
   *            last iteration that the algorithm performs before stopping
   *            is a "serious step", but in general this is not guaranteed,
   *            whence the need for this parameter. Note that setting it
-  *            to 1 may be as expensive as computing all components is;
-  *            in particular it cannot work if the maximum time limit has
-  *            been exceeded already, and it may trigger a kStopTime
-  *            return status where a kOK would have been produced exactly
-  *            due to the cost of the extra compute()-tions.
+  *            to 1 may be as expensive as computing all components is.
+  *            This is done also after a kStopTime return, with no time
+  *            limit on that evaluation, which may therefore go beyond
+  *            dblMaxTime by the time of one evaluation of all the hard
+  *            components: the information of the components is then that
+  *            of the returned point after kOK, kStopIter, kStopTime,
+  *            kLowPrecision and kCutOff alike, as a dual solution taken
+  *            from them
+  *            (e.g., by LagrangianDualSolver) needs to be at the point of
+  *            the bound [see CDASolver::has_dual_solution()]. Before SMS++
+  *            0.9.0 the time limit stopped this evaluation, kStopTime was
+  *            not followed by it, and it could turn a kOK into a kStopTime.
   *     bit 1: if 1, it makes it so that the function values stored in a
   *            BundleSolverState [see] are not trusted when it
   *            is put() back in BundleSolver. This causes the
@@ -1131,6 +1322,38 @@ public:
   *            happened to the Block "when it was not listening to
   *            Modification", this setting provides a (crude but
   *            functional) way to ensure consistency for this use case.
+  *     bit 2: if 1, at the beginning of compute() every non-easy component
+  *            whose value at the stability center is not known, for whatever
+  *            reason (a Modification with shift() NaN, a reset of the
+  *            component, local Variable removed or added, bit 1 after
+  *            put_State()), or is only bounded from above (bit 3 of
+  *            intRstAlg), is computed at the stability center, as bit 0
+  *            does at the end, so that the method goes on from the same
+  *            center with its value known; otherwise the first trial point
+  *            with a finite value becomes the center whatever that value is.
+  *            It costs one evaluation of each such component, which, as the
+  *            one of bit 0, dblMaxTime does not stop: the time limit is
+  *            lifted for it, and that of the components then given back, so
+  *            that a kStopTime never leaves a center with an unknown value;
+  *            each component is computed once, and with target management on
+  *            it is given dblRelAcc as accuracy (intTrgtMng & 12), since its
+  *            target one is infinite while its value is unknown, and no
+  *            cutoff (intTrgtMng & 3), since with bit 3 of intRstAlg the
+  *            lower estimate kept through a change known in an interval would
+  *            become one. Nothing is done with integer Variable, with bit 2
+  *            of intRstAlg (the bundle emptied at every call), and at the
+  *            first call; an easy component with a NaN shift cannot be
+  *            evaluated by its oracle, and the first trial point still
+  *            becomes the center there. If the value of a component at the
+  *            center is +INF (the center out of its domain) the first trial
+  *            point with a finite value becomes the center, as it does with
+  *            0; so it does after a change of the linear constraints, which
+  *            leaves the value of every component known but not their sum.
+  *            With bit 3 of intRstAlg the lower bound kept through a change
+  *            known in an interval is compared with the value at the center
+  *            so computed, and compute() may stop at the first iteration, the
+  *            center being optimal within the accuracy as it was at the end
+  *            of the previous call.
   *
   * - intTrgtMng [0]: bit-wise encoding of several details of the algorithm
   *                   pertaining to how the upper and lower model are used to
@@ -1143,8 +1366,9 @@ public:
   *            for convex and concave functions)
   *     bit 2: if 1, then the accuracy in compute() is set as the difference
   *            between the upper and lower target save for what bit 3 says
-  *     bit 3: if 1, then the accuracy in compute() is set as (almost) the
-  *            current achieved accuracy (EpsU as computed via tStar);
+  *     bit 3: if 1, then the accuracy in compute() is set as the share of
+  *            the component of the error that the step tolerates, given the
+  *            current achieved accuracy (Delta* as computed via tStar);
   *            note that if both bit 2 and bit 3 are 1, then the accuracy is
   *            set as the *maximum* between the two
   *     bit 4: if 1, then the Lipschitz constant is requested to all the
@@ -1159,13 +1383,98 @@ public:
   *              components. currently available formulae are:
   *
   *              = 0: all beta_k = 1 / number of non-easy components
+  *              = 1: \f$\beta_k = \gamma_k / \sum_h \gamma_h\f$ with
+  *                   \f$\gamma_k = | v_k^* | / ( | \bar{f}_k( \bar{x} ) |
+  *                   + 1 )\f$, the share of the predicted decrease of
+  *                   component k relative to its value [van Ackooij,
+  *                   Frangioni 2018, section 3.6]
+  *              = 2: as 1, with \f$\gamma_k c_k\f$ in place of
+  *                   \f$\gamma_k\f$, \f$c_k\f$ the average seconds of an
+  *                   evaluation of k [see intIncrOrder]: a cheaper
+  *                   component gets a smaller share of the margin, i.e.,
+  *                   it is asked a tighter accuracy
+  *
+  *              the sums run over the hard components; when one of them
+  *              has no model yet (\f$v_k^*\f$ infinite) or the sum is
+  *              not positive, formula 0 is used at that trial point
   *
   *              note that the values of these bits is only significant if
   *              at least one among the bits 0, 1 and 2 is 1.
   *
-  * - intMPStbl [0]: type of stabilization to be used for the Master Problem.
-  *                  Please see [MasterProblemBlock.h:207] for the currently
-  *                  implemented stabilization type.
+  *   The cutoffs are those of the incremental bundle method [W. van
+  *   Ackooij, A. Frangioni, "Incremental Bundle Methods Using Upper
+  *   Models", SIAM J. Optim. 28(1), 2018]. With \f$\bar{\tau}\f$ and
+  *   \f$\underline{\tau}\f$ the upper and lower targets of dblm2 and
+  *   dblm1, \f$\bar{f}( x )\f$ and \f$\underline{f}( x )\f$ the current
+  *   upper and lower estimates of the total value at the trial point x
+  *   (\f$\bar{f}_k\f$, \f$\underline{f}_k\f$ those of component k),
+  *   \f$v^* = \sum_k v_k^*\f$ the predicted decrease and \f$\Delta\f$
+  *   what multiplies \f$m_1\f$ in the lower target, i.e.,
+  *   \f$\Delta^* = D^*_t( z^* ) + \sigma^*\f$ if \f$m_1 > 0\f$ and
+  *   \f$- v^*\f$ otherwise [see dblm1], component k gets
+  *   \f[
+  *     \bar{u}_k = \max\{ \, \bar{\tau} - ( \bar{f}( x ) - \bar{f}_k( x ) )
+  *                 \, , \, \bar{f}_k( \bar{x} ) + v_k^*
+  *                 - m_2 \beta_k v^* \, \}
+  *   \f]
+  *   \f[
+  *     \underline{u}_k = \min\{ \, \underline{\tau}
+  *                 - ( \underline{f}( x ) - \underline{f}_k( x ) )
+  *                 \, , \, \bar{f}_k( \bar{x} ) + v_k^*
+  *                 + | m_1 | \beta_k \Delta \, \}
+  *   \f]
+  *   (the first term only if the current estimate is finite), set as
+  *   dblUpCutOff / dblLwCutOff of the component scaled by its weight
+  *   (with sign and roles exchanged for concave components). The second
+  *   term splits the required decrease among the components by
+  *   \f$\beta_k\f$, so that the SS test holds if every component meets
+  *   its share (and symmetrically for the NS test), the first is what
+  *   component k alone has to reach given the current estimates of the
+  *   others, and the component may stop as soon as it crosses either
+  *   cutoff. No cutoff is set if the step is decided already, i.e., the SS
+  *   test holds, or the NS one does and something has been inserted in the
+  *   bundle, or if some component has no linearization yet. The accuracy of
+  *   bit 2 is \f$( \bar{u}_k - \underline{u}_k ) / \max\{ 1 ,
+  *   |\bar{f}_k( \bar{x} )| \}\f$, the one of bit 3 is
+  *   \f[
+  *     \beta_k ( m_2 - | m_1 | ) ( 1 - \chi ) \min\{ 1 , t / t^* \} \,
+  *     \Delta^*_{t^*} / \max\{ 1 , |\bar{f}_k( \bar{x} )| \}
+  *   \f]
+  *   with \f$\Delta^*_{t^*}\f$ the \f$\Delta^*\f$ of the stopping test,
+  *   i.e., with \f$t^*\f$ = | dbltStar | in place of t. This is what
+  *   component k may be wrong by for the step to be decided, the fraction
+  *   \f$\chi\f$ = dblMPAcc (0.9 at most) being left to the error of the
+  *   master problem. The accuracy is never below the same formula with the
+  *   accuracy required to the BundleSolver [see dblMPAcc] in place of
+  *   \f$\Delta^*_{t^*}\f$, since at that point compute() stops.
+  *
+  * - intMPStbl [0]: type of stabilization of the Master Problem, i.e.,
+  *                  the value of MasterProblemBlock::stabilization_type
+  *   [see MasterProblemBlock.h]:
+  *
+  *    0: proximal, the term \f$ \frac{1}{2t} \| x - \bar{x} \|_2^2 \f$
+  *       of the generalized bundle method [A. Frangioni, "Generalized
+  *       Bundle Methods", SIAM J. Optim. 13(1), 2002];
+  *
+  *    1: level, the constraint \f$ f_B( x ) \leq f_{lev} \f$ with the
+  *       target \f$ f_{lev} \f$ moved by dblLStabM, dblLStabDlt,
+  *       dblLStabIncr and dblLStabSmall [C. Lemarechal, A. Nemirovskii,
+  *       Yu. Nesterov, "New Variants of Bundle Methods", Math. Program.
+  *       69, 1995];
+  *
+  *    2: doubly stabilized, proximal and level together [W. de Oliveira,
+  *       M. Solodov, "A Doubly Stabilized Bundle Method for Nonsmooth
+  *       Convex Optimization", Math. Program. 156, 2016];
+  *
+  *    3: none, the cutting-plane master of Kelley [J.E. Kelley, "The
+  *       Cutting-Plane Method for Solving Convex Programs", J. SIAM 8(4),
+  *       1960];
+  *
+  *    4: trust region, the box
+  *       \f$ \| x - \bar{x} \|_\infty \leq t \f$ in place of the
+  *       proximal term, a special case of the stabilizing terms of the
+  *       generalized bundle method [Frangioni, 2002].
+  *
   *   In doubly-stabilized mode (2), each serious step sets
   *   t_new = t * (1 + level multiplier), subject to dbltMinor/dbltMaior.
   *   This overrides serious-step t heuristics, the intMnSSC gate for t,
@@ -1188,10 +1497,18 @@ public:
   *   t is, with either the primal or the dual MP: it is meant for
   *   Variable bounded by their box (e.g., binary), since the master is
   *   unbounded below as long as the cuts do not bound the model, which then
-  *   stops the method with kError. t, and all that moves it, has no effect,
-  *   and D*_t( z* ) is 0, so that the stopping test is Sigma* <=
+  *   stops the method with kError; with easy components as well, whose
+  *   direction of unboundedness is told apart by solving the master again
+  *   in a bounded box [see easy_says_it()], so that kUnbounded is returned
+  *   only if they make the problem unbounded. t, and all that moves it, has
+  *   no effect, and D*_t( z* ) is 0, so that the stopping test is Sigma* <=
   *   dblRelAcc * | Fi |, i.e., the gap between the value of the centre and
   *   the one of the master.
+  *   With every component easy [see intDoEasy] the Master Problem is the
+  *   problem itself, and it is built with no stabilization (3) whatever
+  *   intMPStbl says, so that one solve gives the optimum and the dual
+  *   values of the easy components, or kUnbounded or kInfeasible;
+  *   get_par( intMPStbl ) still gives the value that was set.
   *
   * - intMPPrimal [0]: tells which formulation should be used for the Master
   *                    Problem. If 1 then the primal version of the MP will be
@@ -1200,7 +1517,7 @@ public:
   *                    and there are easy components, then the only possibility
   *                    is to solve the dual representation.
   *
-  * - intRstAlg [2]: parameter to handle the reset of the algorithm when
+  * - intRstAlg [10]: parameter to handle the reset of the algorithm when
   *                  a new Block is set, bit-wise coded:
   *                  0 bit == 1 -> don't reset algorithmic parameters
   *                  1 bit == 1 -> set current point to using current values
@@ -1217,20 +1534,53 @@ public:
   *                                meant for production, where keeping the
   *                                bundle across calls is what re-optimization
   *                                is, but to measure what it is worth
+  *                  3 bit == 1 -> a component whose change is only known
+  *                                to lie in an interval [ lo , hi ] at
+  *                                every point [see
+  *                                FunctionMod::shift_lower()] moves the
+  *                                lower estimates and the global lower
+  *                                bound by lo, and the upper estimates
+  *                                by hi, times the weight of the
+  *                                component rather than dropping them,
+  *                                and in the next call a value at the
+  *                                stability centre within the accuracy of
+  *                                the bound so kept proves it optimal [see
+  *                                FModChg()]; otherwise only shift() is
+  *                                read, as an interval is not there. The
+  *                                default 10 has bits 1 and 3
   *
   * - intMPV2Form [0]: storage frame of the Master Problem, in both its
   *                    primal and its dual form: 0 selects the displacement
   *                    form, while 1 selects the iterate form, where the
   *                    primal variables are the absolute point x and the
   *                    constants of the primal cuts are raw [see
-  *                    MasterProblemBlock::set_v2_form()].
+  *                    MasterProblemBlock::set_v2_form()]. A cut with
+  *   subgradient \f$g_i\f$ and linearization error \f$\alpha_i\f$ at
+  *   the stability center \f$\bar{x}\f$ reads
+  *   \f$v \geq \langle g_i , d \rangle - \alpha_i\f$ in the variable
+  *   \f$d = x - \bar{x}\f$ in the displacement form (constants close to
+  *   0 at the cuts that matter, re-shifted at each move of the center),
+  *   and \f$v \geq \langle g_i , x \rangle + f( \bar{x} ) - \alpha_i
+  *   - \langle g_i , \bar{x} \rangle\f$ in the variable x in the iterate
+  *   form, whose constants in the primal master are the raw ones and do
+  *   not depend on \f$\bar{x}\f$, while the dual master stores them as
+  *   differences from \f$f( \bar{x} )\f$, shifted by the change of
+  *   \f$f( \bar{x} )\f$ at each move of the center. The two problems are
+  *   the same.
   *
   * - intMPHScaling [1]: bit-wise numerical scaling of the
   *                     PolyhedralFunctionBlock representing each hard
   *                     component in the Master Problem:
   *                     bit 0 enables local row scaling, bit 1 enables global
   *                     epigraph scaling. Hence 0 = none, 1 = local only,
-  *                     2 = global only, 3 = both. The default is the local
+  *                     2 = global only, 3 = both. Local scaling multiplies
+  *   the row \f$\langle a_i , x \rangle + b_i\f$ of each cut by
+  *   \f$1 / \sqrt{ \max\{ 1 , \| a_i \|_\infty , | b_i | \} }\f$,
+  *   global scaling the epigraph variable by one factor given by the same
+  *   formula on the median of these measures over the rows (recomputed
+  *   only when the median moves by more than two orders of magnitude)
+  *   [see PolyhedralFunctionBlock]; both are our construction, and leave
+  *   the problem unchanged. The default is the local
   *   row scaling, which costs nothing where it is not needed (the times of
   *   the instances that are well conditioned change by less than the noise)
   *   and rescues the instances whose rows differ by orders of magnitude,
@@ -1242,16 +1592,23 @@ public:
   *   linearization has changed it) and the level-row multiplier is at most
   *   1 is a level noise reduction: Delta is multiplied by dblLStabIncr
   *   instead of being shortened, and the level L = Fi( Lambda ) - Delta is
-  *   set again. The count is reset by a Serious Step or by a change of the
+  *   set again. A Null Step with the Master Problem unchanged after which
+  *   Delta is enlarged because the steps have been tiny for a while counts
+  *   as well. The count is reset by a Serious Step or by a change of the
   *   Master Problem; when it reaches intMaxLevelNR the solver stops with
-  *   kLowPrecision.
+  *   kLowPrecision. It does not apply to the level master with lambda
+  *   fixed to 1 [see bits 3 and 4 of intDoEasy], which is a proximal one
+  *   that no level changes: there a Null Step that leaves the Master
+  *   Problem unchanged is followed by the proximal noise reduction, which
+  *   increases t [see LevelIsProximal()].
   *
   * - intCmpAggrSeed [42]: the seed of the random generator that assigns the
   *                       components to the aggregated ones the master
   *   problem sees [see dblCmpAggr]; the same seed gives the same groups.
   *
-  * - intCmpAggrRule [0]: how the non-easy components are assigned to the
-  *                      aggregated ones [see dblCmpAggr]:
+  * - intCmpAggrRule [0]: how the groups of non-easy components are formed
+  *                      and run [see dblCmpAggr]; bits 0 and 1 say how
+  *   the components are assigned to the groups:
   *
   *   0 = at random, with the seed intCmpAggrSeed;
   *
@@ -1269,7 +1626,11 @@ public:
   *       Variable as possible.
   *
   *   Ties (e.g., all the supports equal) keep the original order of the
-  *   components.
+  *   components. Bit 2 (+4) says how the groups are run: without it, the
+  *   absolute accuracies of a group (the tightest of those of its members,
+  *   dblAAccMlt at most 1e-7) are shared out among its members in
+  *   proportion to what each of them was worth at its last evaluation, and
+  *   with it in equal parts [see C05SumFunction::set_equal_shares()].
   *
   * - intTDisc [0]: if positive and intMPStbl == 2 (doubly stabilized), the
   *                first intTDisc iterations of every call of compute() are
@@ -1279,7 +1640,12 @@ public:
   *   lambda ), lambda being the multiplier of the level row, i.e., of the
   *   proximal parameters the level steps have implicitly used; from there on
   *   the method is proximal, with the usual rules for t. With 0 the doubly
-  *   stabilized method is used throughout.
+  *   stabilized method is used throughout. The values
+  *   \f$t ( 1 + \lambda )\f$ are those the doubly stabilized method
+  *   gives to t at a serious step [W. de Oliveira, M. Solodov, Math.
+  *   Program. 156, 2016, Algorithm 2.4], i.e., the proximal parameters
+  *   that the level row has chosen; the geometric mean and the switch are
+  *   our construction.
   *
   * - intIntVars [0]: with 0 every Variable of the C05Function is treated as
   *   continuous, even when ColVariable::is_integer() says otherwise, so that
@@ -1303,8 +1669,11 @@ public:
   *   bundle is never cleaned of the linearizations that are not in the
   *   optimal base, since without the multipliers of a continuous master
   *   there is no base, hence intBPar2 has to be large enough for all of
-  *   them. If no Variable is
-  *   integer, 1 is the same as 0.
+  *   them. The stabilized Master Problem is given the cutoff
+  *   \f$ F( \bar{x} ) - ( 1 + 10^{-3} ) \varepsilon \f$, \f$ \varepsilon \f$
+  *   = max_error(), so that a point where its Solver stops is better than
+  *   the centre by more than \f$ \varepsilon \f$ in the model [see
+  *   integer_master()]. If no Variable is integer, 1 is the same as 0.
   *
   * - intXtrLife [0]: if positive, an "extra" item, i.e., one fetched from a
   *   component beyond the first at the same function evaluation [see
@@ -1324,10 +1693,248 @@ public:
   * - intMPFixQuad [0]: with 1, the dual Master Problem with the proximal
   *   stabilization keeps its quadratic term fixed and has t in the
   *   coefficients of z in its rows instead [see
-  *   MasterProblemBlock::set_fixed_curvature()]: the same problem, but a
+  *   MasterProblemBlock::set_fixed_curvature()]: with
+  *   \f$z' = \sqrt{t} \, z\f$ the term \f$( t / 2 ) \| z \|_2^2\f$
+  *   becomes \f$( 1 / 2 ) \| z' \|_2^2\f$, and \f$z_j\f$ appears as
+  *   \f$z'_j / \sqrt{t}\f$ in the rows. It is the same problem, but a
   *   Solver that drops the basis when the quadratic term changes (as
   *   GUROBI does) re-optimizes from it after each change of t; it is read
-  *   when the Master Problem is formed. */
+  *   when the Master Problem is formed.
+  *
+  * - intMPAlphaRef [0]: with r > 0, at every r-th move of the reference of
+  *   the Master Problem (a serious step, or the values of the components
+  *   at the stability centre read again) the constants of its rows are
+  *   recomputed from the raw constants of the linearizations, e.g., the
+  *   linearization error
+  *   \f$\alpha_i = f_k( \bar{x} ) - a_i - g_i^\top \bar{x}\f$, with a
+  *   compensated scalar product and sum, rather than shifted by the move,
+  *   \f$\alpha_i' = \alpha_i + ( f_k( \bar{x}' ) - f_k( \bar{x} ) ) -
+  *   g_i^\top ( \bar{x}' - \bar{x} )\f$, whose roundings add up over the
+  *   moves [see MasterProblemBlock::set_alpha_refresh()]; with 0 they are
+  *   always shifted. The two are the same in exact arithmetic.
+  *
+  * - intBoxLB [0]: which lower bound on f over the box \f$ [ L , U ] \f$
+  *   of the variables box_lower_bound() computes at each master problem,
+  *   with \f$ y^* \f$ its trial point and \f$ M = f( \bar\Lambda ) +
+  *   \min\{ v^* , 0 \} \f$ the value of the model there:
+  *
+  *   0 = the Hölder bound on the aggregate \f$ z^* \f$, \f$ M - \sum_j
+  *       | z^*_j | \max\{ | L_j - y^*_j | , | U_j - y^*_j | \} \f$, which
+  *       is \f$ - \infty \f$ as soon as a \f$ j \f$ with \f$ z^*_j \neq 0
+  *       \f$ has an infinite bound;
+  *
+  *   1 = the bound by sign on the aggregate \f$ c = z^* + lo - up \f$ of
+  *       the rows only, without the normals \f$ lo \f$, \f$ up \f$ of the
+  *       box [see MasterProblemBlock::get_box_multipliers()],
+  *       \f[
+  *         M + \sum_j \min\{ c_j ( L_j - y^*_j ) , c_j ( U_j - y^*_j ) \}
+  *       \f]
+  *       (\f$ 0 \cdot \infty = 0 \f$), never below the one of 0 and finite
+  *       as soon as \f$ c \f$ points to a finite bound on every
+  *       coordinate; for the Lagrangian dual of \f$ A u \leq b \f$ over
+  *       \f$ \Lambda \geq 0 \f$, \f$ c \f$ is the residual \f$ b - A \hat u
+  *       \f$ of the convexified primal solution, and the bound is finite
+  *       as soon as \f$ \hat u \f$ is feasible;
+  *
+  *   2 = as 1, but over an enclosure of the minima. Any \f$ c \f$ of 1
+  *       gives the minorant \f$ a + \langle g , \Lambda \rangle \leq f(
+  *       \Lambda ) \f$, with \f$ g = c \f$; if \f$ g_j \f$ is nonzero and
+  *       points to the finite bound \f$ B_j \f$ of every \f$ j \in J \f$,
+  *       the coordinates with one infinite bound, and is 0 on the free
+  *       ones, then every minimum \f$ \Lambda^* \f$ has
+  *       \f[
+  *         \sum_{ j \in J } | g_j | \, | \Lambda^*_j - B_j | \leq R =
+  *         f( \bar\Lambda ) - a - \sum_{ j \in J } g_j B_j
+  *         - \sum_{ j \notin J } \min_{ [ L_j , U_j ] } g_j \Lambda_j
+  *       \f]
+  *       (the Slater argument: for a Lagrangian dual, \f$ g \f$ is the
+  *       residual of a strictly feasible convexified primal solution),
+  *       and the bound of 1 is taken over this set, i.e., the terms of
+  *       \f$ J \f$ give \f$ \sum_{ j \in J } c_j ( B_j - y^*_j ) + R
+  *       \min\{ 0 , \min_{ j \in J } \pm c_j / | g_j | \} \f$, finite
+  *       whatever the sign of \f$ c_j \f$. The minorant kept is the one
+  *       with the smallest \f$ R / \min_J | g_j | \f$; it is dropped when
+  *       f changes.
+  *
+  *   The bound is a certified one: the center is optimal if its value is
+  *   within \f$ \varepsilon \f$ of it [see IsOptimal()], and it is the
+  *   global lower bound of the solver if larger. Only the proximal (not
+  *   pure level) and the trust region masters are covered.
+  *
+  * - intPoolSep [0]: separation from the global pools before the oracles
+  *                   are called [see pool_separation()]. With 0 nothing is
+  *   done. Otherwise, at each trial point \f$x_+\f$ the rows of each hard
+  *   component k that are in its global pool but not in the bundle (those
+  *   that left it, kept there whatever intBPar7 says) are valued at
+  *   \f$x_+\f$: with \f$\ell_k = \max_i \{ \langle g_i , x_+ \rangle +
+  *   \alpha_i \}\f$ over the diagonal ones and \f$M_k\f$ the model value
+  *   of k at \f$x_+\f$ (its lower estimate there), the row attaining
+  *   \f$\ell_k\f$ enters the bundle if
+  *   \f[
+  *     \ell_k - M_k > \tau \mu / H \; ,
+  *   \f]
+  *   with \f$\tau\f$ = dblPoolSepTol, H the number of hard components and
+  *   \f$\mu\f$ the distance of the lower estimate of the function at
+  *   \f$x_+\f$ from the null-step target, and the lower estimate of k
+  *   becomes \f$\ell_k\f$; the most violated vertical row enters as well.
+  *   Every row of a pool is a valid linearization, computed by the oracle at
+  *   some earlier point, hence it is a lower oracle in the sense of de
+  *   Oliveira, Sagastizabal and Lemarechal (Math. Program. 148, 2014) and
+  *   the null-step test with these lower estimates is that of the
+  *   incremental method [see dblMinNrEvls]; the rows only enter the bundle,
+  *   so the optimal dual solution of the last Master Problem stays
+  *   feasible and the beta-strategy stays monotone (Frangioni, SIAM J.
+  *   Optim. 13, 2002, Definition 4.6). Bit 1 (+2) adds the null step
+  *   without oracles of Wolf, Fabian, Koberstein and Suhl (Eur. J. Oper.
+  *   Res. 239, 2014): if the rows that have entered prove the null step, or
+  *   a vertical one has entered, no component is evaluated at
+  *   \f$x_+\f$; this only happens when the incremental evaluation would
+  *   stop at its first evidence anyway (dblMinNrEvls is 0 and dblIncrCost
+  *   does not ask for more) and the linearization errors are those of the
+  *   true values. Bit 2 (+4) values a group of components [see
+  *   dblCmpAggr] by the pools of its members: with \f$h\f$ the members,
+  *   \f[
+  *     \ell_g = \sum_h \max \{ \max_n \{ \langle g_{h,n} , x_+ \rangle +
+  *               \alpha_{h,n} \} , LB_h \}
+  *   \f]
+  *   is the value of a linearization of the group (the sum of minorants of
+  *   the members), at least as large as each row of the group, which is
+  *   stored in the pool of the group and enters the bundle in place of
+  *   the largest row of the group [see
+  *   C05SumFunction::set_current_combination()]. The scan costs one dot
+  *   product per row of the pools, and the pools keep the linearizations
+  *   (e.g., a Solution each in a LagBFunction) that intBPar7 would delete.
+  *   The rows are read back from the pools by name, hence a component has to
+  *   give back, under a name, the linearization it stored there, whatever
+  *   was computed afterwards (as LagBFunction and BendersBFunction do).
+  *
+  * - intTScale [0]: whether the parameters of t are relative to a
+  *   reference value \f$t_{ref}\f$, and how this is computed. Under
+  *   \f$f \to a f\f$ and \f$x \to b x\f$ the subgradients scale as
+  *   \f$a / b\f$ and the master problem is the same iff \f$t \to ( b^2 /
+  *   a ) t\f$; the factors of the t-strategies follow this law, the
+  *   absolute values of dbltInit, dbltMinor, dbltMaior, dbltEmpty and
+  *   dbltStar do not. The value is bit-wise:
+  *
+  *   = bit 0 (+1): the five parameters above (dbltEmpty only if positive)
+  *     are multiplied by \f$t_{ref}\f$, which scales as \f$b^2 / a\f$,
+  *     so that the whole method is invariant under the two changes of
+  *     scale (up to the \f$\max\{ | f | , 1 \}\f$ of the relative
+  *     accuracy). \f$t_{ref}\f$ is computed at the first Master Problem
+  *     in which every hard component has a diagonal linearization, from
+  *     the value \f$f( \bar{x} )\f$ at the stability center and from
+  *     \f$\hat{g}\f$, the gradient of the 0-th component plus, for each
+  *     hard component, its diagonal linearization with the smallest
+  *     linearization error; before it, \f$t_{ref} = 1\f$. When
+  *     \f$t_{ref}\f$ changes, t and the values derived from it are
+  *     multiplied by the ratio of the new value to the old one. The value
+  *     is left as it is if \f$\hat{g} = 0\f$;
+  *
+  *   = bit 1 (+2): \f$t_{ref} = ( f( \bar{x} ) - LB ) / \| \hat{g}
+  *     \|_2^2\f$ when a finite valid lower bound \f$LB < f( \bar{x}
+  *     )\f$ is known (the global lower bound of the Block or the one the
+  *     algorithm has proven), i.e., the step of Polyak [B.T. Polyak,
+  *     "Minimization of unsmooth functionals", USSR Comput. Math. Math.
+  *     Phys. 9(3):14-29, 1969], at which the linear model along \f$-
+  *     \hat{g}\f$ reaches \f$LB\f$;
+  *
+  *   = bit 2 (+4): otherwise \f$t_{ref} = | f( \bar{x} ) | / \| \hat{g}
+  *     \|_2^2\f$, the step of Polyak with 0 as the guess of \f$LB\f$,
+  *     scale free under \f$f \to a f\f$ but not under \f$f \to f +
+  *     c\f$; with bit 2 not set \f$t_{ref} = \| \bar{x} \|_2 / \| \hat{g}
+  *     \|_2\f$, the step that moves by the size of the point, and the
+  *     former only if \f$\bar{x} = 0\f$ (1 in place of \f$| f |\f$ if
+  *     this is 0 as well). With the trust region t is a radius, which
+  *     scales as \f$b\f$, and \f$t_{ref}\f$ is the value above times
+  *     \f$\| \hat{g} \|_2\f$, i.e., the length of that step;
+  *
+  *   = bit 3 (+8): \f$t^* = \f$ dbltStar \f$\tau\f$, where
+  *     \f$\tau\f$ is the largest value of t that has given a serious step
+  *     in this call of compute(), or t before the first one, whatever bit
+  *     0 is. If \f$f\f$ has
+  *     quadratic growth with modulus \f$\mu\f$ (\f$f( x ) - f^* \geq (
+  *     \mu / 2 ) \mathrm{dist}( x , X^* )^2\f$) and \f$\mu t^* > 1\f$,
+  *     the test \f$\sigma^* + ( t^* / 2 ) \| z^* \|_2^2 \leq
+  *     \varepsilon\f$ gives \f$f( \bar{x} ) - f^* \leq \varepsilon \mu
+  *     t^* / ( \mu t^* - 1 )\f$; \f$\mu\f$ scales as \f$a / b^2\f$, so
+  *     the certificate is scale free only with a relative \f$t^*\f$, and
+  *     the values of t of the serious steps are of the order of \f$1 /
+  *     \mu\f$. After the first serious step \f$t^*\f$ is nondecreasing
+  *     in a call, and the test can only become stricter;
+  *
+  *   = bit 4 (+16): \f$t_{ref}\f$ is computed anew at each call of
+  *     compute(); otherwise, only when t is set to its initial value,
+  *     i.e., at the first call, at the resets of the algorithm [see
+  *     intRstAlg] and of the bundle, and after a change of intTScale.
+  *
+  *   Since \f$t_{ref}\f$ is computed a finite number of times in a call,
+  *   dbltMinor and dbltMaior are constants along any infinite sequence of
+  *   steps, which is all the convergence of the method needs.
+  *
+  * - intIncrOrder [0]: the order in which the sequential inner loop
+  *                     evaluates the hard components at a trial point.
+  *   With 0, round-robin from the one after the last evaluated. With 1,
+  *   the component with the largest \f$r_k / c_k\f$ first, with
+  *   \f$r_k\f$ the average relative model error of dblIncrPred and
+  *   \f$c_k\f$ the exponential average of the seconds of its evaluations
+  *   (the mean of the others when it has none): the greedy choice to show
+  *   a null step at the least cost of oracle. A component with no
+  *   \f$r_k\f$ yet, or not evaluated in as many inner loops as there are
+  *   hard components, comes first, so that each one is evaluated within a
+  *   bounded number of iterations; ties go round-robin. The parallel inner
+  *   loops always go round-robin.
+  *
+  * - intVrtMng [0]: how long the vertical linearizations (the feasibility
+  *                  cuts of the components) stay in the bundle:
+  *
+  *   0 = as the diagonal ones: one out of base for intBPar1 iterations is
+  *       removed, unless the stabilization is the trust region, which keeps
+  *       them out of base [see SimpleBStrat()], and when the bundle of the
+  *       component is full one may be freed or folded into a vertical
+  *       aggregate [see BStrategy()];
+  *
+  *   1 = never removed for age, whatever the stabilization, as the trust
+  *       region does with 0; they may still be freed or aggregated when the
+  *       bundle of the component is full, a diagonal item out of base
+  *       being freed first;
+  *
+  *   2 = never removed, freed nor aggregated, the rule of the first
+  *       versions of the code: a bundle full of vertical items has no room
+  *       for the next one, and compute() ends with kError ("no space in the
+  *       bundle"). With a finite intBPar2 this does not guarantee anything
+  *       more than 1, the feasible region needing not be a polyhedron.
+  *
+  *   What happens to the vertical items in a compute() is summarized in its
+  *   log [see intLogVerb] and by get_vertical_stats().
+  *
+  * Before each compute() of a hard component, the BundleSolver gives it the
+  * value of its model at the point (at least the lower bound of the
+  * component, if any) as the estimate of its value [see
+  * ThinComputeInterface::set_value_estimate()]: a lower one for a convex
+  * component, an upper one for a concave one, the other end infinite. The
+  * model is made of linearizations of the component, and hence it is below
+  * a convex one and above a concave one; the value is the one that the
+  * master problem has already computed, and it is given only when it is
+  * the model at the point that is evaluated: not with Modification waiting
+  * to be processed, with no linearization of the component in the bundle,
+  * with a master solved with low precision or whose rows of each component
+  * have no mass (as the primal pure level one may have), with integer
+  * Variable, nor at a point that is not the one of the master, scaled,
+  * clamped into the box or rounded [see SetupFiEstimate()].
+  *
+  * Conversely, the estimate given to the BundleSolver itself
+  * [see ThinComputeInterface::set_value_estimate()] serves its next
+  * compute(): its lower end for a convex function, its upper end for a
+  * concave one, the only one it keeps [see set_value_estimate()], is a
+  * global bound on the optimal value as the one of the
+  * Block [see get_valid_lower_bound() in Block.h], and the larger of the two
+  * is the one that the master problem, the level and the stopping test
+  * use, for that compute() only. What the master problem proves with it in
+  * the master is a bound on max{ f , L }, L being the estimate: at the
+  * start of the next compute() the bounds within the accuracy of L go,
+  * while those clearly above it, which hold for f whatever L is, stay, and
+  * the global lower bound is again that of the Block [see
+  * forget_estimate_bounds()]. */
 
  void set_par( idx_type par , int value ) override;
 
@@ -1343,7 +1950,11 @@ public:
   *                               caller handing down what is left of a budget
   *                               need not special-case the exhausted case,
   *                               and compute() returns kStopTime having done
-  *                               no work
+  *                               no work. The components and the Solver of
+  *                               the MasterProblemBlock are given what is
+  *                               left of it, unless their own dblMaxTime is
+  *                               shorter, and have the latter back when
+  *                               compute() ends
   *
   * - dblRelAcc [1e-6]: relative accuracy for declaring a solution optimal
   *                     (the "easy part", see dbltStar below for the
@@ -1382,9 +1993,78 @@ public:
   *   of L, has only found a point as good as asked up to the accuracy, and
   *   compute() returns kCutOff rather than kOK. A master that fails with
   *   the bound is solved again without it, which then stays out until
-  *   compute() returns. With infinite cutoffs, or with the primal master
-  *   and easy components (its value row has the hard components only),
-  *   nothing of this happens
+  *   compute() returns. With infinite cutoffs, with a quadratic 0-th
+  *   component (L is a value of f, while the value row of the master has
+  *   f without the quadratic part [see global_LB_row()]), or with the
+  *   primal master and easy components (its value row has the hard
+  *   components only),
+  *   nothing of this happens; with the dual master and easy components
+  *   that it cannot scale, which fix lambda to 1 [see MasterProblemBlock],
+  *   the bound is in the master but bounds nothing, and the hard
+  *   components with no linearization keep their fictitious bound [see
+  *   sync_fictitious_LB()]
+  *
+  * - dblCutOffGap [Inf< double >()]: margin of a cutoff reached by the
+  *   stability centre. With a finite cutoff L (dblUpCutOff for a concave
+  *   function, dblLwCutOff for a convex one) and a finite value g >= 0,
+  *   compute() does not stop as soon as a point reaches L, but only once
+  *   the stability centre, with value \f$ \bar{f} \f$, reaches it and the
+  *   improvement the last master solved in this call predicts,
+  *   \f$ - v^* \f$ (only if finite, i.e., if every component has a
+  *   linearization in the bundle), or the gap to the global lower bound of
+  *   the master, if any, is at most \f$ g | \bar{f} - L | \f$; with
+  *   neither, it does not stop there. The predicted improvement is an
+  *   uncertified surrogate of the distance to the optimum (the master is
+  *   stabilized, and the set may be unbounded): with
+  *   \f$ g = ( 1 - \sigma ) / \sigma \f$ the centre is worth about
+  *   \f$ \sigma \f$ times the value the model predicts, the stopping
+  *   rule of an inexact Dinkelbach / Newton method on the sign of a dual
+  *   function. With g finite the cutoff is not put in the master as a
+  *   lower bound, a trial point reaching it does not stop compute(), and
+  *   the "optimal at the bound" exit is off. It is ignored with integer
+  *   Variable and with level or doubly stabilized master problems. Inf,
+  *   the default, stops at once, as without it; NaN and negative values
+  *   are rejected.
+  *
+  * - dblMPAcc [0.5]: the error allowed on the value of the master problem,
+  *   as a fraction of the accuracy required to the BundleSolver, i.e., of
+  *   eps = min( dblRelAcc * max( 1 , | Fi | ) , dblAbsAcc ). Before each
+  *   master problem its Solver is given dblMPAcc * eps as dblAbsAcc, unless
+  *   it has a tighter one already, so that the Configuration [see
+  *   strMPBSolverCfg] can ask for more and not for less. dblRelAcc of that
+  *   Solver is never changed, since it is relative to the value of the
+  *   master problem, which may have nothing to do with that of Fi: a Solver
+  *   that only honours that one, or that stops as soon as either is
+  *   reached, has to be given a proper value by the Configuration.
+  *   With the pure level stabilization the value is a squared distance that
+  *   plays no such role, and it is left to the Solver, unless lambda is
+  *   fixed to 1 [see bits 3 and 4 of intDoEasy].
+  *
+  *   Also, after each master problem and before any component is computed
+  *   the error that has actually been made is measured: how much the value
+  *   of the model at the trial point, that of the linearizations and of the
+  *   lower bounds there, is above what the Solver says that it is, plus the
+  *   gap between the bounds of the Solver. If it is more than dblMPAcc times
+  *   Delta* [see dblm1], or eps * min{ 1 , t / | tStar | } if this is
+  *   larger, then the oracles may be unable to decide the step however
+  *   accurate they are: hence, dblFAccSol of the Solver, its dblAbsAcc, or
+  *   both, according to where the error comes from, are tightened and the
+  *   same master problem is solved again, with the same t. The former is
+  *   divided by 10 until the end of compute(), and left as it is until
+  *   then. With the pure level stabilization the model must also give at
+  *   least 1 - dblMPAcc times the decrease that the level asks for. The rest
+  *   of the margin of the step is left to the oracles [see bit 3 of
+  *   intTrgtMng]: hence dblMPAcc should be smaller than 1, the larger the
+  *   cheaper the master problem and the more accurate the oracles have to
+  *   be. A step that is not decided with a master problem that is accurate
+  *   enough, or that its Solver cannot make so, calls for noise reduction.
+  *   If this ends with kLowPrecision, the log says which of the two is
+  *   inexact.
+  *
+  *   With dblMPAcc == 0 all the accuracies of the Solver are left as they
+  *   are. Note that a Solver may have a tightest value that it accepts
+  *   (e.g., 1e-9 for the feasibility tolerance of Gurobi), which then is
+  *   the one used.
   *
   * - dblEveryTTm [0]: periodicity of eEveryTTime events
   *
@@ -1514,12 +2194,17 @@ public:
   *
   *   where UpFi is the current upper estimate of the value of the objective
   *   function at the current stability center Lambda, v* < 0 is the
-  *   predicted decrease at the new iterate Lambda1, and
+  *   predicted decrease at the new iterate Lambda1, i.e., the value there of
+  *   the model (that of its linearizations and lower bounds, which is not
+  *   exactly what an inexact Master Problem says that it is), and
   *   Delta* = D*_t( z* ) + Sigma* <= - v* is minus the optimal value of the
-  *   Master Problem (that of its dual). Typically, lower_target should be
-  *   "just a bit above UpFi + v*", which is the lowest possible
-  *   value of Fi( Lambda1 ). Whenever a lower bound on Fi( Lambda1 ) is
-  *   found that is >= lower_target, a Null Step can be safely declared.
+  *   Master Problem (that of its dual), with t the step scale t~ under the
+  *   quadratic stabilizations, i.e., that of the proximal Master Problem
+  *   whose step is d* [see MasterProblemBlock::get_step_scale()].
+  *   Typically, lower_target should be "just a bit above UpFi + v*", which
+  *   is the lowest possible value of Fi( Lambda1 ). Whenever a lower bound
+  *   on Fi( Lambda1 ) is found that is >= lower_target, a Null Step can be
+  *   safely declared.
   *
   * - dblm2 [0.99]: m2 factor in the all-important NS/SS decision. This
   *                 factor sets the upper target for the objective function
@@ -1533,7 +2218,9 @@ public:
   *   should be "just a bit below UpFi": whenever an upper bound on
   *   Fi( Lambda1 ) is found that is <= upper_target (which means that a
   *   "sizable decrease" has been achieved), a Serious Step can be safely
-  *   declared. Note that it must be | m1 | < 1 and | m1 | <= m2 < 1;
+  *   declared. Note that it must be | m1 | < 1 and | m1 | <= m2 < 1; the
+  *   latter is checked by compute(), which throws std::invalid_argument
+  *   otherwise, so that m1 and m2 can be set in any order;
   *   m1 = m2 = 0 is theoretically possible, but not practically advisable,
   *   for polyhedral functions provided that both function values and v*
   *   are computed without numerical errors (which is typically
@@ -1568,17 +2255,23 @@ public:
   *
   * - dblmnIncr [1.5]: minimum increasing t-factor: each time t is increased
   *                    after a SS the new value of t must be >= t * dblmnIncr
-  *   (t is the previous value). It must be dblmxIncr >= dblmnIncr > 1.
+  *   (t is the previous value). It must be dblmxIncr >= dblmnIncr > 1: a
+  *   value larger than the current dblmxIncr is taken to be dblmxIncr,
+  *   hence dblmxIncr has to be set first.
   *
   * - dblmxDecr [0.1]: maximum decreasing t-factor: each time t is decreased
   *                    after a NS the new value of t must be >= t * dblmxDecr
-  *   (t is the previous value). It must be dblmxDecr <= dblmnDecr < 1.
+  *   (t is the previous value). It must be 0 < dblmxDecr <= dblmnDecr <= 1.
   *
-  * - dblmnDecr [0.66]: maximum decreasing t-factor: each time t is decreased
+  * - dblmnDecr [0.66]: minimum decreasing t-factor: each time t is decreased
   *                     after a NS the new value of t must be <= t * dblmnDecr
-  *   (t is the previous value). It must be dblmxDecr <= dblmnDecr < 1.
+  *   (t is the previous value). It must be 0 < dblmxDecr <= dblmnDecr <= 1:
+  *   a value smaller than the current dblmxDecr is taken to be dblmxDecr,
+  *   hence dblmxDecr has to be set first.
   *
-  * - dbltMaior [1e+6]: maximum value of t
+  * - dbltMaior [1e+6]: maximum value of t; relative to \f$t_{ref}\f$
+  *                     with bit 0 of intTScale, as are dbltMinor,
+  *                     dbltInit, dbltEmpty (if positive) and dbltStar
   *
   * - dbltMinor [1e-6]: minimum value of t
   *
@@ -1670,12 +2363,11 @@ public:
   *   Pure-level mode keeps the counter gate alone. Empty-level recovery
   *   is independent of these gates.
   *
-  *   With integer Variable the level is instead
+  *   With integer Variable the level has the same placement,
   *
-  *        L = Fi( Lambda ) - max( eps , m_l * ( Fi( Lambda ) - LB ) ) ,
+  *        L = Fi( Lambda ) - max( eps , (1 - m_l) * ( Fi( Lambda ) - LB ) )
   *
-  *   i.e., the expected decrease is m_l times the gap rather than
-  *   (1 - m_l) times it [see integer_level_direction()].
+  *   [see integer_level_direction()].
   *
   *   Under a Serious Step, if LB is reliable and the usual consecutive-SS gate
   *   controlled by intMnSSC allows a significant update, Delta is capped at
@@ -1720,6 +2412,24 @@ public:
   *   The consecutive-SS counter is reset when this significant level update is
   *   performed.
   *
+  *   Pure level stabilization also escapes stagnation, with or without a
+  *   lower bound: after \f$\max\{ 3 , \f$ intMnNSC \f$\}\f$ steps,
+  *   with no sizable change of Fi in between, in which the master
+  *   direction is tiny
+  *   (\f$D^*_1( z^* ) \leq\f$ dblLStabSmall
+  *   \f$\cdot \max\{ D^*_t( z^* ) + \sigma^* , \epsilon \}\f$, with
+  *   \f$\epsilon\f$ the absolute accuracy, while
+  *   \f$D^*_t( z^* ) + \sigma^* > \epsilon\f$) and so is the change of
+  *   Fi, then
+  *
+  *        Delta <- dblLStabIncr^2 * Delta ,
+  *
+  *   at least dblLStabDlt * max( | Fi | , 1 ) without a reliable lower
+  *   bound, and within [ dblLStabDlt * gap , ( 1 - dblLStabM ) * gap ]
+  *   with one, gap being the distance from Fi to the bound. One ordinary
+  *   increase is immediately undone by the NS rule on the cycling cases
+  *   that motivate the rule, hence the square; this is our construction.
+  *
   * - dblLStabSmall [1e-2]: threshold used with dblLStabIncr while no reliable
   *   lower bound is known. The Delta increase above is performed only if the
   *   relative model-error ratio
@@ -1746,11 +2456,11 @@ public:
   *   default at random, with the seed intCmpAggrSeed), and the groups are
   *   as large as possible to each other.
   *   A group is a C05SumFunction: it is computed by computing all its
-  *   members, and its linearizations are sums of theirs, stored under the
-  *   same name in their global pools. Fewer components make a smaller master
-  *   problem and a coarser model, i.e., cheaper iterations but typically more
-  *   of them. The parameter is read when the Block is set, as the
-  *   components are.
+  *   members, and its linearizations are sums of theirs, which it stores in
+  *   their global pools next to those of the other Solver of the Block,
+  *   keeping to its own. Fewer components make a smaller master problem and
+  *   a coarser model, i.e., cheaper iterations but typically more of them.
+  *   The parameter is read when the Block is set, as the components are.
   *
   * - dblIncrCost [0]: when the incremental evaluation of the components
   *                   (dblMinNrEvls not -1) has already shown that the step
@@ -1780,14 +2490,27 @@ public:
   * - dbltSPar4 [0.3]: the factor beta >= 0 of Heuristic5 [see bit 10 of
   *                    inttSPar1], which multiplies t by exp( - beta c ).
   *
+  * - dbltSPar5 [1]: the factor c >= 0 of the gate of Kiwiel's proximity
+  *                  control at a NS [see bit 11 of inttSPar1], which
+  *   decreases t only if the new linearizations have error at the
+  *   stability center larger than c times the predicted decrease - v*;
+  *   Kiwiel (1990) uses 10.
+  *
   * - dbltEmpty [0]: the t of the master problem while the bundle is empty,
   *                  i.e., some hard component has no subgradient yet (a
   *   vertical linearization, which only cuts its domain, does not count);
-  *   t goes back to its value as soon as each of them has one. With 0, t
-  *   is dbltMinor, and the first master gives the point of the domain
-  *   closest to the starting one (which is the starting one itself if it
-  *   is feasible and the 0-th component, if any, is null); a positive value
-  *   is used as t up to dbltMaior, also below dbltMinor, which bounds t
+  *   t goes back to its value as soon as each of them has one. With the
+  *   proximal term, alone or with the level, this is also the t of a later
+  *   call of compute() as long as the value at the stability centre is not
+  *   known, if the Modification that have changed it have also removed
+  *   items from the bundle: the first point with a finite value becomes
+  *   the centre whatever its value, and it has better be close to the
+  *   current one (the trust region does the same with dbltMinor), while a
+  *   model that has kept all its items keeps its t. With 0, t is
+  *   dbltMinor, and the first master gives the point of the domain closest
+  *   to the starting one (which is the starting one itself if it is
+  *   feasible and the 0-th component, if any, is null); a positive value is
+  *   used as t up to dbltMaior, also below dbltMinor, which bounds t
   *   only once every hard component has a subgradient, and a negative one
   *   leaves t as it is, so that the first step is a step of the current t.
   *   The latter can be better when the starting point is known to be poor,
@@ -1813,13 +2536,90 @@ public:
   *   are moved to the stability centre at each move of it, with a positive
   *   value they are moved only when the centre is farther than that from
   *   the point they were last moved to (in the infinity norm), the rest of
-  *   the shift being carried by the coefficients of z. Only the dual Master
+  *   the shift being carried by the coefficients of z: with
+  *   \f$x_{ref}\f$ that point, the cuts are written at \f$x_{ref}\f$ and
+  *   z has the linear term \f$s \, \langle \bar{x} - x_{ref} , z
+  *   \rangle\f$ (s = -1 for a convex function, 1 for a concave one),
+  *   and \f$x_{ref}\f$ is set to \f$\bar{x}\f$ when
+  *   \f$\| \bar{x} - x_{ref} \|_\infty >\f$ dblMPXRefTol. Only the dual Master
   *   Problem has it, the primal one ignoring the value, and the Master
   *   Problem is the same for any value, which only trades the cost of a move
   *   of the centre against the size of the constants of the cuts; under
   *   the trust region, where z is fixed to 0, the dual one takes 0 whatever
   *   is given. It is given to the Master Problem when this is built, i.e.,
-  *   in set_Block(), and it must be >= 0. */
+  *   in set_Block(), and it must be >= 0.
+  *
+  * - dblPoolSepTol [0.5]: the share \f$\tau\f$ of the distance from the
+  *                        null-step target that the rows recovered from
+  *   the global pools [see intPoolSep] have to exceed, divided among the
+  *   hard components: those left out, the nearly inactive ones, add up to
+  *   at most \f$\tau\f$ times that distance. With 0 every violated row
+  *   enters. It must be >= 0.
+  *
+  * - dblRecMPThr [1]: the share of the mass of the dual Master Problem
+  *                    taken by its lower bound rows above which, before
+  *   compute() returns, the Master Problem is solved once more without
+  *   them, and the multipliers of that solve are the dual solution [see
+  *   get_dual_solution()]. With r the multiplier of the global lower bound
+  *   (which is also the cutoff, if any), \f$\gamma_k\f$ that of the lower
+  *   bound of the k-th component and \f$\lambda\f$ the mass of the rows of
+  *   each component, the share is
+  *   \f[
+  *     \rho = \max\{ \, r / ( \lambda + r ) \, , \, \max_k
+  *             \gamma_k / \lambda \, \}
+  *   \f]
+  *   (1 if \f$\lambda = 0\f$). The combination that the dual solution gives
+  *   divides the multipliers by \f$\lambda\f$: it is a convex one only if
+  *   \f$\gamma_k = 0\f$, and its residual \f$w\f$ (in the Lagrangian case,
+  *   that of the relaxed constraints) is only bounded by
+  *   \f$\frac{t}{2} \| w \|^2 \leq \Delta / \lambda^2\f$, \f$\Delta\f$
+  *   the gap of the Master Problem, which grows without bound as the bound
+  *   row takes the mass, i.e., when the cutoff of a branch-and-bound is
+  *   nearly tight. Without the bound rows the combination u minimizes
+  *   \f$D^*_t( w( u ) ) + \sigma( u )\f$ (\f$\sigma\f$ its linearization
+  *   error at the stability centre) over the convex hull of the bundle,
+  *   whence \f$\Delta \leq D^*_t( w ) + \sigma \leq \Delta / \lambda^2\f$
+  *   with the proximal stabilization (with the level, t is replaced by
+  *   \f$t ( 1 + \eta )\f$, \f$\eta\f$ the multiplier of the level row)
+  *   [see A. Frangioni, "Generalized Bundle Methods", SIAM J. Optim. 13(1),
+  *   2002, section 9, for the recovery itself]. The solve changes nothing
+  *   of the iterates and of the bounds; it is not made with integer
+  *   Variable, nor when a component has no diagonal linearization, and if
+  *   it fails the multipliers are those of the last Master Problem. Since
+  *   \f$\rho \leq 1\f$, the default 1 never makes it, and 0 makes it
+  *   whenever a bound row has a positive multiplier. It must be >= 0.
+  *
+  * - dblIncrPred [0]: when the incremental evaluation of the components has
+  *                    shown a null step but not a serious one, the
+  *   components not yet evaluated are evaluated anyway if the value of f at
+  *   the trial point predicted from their past model errors is still that
+  *   of a serious step. Each hard component k keeps the average \f$r_k\f$
+  *   of its relative model error \f$e_k / ( - v^* )\f$, with \f$e_k\f$
+  *   the increase of the lower estimate of f that its evaluation at a
+  *   trial point gives (i.e., \f$f_k( x ) - \check{f}_k( x )\f$ with an
+  *   exact oracle) and \f$v^*\f$ the predicted decrease: \f$r_k\f$ is the
+  *   first such ratio, then the mean of the previous \f$r_k\f$ and the new
+  *   ratio. A component with no ratio yet takes the mean of the others, or
+  *   of those measured at this trial point. With \f$\pi\f$ = dblIncrPred,
+  *   \f$\underline{f}( x )\f$ the lower estimate and \f$\bar{\tau}\f$
+  *   the upper target of dblm2, the evaluation goes on as long as
+  *   \f[
+  *     \underline{f}( x ) + \pi \, ( - v^* ) \sum_{k \text{ not
+  *     evaluated}} r_k \;\leq\; \bar{\tau} \; .
+  *   \f]
+  *   A null step decided on part of the components may discard a point
+  *   that the whole evaluation makes a serious step whenever the total
+  *   model error lies between the two targets of dblm1 and dblm2; the
+  *   rule continues on these points only, and it stops at once when the
+  *   lower estimate exceeds \f$\bar{\tau}\f$, i.e., when the step is
+  *   null whatever the other components give. The order of the
+  *   evaluations and the choice to continue are immaterial for
+  *   convergence [W. van Ackooij, A. Frangioni, "Incremental Bundle
+  *   Methods Using Upper Models", SIAM J. Optim. 28(1), 2018, section 3].
+  *   With 0 the null step is taken as soon as it is shown; larger values
+  *   continue on fewer points. It acts together with dblIncrCost (either
+  *   one continues) and, unlike it, in the parallel inner loops too; it
+  *   must be >= 0. */
 
  void set_par( idx_type par , double value ) override;
 
@@ -2066,6 +2866,21 @@ public:
 /** @name Solving the MCF encoded by the current MCFBlock
  *  @{ */
 
+ /// keeps the end of the estimate below the function that is minimized
+ /** Keeps, of the estimate [ \p lo , \p up ] of the optimal value for the
+  * next compute() [see ThinComputeInterface::set_value_estimate()], only
+  * the end below the function that is minimized, \p lo for a convex one and
+  * - \p up for a concave one (as the Block has it when the estimate is
+  * given), which replaces the one given before, if any; the other end is
+  * neither read nor kept. The next compute() takes it as its global lower
+  * bound, and forgets it [see set_par( int )]. */
+
+ void set_value_estimate( double lo = - Inf< double >() ,
+			  double up = Inf< double >() ) override {
+  f_est_next = f_convex ? lo : - up;
+  }
+
+/*--------------------------------------------------------------------------*/
  /// (try to) solve the Block
 
  int compute( bool changedvars = true ) override;
@@ -2120,9 +2935,13 @@ public:
  /// returns the best know global lower bound of the function.
  /** Returns the best know global lower bound of the function. If the
   *  objective function is convex, this is a true LB, otherwise the best
-  *  solution found so far is returned. */
+  *  solution found so far is returned. After compute() has returned
+  *  kUnbounded or kInfeasible, it is the infinity Solver.h asks for [see
+  *  proven_bound()]. */
 
  VarValue get_lb( void ) override {
+  if( const auto pb = proven_bound() ; ! std::isnan( pb ) )
+   return( pb );
   if( f_convex )  // the largest of the algorithmic bound and of the true
    return( global_bound() );  // one, if any [see set_valid_lower_bound()]
   else
@@ -2136,9 +2955,13 @@ public:
  /// returns the best know global upper bound of the function.
  /** Returns the best know global upper bound of the function. If the
   *  objective function is concave, this is a true UB, otherwise the best
-  *  solution found so far is returned. */
+  *  solution found so far is returned. After compute() has returned
+  *  kUnbounded or kInfeasible, it is the infinity Solver.h asks for [see
+  *  proven_bound()]. */
 
  VarValue get_ub( void ) override {
+  if( const auto pb = proven_bound() ; ! std::isnan( pb ) )
+   return( pb );
   if( f_convex )
    if( ( MaxSol > 1 ) && ( UpFiBest < UpFiLmb.back() ) )
     return( UpFiBest );
@@ -2146,6 +2969,19 @@ public:
     return( UpFiLmb.back() );
   else
    return( - global_bound() );
+  }
+
+/*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
+ /// the value of the problem that kUnbounded or kInfeasible proves
+ /** - INF for a convex function and + INF for a concave one if the last
+  * compute() returned kUnbounded, the opposite if it returned kInfeasible,
+  * NaN otherwise: both bounds are then that value. */
+
+ VarValue proven_bound( void ) const {
+  if( ( Result != kUnbounded ) && ( Result != kInfeasible ) )
+   return( NaNshift );
+  return( ( ( Result == kUnbounded ) == f_convex ) ? - INFshift
+                                                   : INFshift );
   }
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
@@ -2173,8 +3009,10 @@ public:
   * may remove from its global pool some of them (say, those that are no
   * longer feasible for it) before the next compute() updates the bundle:
   * then the dual solution, which is made with them, cannot be given. Nor
-  * can it be when, for a component, no linearization has a nonzero
-  * multiplier, as a master problem that failed leaves them. */
+  * can it be when, for a component, no diagonal linearization has a
+  * positive multiplier (only vertical ones or the lower bounds are in the
+  * base, as also a master problem that failed leaves them): there is no
+  * point to combine. */
 
  bool has_dual_solution( void ) override;
 
@@ -2186,9 +3024,29 @@ public:
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
 
- bool is_dual_feasible( void ) override {
-  return( f_global_LB > - INFshift );
-  }
+ /// true if the dual solution that get_dual_solution() gives is feasible
+ /** Besides a finite global lower bound, the residual w of the dual solution
+  * [see dual_solution_residual()] has to be zero, by any of the ways in
+  * which compute() takes \f$ z^* \f$ as such: its norm is within the
+  * tolerance of dblNZEps, the test with dbltStar (if positive) is
+  * satisfied, or over the box of the Variable w changes the value of the
+  * linearization by no more than the accuracy. In the Lagrangian case w is
+  * the violation of the relaxed constraints by the convexified solution.
+  *
+  * That \f$ z^* \f$ is zero is not enough, as the dual solution leaves out
+  * the lower bound rows of the master and is divided by the mass of the
+  * others. With a cutoff nearly tight, which is the global lower bound of
+  * the master, that mass may well be 1e-9: after kCutOff the bound is then
+  * valid, but the dual solution is feasible only by chance. A
+  * LagBFunction whose inner Solver is a LagrangianDualSolver using this one
+  * then has no linearization to give, rather than one above the function
+  * [see LagBFunction::has_linearization()]. See dblRecMPThr for a dual
+  * solution with a smaller residual.
+  *
+  * As has_dual_solution(), it has to be called after compute(), and before
+  * the master problem is changed. */
+
+ bool is_dual_feasible( void ) override;
 
 /*--------------------------------------------------------------------------*/
  /// write the "current" solution
@@ -2255,16 +3113,20 @@ public:
  /** Write the  "current" dual optimal solution in the Block. This is done
   * in two different ways for "easy" and "not easy" components:
   *
-  * - for "not easy" ones, the optimal solution of the master problem for
-  *   that component, which is a set of convex multipliers associated to
-  *   the linearizations currently in the pool, is used for forming the
-  *   "important linearization" of that component and adding them to the
-  *   corresponding linearizations pool; this is unless the optimal
-  *   aggregate linearization has been inserted in the bundle for other
-  *   reasons (making space in a full bundle), in which case the
+  * - for "not easy" ones, the optimal multipliers of the master problem
+  *   for the linearizations of that component, divided by the mass of the
+  *   diagonal ones, \f$ \lambda - \gamma_k \f$, so that the diagonal
+  *   coefficients are convex and the vertical ones conic on the same scale
+  *   [see MasterProblemBlock::get_aggregate_combination()], are used for
+  *   forming the "important linearization" of that component and adding
+  *   them to the corresponding linearizations pool; this is unless the
+  *   optimal aggregate linearization has been inserted in the bundle for
+  *   other reasons (making space in a full bundle), in which case the
   *   coefficients of the "important linearization" of that component are
-  *   just < 1 , index of the optimal aggregate linearization > (that is,
-  *   this costs nothing);
+  *   < 1 , index of the optimal aggregate linearization > and those of the
+  *   vertical linearizations of the base on the same scale (that is, this
+  *   costs nothing); with no diagonal linearization with a positive
+  *   multiplier the combination is empty [see has_dual_solution()];
   *
   * - for "easy" components, the dual solution for the dual problem that
   *   BundleSolver is solving is actually the primal optimal
@@ -2288,6 +3150,12 @@ public:
  void get_dual_solution_easy( Index k );
 
  void get_dual_solution_hard( Index k );
+
+ /// the tolerance on the masses of the rows of the aggregate
+ /** 1e-12 times the mass of all the rows of the master [see
+  * MasterProblemBlock::aggregate_mass()]. */
+
+ double aggregate_eps( void ) const;
 
 /*--------------------------------------------------------------------------*/
 
@@ -2430,6 +3298,35 @@ public:
 
  Index get_CNSCntr( void ) { return( CNSCntr ); }
 
+/*--------------------------------------------------------------------------*/
+ /// what has happened to the vertical items in the last compute()
+ /** The numbers of the two lines of the log on the vertical items [see
+  * intLogVerb], counted in the last (or current) call of compute(), which
+  * starts them from zero; regenerated is only counted with intLogVerb >= 1
+  * and a log, as it needs the coefficients of the items gone, and it is at
+  * most removed + freed + deleted + aggregates. */
+
+ struct VerticalStats {
+  long generated = 0;    ///< new vertical items
+  long regenerated = 0;  ///< of which identical to one gone before
+  long rows = 0;         ///< new items, diagonal or vertical
+  long removed = 0;      ///< vertical items removed
+  long freed = 0;        ///< vertical items freed for a new item
+  long deleted = 0;      ///< vertical items deleted by their component
+  long aggregated = 0;   ///< vertical items folded into an aggregate
+  long aggregates = 0;   ///< vertical aggregates formed
+  long full = 0;         ///< times a new item found its bundle full
+  long full_cmps = 0;    ///< components whose bundle has been found full
+  long ns_run = 0;       ///< the longest run of iterations without a move
+  long ns_run_rows = 0;  ///< the new items of its iterations
+  long ns_run_vert = 0;  ///< of which vertical
+  double max_share = 0;  ///< largest fraction of slots of vertical items
+  };
+
+ [[nodiscard]] VerticalStats get_vertical_stats( void ) const {
+  return( f_vrt );
+  }
+
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
  /// returns the predicted improvement of the model at the tentative point
 
@@ -2493,7 +3390,7 @@ public:
 /*--------------------------------------------------------------------------*/
 
  [[nodiscard]] int get_dflt_int_par( idx_type par ) const override {
-  static const std::array< int , 27 > dflt_int_par = {
+  static const std::array< int , 34 > dflt_int_par = {
     10 ,  // intBPar1
    100 ,  // intBPar2
      1 ,  // intBPar3
@@ -2510,9 +3407,9 @@ public:
      0 ,  // intTrgtMng
      0 ,  // intMPStbl (default value is Proximal)
      0 ,  // intMPPrimal (default value is dual)
-     2 ,  // intRstAlg, default value:
-          // RstAlg = 0  -  reset algorithmic parameters
-          // RstCrr = 1  -  set current point to using values of the Variable
+    10 ,  // intRstAlg = RstCrr (2) + RstShf (8): algorithmic parameters
+          // reset, current point from the values of the Variable, bounds
+          // kept through a change known in an interval
      0 ,  // intMPV2Form (default value is displacement form)
      1 ,  // intMPHScaling (default value is the local row scaling)
      5 ,  // intMaxLevelNR
@@ -2522,7 +3419,13 @@ public:
      0 ,  // intIntVars (default value is integrality ignored)
      0 ,  // intXtrLife (default value is the age of the other items)
      0 ,  // intXtrOnNS (default value is extra items at every evaluation)
-     0    // intMPFixQuad (default value is t in the quadratic term)
+     0 ,  // intMPFixQuad (default value is t in the quadratic term)
+     0 ,  // intMPAlphaRef (default value is constants always shifted)
+     0 ,  // intBoxLB (default value is the Hölder bound)
+     0 ,  // intPoolSep (default value is no separation from the pools)
+     0 ,  // intTScale (default value is absolute t parameters)
+     0 ,  // intIncrOrder (default value is round-robin)
+     0    // intVrtMng (default value is vertical items as diagonal ones)
      };
 
   if( ( par >= intLastParCDAS ) && ( par < intLastBndSlvPar ) )
@@ -2534,7 +3437,7 @@ public:
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
 
  [[nodiscard]] double get_dflt_dbl_par( idx_type par ) const override {
-  static const std::array< double , 27 > dflt_dbl_par = {
+  static const std::array< double , 33 > dflt_dbl_par = {
    0 ,      // dblNZEps
    1e+2 ,   // dbltStar
    0 ,      // dblMinNrEvls
@@ -2545,7 +3448,7 @@ public:
    10 ,     // dblmxIncr
    1.5 ,    // dblmnIncr
    0.1 ,    // dblmxDecr
-   0.66 ,   // dblmmDecr
+   0.66 ,   // dblmnDecr
    1e+6 ,   // dbltMaior
    1e-6,    // dbltMinor
    1 ,      // dbltInit
@@ -2561,7 +3464,13 @@ public:
    0.3 ,    // dbltSPar4
    0 ,      // dbltEmpty (default value is dbltMinor)
    0 ,      // dblIntFeasTol
-   0        // dblMPXRefTol
+   0 ,      // dblMPXRefTol
+   0.5 ,    // dblPoolSepTol
+   1 ,      // dblRecMPThr (default value is never)
+   0 ,      // dblIncrPred
+   1 ,      // dbltSPar5
+   Inf< double >() ,  // dblCutOffGap
+   0.5      // dblMPAcc
    };
 
   if( ( par >= dblLastParCDAS ) && ( par < dblLastBndSlvPar ) )
@@ -2662,7 +3571,13 @@ public:
    { "intIntVars" , BundleSolver::intIntVars } ,
    { "intXtrLife" , BundleSolver::intXtrLife } ,
    { "intXtrOnNS" , BundleSolver::intXtrOnNS } ,
-   { "intMPFixQuad" , BundleSolver::intMPFixQuad }
+   { "intMPFixQuad" , BundleSolver::intMPFixQuad } ,
+   { "intMPAlphaRef" , BundleSolver::intMPAlphaRef } ,
+   { "intBoxLB" , BundleSolver::intBoxLB } ,
+   { "intPoolSep" , BundleSolver::intPoolSep } ,
+   { "intTScale" , BundleSolver::intTScale } ,
+   { "intIncrOrder" , BundleSolver::intIncrOrder } ,
+   { "intVrtMng" , BundleSolver::intVrtMng }
    };
 
   const auto it = int_pars_map.find( name );
@@ -2703,7 +3618,13 @@ public:
    { "dbltSPar4" , BundleSolver::dbltSPar4 } ,
    { "dbltEmpty" , BundleSolver::dbltEmpty } ,
    { "dblIntFeasTol" , BundleSolver::dblIntFeasTol } ,
-   { "dblMPXRefTol" , BundleSolver::dblMPXRefTol }
+   { "dblMPXRefTol" , BundleSolver::dblMPXRefTol } ,
+   { "dblPoolSepTol" , BundleSolver::dblPoolSepTol } ,
+   { "dblRecMPThr" , BundleSolver::dblRecMPThr } ,
+   { "dblIncrPred" , BundleSolver::dblIncrPred } ,
+   { "dbltSPar5" , BundleSolver::dbltSPar5 } ,
+   { "dblCutOffGap" , BundleSolver::dblCutOffGap } ,
+   { "dblMPAcc" , BundleSolver::dblMPAcc }
    };
 
   const auto it = dbl_pars_map.find( name );
@@ -2762,14 +3683,15 @@ public:
 
  [[nodiscard]] const std::string & int_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 27 > int_pars_str = {
+  static const std::array< std::string , 34 > int_pars_str = {
    "intBPar1" , "intBPar2" , "intBPar3" , "intBPar4" , "intBPar6" ,
    "intBPar7" , "intMnSSC" , "intMnNSC" , "inttSPar1" , "intMaxNrEvls" ,
    "intDoEasy" , "intWZNorm" , "intFrcLstSS" , "intTrgtMng" ,
    "intMPStbl" , "intMPPrimal" , "intRstAlg" , "intMPV2Form" ,
    "intMPHScaling" , "intMaxLevelNR" , "intCmpAggrSeed" , "intCmpAggrRule" ,
    "intTDisc" , "intIntVars" , "intXtrLife" , "intXtrOnNS" ,
-   "intMPFixQuad" };
+   "intMPFixQuad" , "intMPAlphaRef" , "intBoxLB" , "intPoolSep" ,
+   "intTScale" , "intIncrOrder" , "intVrtMng" };
 
   if( ( idx >= intLastParCDAS ) && ( idx < intLastBndSlvPar ) )
    return( int_pars_str[ idx - intBPar1 ] );
@@ -2781,13 +3703,15 @@ public:
 
  [[nodiscard]] const std::string & dbl_par_idx2str( idx_type idx )
   const override {
-  static const std::array< std::string , 27 > dbl_pars_str = {
+  static const std::array< std::string , 33 > dbl_pars_str = {
    "dblNZEps" , "dbltStar" , "dblMinNrEvls" , "dblBPar5" , "dblm1" ,
    "dblm2" , "dblm3" , "dblmxIncr" , "dblmnIncr" , "dblmxDecr" ,
    "dblmnDecr" , "dbltMaior" , "dbltMinor" , "dbltInit" , "dbltSPar2" ,
    "dbltSPar3" , "dblLStabM" , "dblLStabDlt" , "dblLStabIncr" ,
    "dblLStabSmall" , "dblCmpAggr" , "dblIncrCost" , "dblIntRad" ,
-   "dbltSPar4" , "dbltEmpty" , "dblIntFeasTol" , "dblMPXRefTol" };
+   "dbltSPar4" , "dbltEmpty" , "dblIntFeasTol" , "dblMPXRefTol" ,
+   "dblPoolSepTol" , "dblRecMPThr" , "dblIncrPred" , "dbltSPar5" ,
+   "dblCutOffGap" , "dblMPAcc" };
 
  if( ( idx >= dblLastParCDAS ) && ( idx < dblLastBndSlvPar ) )
    return( dbl_pars_str[ idx - dblLastParCDAS ] );
@@ -2824,7 +3748,7 @@ public:
  [[nodiscard]] const std::string & vstr_par_idx2str( idx_type idx )
   const override {
   static const std::array< std::string , 6 > vstr_pars_str = { "vstrCmpCfg" ,
-   "vstr_C05_SPAR_Names" , "vstr_C05_SPAR_Vals " , "vstr_C05_EI_SPAR_Names" ,
+   "vstr_C05_SPAR_Names" , "vstr_C05_SPAR_Vals" , "vstr_C05_EI_SPAR_Names" ,
    "vstr_C05_EI_SPAR_Vals" , "vstrNoEasy" };
 
   if( ( idx >= vstrLastParCDAS ) && ( idx < vstrLastBndSlvPar ) )
@@ -2997,7 +3921,10 @@ public:
  /// returns D*_{factor}( z* ), the conjugate of the stabilizing term at z*
  /** Returns MasterPB::get_conjugate_stabilization( factor ), i.e.,
   * ( factor / 2 ) * || z* ||_2^2, or factor * || z* ||_1 with the trust
-  * region; returns 0 if MasterPB is not yet available. */
+  * region, z* the normalized aggregate in both forms: Delta* is Sigma*
+  * plus the value at the step scale t~ of the master, t under the trust
+  * region [see MasterProblemBlock::get_step_scale()]. Returns 0 if MasterPB
+  * is not yet available. */
 
  VarValue read_DStart( double factor ) const {
   if( MasterPB )
@@ -3112,8 +4039,7 @@ public:
   *   solved to optimality: its Solver is asked to stop at the first point
   *   whose value is below the one of \f$ \bar{x} \f$ by more than
   *   \f$ \varepsilon \f$, which then has \f$ v^* < - \varepsilon \f$
-  *   and is the trial point [see
-  *   MasterProblemBlock::set_improvement_cutoff()], so that it is solved to
+  *   and is the trial point [see integer_master()], so that it is solved to
   *   optimality only when the centre is optimal in its region;
   *
   * - if \f$ v^* \geq - \varepsilon \f$, i.e., the stabilized master sees
@@ -3190,11 +4116,14 @@ public:
   *   F^{lev} \, , \, x \in X \, , \, x_J \in \mathbb{Z} \} \; ,
   * \f]
   * whose point is the next trial point. The level is
-  * \f$ F^{lev} = F( \bar{x} ) - \max \{ \varepsilon , m_l \Delta \} \f$,
-  * with \f$ \Delta \f$ the gap between \f$ F( \bar{x} ) \f$ and the lower
-  * bound and \f$ m_l \f$ = dblLStabM, and it is moved only when the upper
-  * bound decreases by more than \f$ \varepsilon \f$ or the last level
-  * set was empty, as in (19) of the paper; an empty level set makes
+  * \f$ F^{lev} = F( \bar{x} ) - \max \{ \varepsilon ,
+  * ( 1 - m_l ) \Delta \} \f$, with \f$ \Delta \f$ the gap between
+  * \f$ F( \bar{x} ) \f$ and the lower bound and \f$ m_l \f$ = dblLStabM,
+  * i.e., at the fraction \f$ m_l \f$ of the gap above the lower bound as
+  * in the continuous level method; it is (19) of the paper with its
+  * \f$ \alpha \f$ set to \f$ 1 - m_l \f$, and it is moved only when the
+  * upper bound decreases by more than \f$ \varepsilon \f$ or the last
+  * level set was empty; an empty level set makes
   * \f$ F^{lev} \f$ the new lower bound, and the method stops when the gap
   * is at most \f$ \varepsilon \f$ = max_error(), which has to be positive
   * since a level can never prove that it is the optimal value. Since each
@@ -3322,13 +4251,124 @@ public:
  /// solve the Master Problem with integer Variable and proximal parameter tm
  /** Solves the Master Problem of integer_direction() with proximal parameter
   * \p tm, Inf< double >() giving the cutting-plane master, and on success
-  * reads vStar; returns the status of MasterProblemBlock::solve_master(),
-  * kOK for a kCutOff at a point that reaches the improvement cutoff, which
-  * is better than the centre, while a kCutOff of a dblUpCutOff given to
-  * the Solver of the master, with or without a point, is returned as it
-  * is, with vStar not read. */
+  * reads vStar; returns the status of solve_master_problem(), kOK for a
+  * kCutOff at a point that reaches the improvement cutoff, which is better
+  * than the centre, while a kCutOff of a dblUpCutOff given to the Solver of
+  * the master, with or without a point, is returned as it is, with vStar
+  * not read. */
 
  int integer_master( double tm );
+
+/*--------------------------------------------------------------------------*/
+ /// the Solver of the Master Problem, nullptr if there is none
+
+ [[nodiscard]] Solver * master_solver( void ) const;
+
+/*--------------------------------------------------------------------------*/
+ /// the time limit that \p f had when compute() started
+ /** Returns the dblMaxTime of \p f, the Solver of the Master Problem or a
+  * component, as it was before this call of compute() changed it, and
+  * remembers it for restore_time_limits(). */
+
+ double own_time_limit( ThinComputeInterface & f );
+
+/*--------------------------------------------------------------------------*/
+ /// give \p f the smaller of \p left and of its own time limit
+ /** Has the next compute() of \p f, the Solver of the Master Problem or a
+  * component, take no more than the time \p left to this call of compute(),
+  * nor than the time limit that \p f has of its own, if shorter. */
+
+ void limit_time( ThinComputeInterface & f , double left );
+
+/*--------------------------------------------------------------------------*/
+ /// give back their own time limit to those that limit_time() has changed
+
+ void restore_time_limits( void );
+
+/*--------------------------------------------------------------------------*/
+ /// give the Solver of the Master Problem the accuracies it has to have
+ /** Sets dblAbsAcc and dblFAccSol of the Solver of the MasterProblemBlock,
+  * if any, as dblMPAcc says, out of max_error() and of the tightenings done
+  * by tighten_master(). The values that the Solver has been given by others
+  * are kept, since what is set here depends on them each time. */
+
+ void set_master_accuracy( void );
+
+/*--------------------------------------------------------------------------*/
+ /// solve the Master Problem with the accuracy it has to have
+ /** Calls set_master_accuracy(), gives \p cutoff to the Solver of the
+  * Master Problem as its dblLwCutOff (- INF, none, if one had been given
+  * before), calls its compute() and has it write its solution, and the dual
+  * one if needed, in the MasterProblemBlock, saving that of the easy
+  * components. The solution is there if the status returned is
+  *
+  * - kOK or kLowPrecision;
+  *
+  * - kCutOff, provided that the Solver has a feasible one.
+  *
+  * Any other status is that of the Solver, or kError if it says that it has
+  * a solution and this is infeasible or cannot be read. */
+
+ int solve_master_problem( double cutoff = - INFshift );
+
+/*--------------------------------------------------------------------------*/
+ /// whether the Master Problem is too inexact for the step to be decided
+ /** To be called before the oracles are, with the solution of the Master
+  * Problem read. Let v be the value of the model at Lambda1 and gamma the
+  * error of the Master Problem, i.e., how much the value at d* of its primal
+  * objective, with v in it, is above that of its dual. This is measured as
+  * the sum of
+  *
+  * - f_mp_gap, the gap between the bounds that the Solver gives;
+  *
+  * - f_mp_viol, by how much v is above what the solution says that it is,
+  *   since the linearizations are violated, without the gap that is a part
+  *   of this difference in the dual form.
+  *
+  * If gamma is at most dblMPAcc * Delta*, then v is negative
+  * enough for the oracles to be able to decide the step, if they are
+  * accurate enough, which is what is left to them. It is also enough that
+  * gamma is at most the same fraction of max_error() * t_ratio(), what
+  * Delta* is about when the BundleSolver stops.
+  *
+  * The pure level Master Problem also has to give at least 1 - dblMPAcc
+  * times the decrease that the level asks for, while f_mp_gap is taken as
+  * zero, since it is that of a squared distance. */
+
+ [[nodiscard]] bool master_inexact( void );
+
+/*--------------------------------------------------------------------------*/
+ /// have the Master Problem solved more accurately
+ /** To be called if master_inexact(), to tighten what is responsible for
+  * that: the feasibility tolerance of the Solver of the Master Problem,
+  * divided by 10 until the end of compute(), its dblAbsAcc, or both. Returns
+  * false if there is no point in solving the Master Problem again: dblMPAcc
+  * is 0, the Solver does not accept any tighter value, or an error as small
+  * as required has already been found to be out of its reach. */
+
+ bool tighten_master( void );
+
+/*--------------------------------------------------------------------------*/
+ /// how small t is w.r.t. tStar: min{ 1 , t / | tStar | }
+ /** Where t is the parameter of the step, that of the proximal Master
+  * Problem that has the same d* [see MasterProblemBlock::get_step_scale()].
+  * With a t smaller than | tStar | the Delta* of the step is smaller than
+  * the one of the stopping test, by this factor at most. */
+
+ [[nodiscard]] double t_ratio( void ) const {
+  const double ts = std::abs( tStar );
+  return( f_t_step < ts ? f_t_step / ts : 1.0 );
+  }
+
+/*--------------------------------------------------------------------------*/
+ /// what the oracles may use of the decrease that the step is to give
+ /** The margin between the two targets of the step, m2 - | m1 | [see dblm1
+  * and dblm2], less the fraction dblMPAcc of it that is left to the error of
+  * the Master Problem, although never less than one tenth. */
+
+ [[nodiscard]] double oracle_share( void ) const {
+  return( ( m2 - std::abs( m1 ) ) * ( 1 - std::min( MPAcc , 0.9 ) ) );
+  }
 
 /*--------------------------------------------------------------------------*/
  /// move Lambda1 into the Variable and compute the bounds there
@@ -3415,15 +4455,46 @@ public:
  /*-------------------------------------------------------------------------*/
 
  bool UsesLevelStabilization( void ) const {
-  return( MPStbl == MasterProblemBlock::kLevel ||
-          ( MPStbl == MasterProblemBlock::kDoublyStabilized &&
+  return( master_stabilization() == MasterProblemBlock::kLevel ||
+          ( master_stabilization() == MasterProblemBlock::kDoublyStabilized &&
             ! f_tdisc_done ) );
   }
 
  /*-------------------------------------------------------------------------*/
 
  bool UsesPureLevelStabilization( void ) const {
-  return( MPStbl == MasterProblemBlock::kLevel );
+  return( master_stabilization() == MasterProblemBlock::kLevel );
+  }
+
+/*--------------------------------------------------------------------------*/
+ /// whether the pure level master is in fact a proximal one
+ /** With some easy component not scaled by lambda the dual master has
+  * lambda fixed to 1, and under the pure level its level row has the
+  * multiplier 1 + r whatever the level is [see
+  * MasterProblemBlock::is_lambda_fixed()]: the master is the proximal one
+  * with the step scale t ( 1 + r ), which no level makes empty, so that
+  * its aggregate, of mass at least 1, is read as that of a proximal master
+  * by the stopping test and by the global lower bound, and a null step
+  * that does not change it is followed by the noise reduction of the
+  * proximal master, which increases t. The level changes nothing in it:
+  * the first finite one stays in the master, and it is neither updated
+  * after a step nor installed again. */
+
+ bool LevelIsProximal( void ) const {
+  return( UsesPureLevelStabilization() && MasterPB &&
+          MasterPB->is_lambda_fixed() );
+  }
+
+/*--------------------------------------------------------------------------*/
+ /// the stabilization the Master Problem is built with
+ /** That of intMPStbl, except with every component easy and not to be
+  * evaluated [see NrExact()], when the Master Problem is the problem itself
+  * and has no stabilization (MasterProblemBlock::kNone). */
+
+ [[nodiscard]] MasterProblemBlock::stabilization_type
+  master_stabilization( void ) const {
+  return( ( NrEasy > 0 ) && ( NrExact() == NrFi )
+          ? MasterProblemBlock::kNone : MPStbl );
   }
 
 /*--------------------------------------------------------------------------*/
@@ -3436,9 +4507,9 @@ public:
   * MasterProblemBlock::has_trust_region()]; 0 for the other ones. */
 
  [[nodiscard]] VarValue trust_region_radius( void ) const {
-  if( MPStbl == MasterProblemBlock::kNone )
+  if( master_stabilization() == MasterProblemBlock::kNone )
    return( INFshift );
-  return( MPStbl == MasterProblemBlock::kTrustRegion ? t : 0 );
+  return( master_stabilization() == MasterProblemBlock::kTrustRegion ? t : 0 );
   }
 
  /*-------------------------------------------------------------------------*/
@@ -3457,7 +4528,14 @@ public:
   * components included, being in the level constraint; it can be empty,
   * either because of the level, which relaxing the level tells apart, or
   * because of the easy region, which shows up as above. Without
-  * stabilization none of this holds, and the answer is always taken.
+  * stabilization none of this holds, and the answer is always taken for an
+  * empty master; an unbounded cutting-plane master may instead be so
+  * because of the cutting-plane models of the hard components, which prove
+  * nothing on f, and FormD() believes it only if the master solved again
+  * in a bounded box around the centre, which bounds those models but not a
+  * direction of the easy components with A v = 0, is still unbounded
+  * (with all the components easy the master is the problem itself, and it
+  * is always believed).
   * Two cases are excluded by FormD() even when this returns true: a master
   * that follows a failure of the master Solver in the same call, which is
   * the same error in disguise, and a master solved with an empty bundle,
@@ -3467,7 +4545,7 @@ public:
 
  bool easy_says_it( void ) const {
   const bool stabilized =
-   ( MPStbl != MasterProblemBlock::kNone ) &&
+   ( master_stabilization() != MasterProblemBlock::kNone ) &&
    ( UsesLevelStabilization() || ( t < INFshift ) );
   return( f_easy_first_MP || ( ! stabilized ) );
   }
@@ -3568,8 +4646,39 @@ public:
 
  void record_level_lower_bound( VarValue lb );
 
+ /// removes the level row of the doubly stabilized master
+ /** The master becomes the proximal one until the level is installed
+  * again, which is nearer to the value at the centre by the factor
+  * dblLStabM of Delta; the cutoff as the global lower bound of the master
+  * goes as well, since the level clamped at it would have the same side
+  * as its row. */
+
+ void drop_ds_level( void );
+
+ /// true if the level that the master said empty is not
+ /** The Solver of the master may say the level empty when it is not, and
+  * an empty level is taken as a lower bound on the function [see
+  * record_level_lower_bound()]. If the function has been found to be below
+  * the level at some point, by more than the accuracy, the level is not
+  * empty. Otherwise, the master is solved without the level row
+  * (the proximal one under #kLevel, whose initial objective is restored),
+  * and if the model at its step is at most the level, plus the accuracy,
+  * the level is not empty. Then the master stays without it under
+  * #kDoublyStabilized [see drop_ds_level()], and the level row is back,
+  * and its objective under #kLevel, otherwise. */
+
+ bool level_refuted( void );
+
  /// One master attempt; FormD() repeats it after a bounded level restart.
  void FormD_once( void );
+
+ /// gives the master the global lower bounds of the components
+ /** Reads the global lower bound of each component that is not easy [see
+  * C05Function::get_global_lower_bound()] and gives the master those that
+  * have changed, before it is solved: by FormD_once() in the continuous
+  * method and by integer_direction() in the integer one. */
+
+ void component_lower_bounds( void );
 
  /// Invalidate an unusable aggregate and request a fresh proximal probe.
  void recover_level_master( const char * reason );
@@ -3647,15 +4756,85 @@ public:
  virtual Index InnerLoop( bool extrastep = false , bool all = false );
 
 /*--------------------------------------------------------------------------*/
+ /// whether bit 2 of intFrcLstSS computes the centre after done calls
+ /** Tells whether, after done calls to compute(), bit 2 of intFrcLstSS
+  * computes at the stability centre the components whose value there is
+  * not known: not at the first call, not with bit 2 of intRstAlg and not
+  * with integer Variable. */
+
+ bool reevaluates_centre( Index done ) const;
+
+/*--------------------------------------------------------------------------*/
+ /// computes at the centre the components whose value there is not known
+ /** Bit 2 of intFrcLstSS: each non-easy component k with UpFiLmb[ k ] ==
+  * +INF is computed once at the stability centre by InnerLoop( true ), with
+  * no time limit, the accuracy dblRelAcc and no cutoff, and if the value of
+  * the centre is then known it becomes the reference value [see
+  * GotoLambda()]. The time and the evaluations are added to tot_time and
+  * tot_NrEvls. Returns false, with Result set to kError or kUnbounded, if
+  * compute() has to stop. */
+
+ bool reevaluate_centre( double & tot_time , long & tot_NrEvls );
+
+/*--------------------------------------------------------------------------*/
  /* Tells whether what InnerLoop() has gathered after evaluating component
   * wFi guarantees that the Master Problem changes, i.e., whether the SS or
-  * the NS condition holds, so that InnerLoop() may stop: insrtd tells
+  * the NS condition holds, so that InnerLoop() may stop: f_insrtd tells
   * whether any component has inserted something in the bundle so far, and
   * got whether wFi has. With integer Variable the NS condition is also that
   * the linearization of wFi is above the value the master gives wFi at its
   * point, which cuts the point away [see integer_trial_point()]. */
 
- bool MP_changes( Index wFi , bool insrtd , bool got ) const;
+ bool MP_changes( Index wFi , bool got ) const;
+
+/*--------------------------------------------------------------------------*/
+ /* Separation from the global pools at the trial point [see intPoolSep],
+  * after PrepareLambda1() and before InnerLoop(): the rows of each hard
+  * component that are in its global pool and not in the bundle are valued
+  * at the trial point, and the largest diagonal one (with bit 2, for a
+  * group, the sum of the largest ones of its members) enters the bundle if
+  * it exceeds the model value of the component by more than
+  * dblPoolSepTol * mu / H, mu being the distance of the lower estimate of
+  * the function from the null-step target and H the number of hard
+  * components; the lower estimate of the component becomes its value. The
+  * most violated vertical one enters as well. Returns true if InnerLoop()
+  * is not to be called: with bit 1, when a vertical row has entered or the
+  * rows that have entered prove the null step. */
+
+ bool pool_separation( void );
+
+ /* The value at the current values of the active ColVariable of f of the
+  * linearization name in the global pool of f, in the convex-min sense of
+  * the solver and without the weight of the component. */
+
+ double pool_row_value( C05Function * f , Index name ,
+                        const std::vector< double > & x );
+
+ /* The values of the active ColVariable of f, in the order of f. */
+
+ static void active_values( C05Function * f , std::vector< double > & x );
+
+ /* What intBPar7 & 3 says of the global pool, save that with intPoolSep
+  * the removals are soft and the free slots are used first [see
+  * intBPar7]. */
+
+ int pool_mode( void ) const {
+  return( ( PoolSep && ( ( BPar7 & 3 ) >= 2 ) ) ? 0 : ( BPar7 & 3 ) );
+  }
+
+ /* The state of dblIncrPred and intIncrOrder at a trial point:
+  * incr_start() is called when the inner loop starts, incr_record() after
+  * the first evaluation of component k at the trial point, with the
+  * increase dlw of its lower estimate and the seconds sec it took (< 0 if
+  * not measured), and incr_continue() tells whether a null step shown on
+  * part of the components is deferred because the value predicted for f
+  * at the trial point is still that of a serious step. */
+
+ void incr_start( void );
+
+ void incr_record( Index k , double dlw , double sec );
+
+ [[nodiscard]] bool incr_continue( void ) const;
 
 /*--------------------------------------------------------------------------*/
  /* Computes Fi[ wFi ]( Lambda1 ). In the "default mode", where getgi == true,
@@ -3711,6 +4890,32 @@ public:
  // Set the component-specific string parameters, if any
 
  void SetupFiStrPar( Index wFi );
+
+/*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
+ /* Gives component wFi its lower estimate at the point (the value of the
+  * model there, at least) as the estimate of its value, when it is one
+  * [see set_par( int )]. */
+
+ void SetupFiEstimate( Index wFi );
+
+/*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
+ /* The global lower bound of the master (LowerBound, TrueLB and the bound
+  * row) out of that of the Block and of the estimate of this compute()
+  * [see set_value_estimate()], the larger of the two; FormD() calls it
+  * before each master problem. */
+
+ void update_global_LB( void );
+
+/*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
+ /* Called at the start of compute() when an estimate of a previous one,
+  * whose end below the function was L, has been the global lower bound of
+  * the master [see f_est_LB_in]: the bounds proved with L in the master
+  * are bounds on max{ f , L }, and those within the accuracy of L
+  * (f_global_LB, the bounds of the level) are dropped, while those clearly
+  * above or below it, which hold for f, are kept; then the global lower
+  * bound is made anew without L [see update_global_LB()]. */
+
+ void forget_estimate_bounds( VarValue L );
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
  /* Prepares component wFi for computation on Lambda1 by setting the
@@ -3886,14 +5091,30 @@ public:
   }
 
 /*--------------------------------------------------------------------------*/
- /* Move the current point to Lambda1. */
+ /* Move the current point to Lambda1. The master problem gets it later, see
+  * set_master_reference(). */
 
  void GotoLambda1( void );
 
 /*--------------------------------------------------------------------------*/
- /* Ensure that the linearization errors agree with the current point.  */
+ /* Ensure that the linearization errors agree with the current point; the
+  * master problem gets the new values later, see set_master_reference().  */
 
  void GotoLambda( void );
+
+/*--------------------------------------------------------------------------*/
+ /* Give the master problem the stability centre and the values of the hard
+  * components there and, if with_t == true and t has changed since the last
+  * master, also t, so that what depends on both is only written once.
+  *
+  * GotoLambda1() and GotoLambda() only record in f_ref_due that this has to
+  * be done, as nothing needs it before the next master is solved: this is
+  * done by FormD_once(), when t is final, or when the main loop ends.
+  * Whatever reads the linearization errors, or anything else of the master
+  * problem that depends on the stability centre, in between must call this
+  * first if f_ref_due == true. */
+
+ void set_master_reference( bool with_t = false );
 
 /*--------------------------------------------------------------------------*/
  /* Ensure that the linearization errors of the component k; if k >= NrFi,
@@ -3907,11 +5128,66 @@ public:
  void SimpleBStrat( void );
 
 /*--------------------------------------------------------------------------*/
+ /* Whether the vertical items out of base are kept rather than removed for
+  * age [see intVrtMng], as the trust region always does. */
+
+ bool keeps_vertical( void ) const {
+  return( ( VrtMng >= 1 ) || ( trust_region_radius() > 0 ) );
+  }
+
+/*--------------------------------------------------------------------------*/
+ /* The hash of the coefficients g[ 0 .. n - 1 ] of a vertical item of
+  * component k, the same for two items that are identical element-wise
+  * [see VerticalStats::regenerated]. */
+
+ std::size_t vertical_hash( Index k , const VarValue * g , Index n ) const;
+
+/*--------------------------------------------------------------------------*/
+ /* The hash of the coefficients of the vertical linearization in position
+  * i of the global pool of component k, as vertical_hash() above. */
+
+ std::size_t vertical_hash( Index k , Index i );
+
+/*--------------------------------------------------------------------------*/
+ /// how a vertical item leaves the bundle [see vertical_gone()]
+
+ enum vertical_exit { eVrtRemoved = 0 , eVrtFreed , eVrtDeleted ,
+                      eVrtFolded };
+
+/*--------------------------------------------------------------------------*/
+ /* Counts the vertical item i, which is leaving the bundle as how says (a
+  * folded one is counted with its aggregate), and with intLogVerb >= 1
+  * adds to those gone the hash of its coefficients recorded when it has
+  * entered the bundle; nothing if i is diagonal or not in the bundle. It
+  * is called while i is still in the master problem. */
+
+ void vertical_gone( Index i , vertical_exit how );
+
+/*--------------------------------------------------------------------------*/
+ /* Closes the counts of the vertical items for the iteration that has just
+  * ended, if any [see VerticalStats]. */
+
+ void close_vertical_iteration( void );
+
+/*--------------------------------------------------------------------------*/
  /* Compute the value of \beta_h for the given component, i.e., which
   * fraction of the total expected decrease is expected from that specific
   * component. */
 
  double BetaK( Index wFi );
+
+/*--------------------------------------------------------------------------*/
+ /* Compute the denominator of the formula of BetaK() selected by bits 5-
+  * of intTrgtMng at the current trial point, <= 0 for the uniform one. */
+
+ void compute_BetaK_den( void );
+
+/*--------------------------------------------------------------------------*/
+ /* The average seconds of an evaluation of component k [see intIncrOrder],
+  * the mean of those of the components at the start of the inner loop if
+  * k has none, 1 if no component has one. */
+
+ [[nodiscard]] double incr_cost( Index k ) const;
 
 /*--------------------------------------------------------------------------*/
 
@@ -3952,6 +5228,52 @@ public:
 /*--------------------------------------------------------------------------*/
 
  void compute_NrmZFctr( void );
+
+/*--------------------------------------------------------------------------*/
+ /// writes in \p tg the gradient of the 0-th component plus, if \p rows,
+ /// one linearization of each hard component
+ /** Returns false, leaving \p tg undefined, if \p rows and some hard
+  * component has no linearization (no diagonal one if \p diag). With
+  * \p diag the linearization of each component is its diagonal one in the
+  * bundle with the smallest linearization error, otherwise the first one
+  * in its global pool. tg has NumVar entries. */
+
+ bool full_subgradient( std::vector< VarValue > & tg , bool rows ,
+                        bool diag );
+
+/*--------------------------------------------------------------------------*/
+ /// reads into f_rho0 the rho of the quadratic 0-th component f_qf
+ /** f_rho0[ i ] = 2 q_i, q_i the quadratic coefficient of the i-th Variable
+  * of f_qf, for a convex f, and - 2 q_i for a concave one, which is
+  * minimized as - f; throws std::logic_error if some of them is negative.
+  * Called by set_Block() and by every change of the coefficients of f_qf,
+  * after which compute() gives them to the master [see
+  * MasterProblemBlock::set_zeroth_quadratic()]. */
+
+ void read_zeroth_quadratic( void );
+
+/*--------------------------------------------------------------------------*/
+ /// writes in v_qf2global where the Variable of f_qf are in Lambda
+ /** Called by process_outstanding_Modification() after Variable have been
+  * added to or removed from Lambda, which may move them, before
+  * read_zeroth_quadratic() reads their rho; throws std::logic_error if one
+  * of them is not in Lambda. */
+
+ void map_zeroth_quadratic( void );
+
+/*--------------------------------------------------------------------------*/
+ /// computes the reference value of t [see intTScale]
+ /** Called by FormD_once() when every hard component has a diagonal
+  * linearization; changes f_t_ref, the effective parameters and, unless
+  * f_t_abs, multiplies the t-valued state by the ratio of the new
+  * f_t_ref to the old one. */
+
+ void update_t_ref( void );
+
+/*--------------------------------------------------------------------------*/
+ /// sets tInit, tMinor, tMaior, tEmpty and tStar from f_t_par and f_t_ref
+
+ void apply_t_scale( void );
 
 /*--------------------------------------------------------------------------*/
  /** Concave functions to be maximised are sneakily turned into convex
@@ -4006,6 +5328,17 @@ public:
  bool FindNext( void );
 
 /*--------------------------------------------------------------------------*/
+ /** Tells whether component k may be evaluated (again) at this trial point,
+  * as FindNext() requires. */
+
+ [[nodiscard]] bool eligible( Index k ) const;
+
+/*--------------------------------------------------------------------------*/
+ /** As FindNext(), with the order of intIncrOrder == 1. */
+
+ bool FindNextOrdered( void );
+
+/*--------------------------------------------------------------------------*/
  /// method implementing the short-term t-strategies
  /** The method is called after a SS if inttSPar1 & 1 and after a NS if
   * tSPar1 & 2 and should return a proposed new value for t using only
@@ -4031,6 +5364,17 @@ public:
  double Heuristic4( void );
 
  double Heuristic5( void );
+
+/*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
+/** The t proposed at a NS by Kiwiel's proximity control [see bit 11 of
+ * inttSPar1]: the minimizer t tau* of the quadratic in the fraction tau of
+ * the step with value 0 and slope v* in 0 and value DeltaFi in 1, i.e.,
+ * \f[
+ *   t \, \tau^* = t \, \frac{ - v^* }{ 2 ( \Delta f - v^* ) } ;
+ * \f]
+ * t itself if v* is not finite and negative. */
+
+ double KiwielT( void );
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
 /** The heuristics make use of data about the newly obtained aggregate
@@ -4107,6 +5451,7 @@ public:
  double tSPar2;     ///< double parameter for long-term t-strategy
  double tSPar3;     ///< double parameter for small heuristic t changes
  double tSPar4;     ///< double parameter of the cosine t-heuristic
+ double tSPar5;     ///< factor of the gate of Kiwiel's control at a NS
  double tEmpty;     ///< t of the master problem while the bundle is empty
 
  int DoEasy;        ///< how "easy" components are managed [see intDoEasy]
@@ -4189,6 +5534,10 @@ public:
                        * Lambda, e.g. with increasing precision */
  bool tHasChgd;       ///< true if t has changed since the last MP
 
+ bool f_ref_due = false;  /**< true if the stability centre, or the values
+                           * there, have changed but the master problem has
+                           * not been told [see set_master_reference()] */
+
  char MPchgs;         ///< nonzero if we can prove no cycling will occur
                       /**< MPchgs == 1 means that the conditions for
                        * ensuring that no cycle will occur have been found
@@ -4205,6 +5554,20 @@ public:
  * Zvalid[ k ] == false and whisZ[ k ] < INF, then Z[ k ] had been previously
  * stored in position whisZ[ k ], but the master problem has been re-solved
  * since and therefore Z[ k ] is no longer current. */
+
+ std::vector< LinearCombination > ZVert;
+ /**< ZVert[ k ] holds the pairs ( name in the bundle , coefficient ) of the
+  * vertical items in the base of the master that formed Z[ k ], their
+  * multipliers divided by the mass of the diagonal ones, as the dual
+  * solution has them [see get_dual_solution_hard()]; meaningful only while
+  * Zvalid[ k ], an item leaving the bundle leaving it too. */
+
+ std::vector< bool > Zformed;  /**< Zformed[ k ] == true if an aggregate
+                                * of component k other than Z[ k ] has been
+ * formed since the last master problem, i.e., a vertical one or a single
+ * item in the combination kept as it is; like Zvalid[ k ], it means that
+ * the aggregate of the iteration is already in the bundle [see
+ * BStrategy()]. */
 
  Subset whisG1;    ///< "representative subgradient" for each component
                    /**< whisG1[ k ] is the first subgradient inserted in the
@@ -4230,15 +5593,17 @@ public:
  *         not be ideal but there is not much else we can do.
  * NOTE 4: A component k s.t. whisG1[ k ] < InINF && CurrNrEvls[ k ] == 0
  *         has not been compute()-d in the latest InnerLoop and therefore
- *         its contribution to ScPr1 and Alfa1 (see below) must be added
- *         separately, as it has not inside InnerLoop(). */
+ *         its contribution to ScPr1 (see below) must be added separately,
+ *         as it has not inside InnerLoop(); it gives none to Alfa1. */
 
  Vec_VarValue G1;  ///< the aggregate "representative subgradient"
  VarValue G1Norm;  ///< norm( G1 , 2 )
 
  VarValue ScPr1;   ///< ideally, ScalarProduct( dir , G1 )
- VarValue Alfa1;   /**< ideally, the linearization error of G1 w.r.t. the
-                    * current point Lambda. */
+ VarValue Alfa1;   /**< the sum of the linearization errors in the
+                    * stability center Lambda of the representative
+                    * subgradients of the components evaluated in the
+                    * current iteration. */
 
  Vec_VarValue LowerBound;  ///< Lower Bound over (each component of) Fi
  VarValue f_global_LB;     ///< an algorithmically discovered global LB
@@ -4246,6 +5611,17 @@ public:
  VarValue f_box_LB = -INFshift;
  ///< the bound of box_lower_bound() at the last master problem, which needs
  ///< no test on z*; - INF if there is none
+
+ std::vector< double > f_encl_g;
+ ///< the g of the minorant a + g Lambda <= f that gives the enclosure of
+ ///< the minima [see intBoxLB], empty if there is none
+
+ VarValue f_encl_a = 0;  ///< the a of that minorant
+
+ VarValue f_kept_LB = -INFshift;
+ ///< the global lower bound of the previous call, moved by the changes of
+ ///< the components since then [see FModChg( lo , hi , wFi )]; - INF if
+ ///< there is none
 
  VarValue f_cutoff_LB = -INFshift;
  ///< the cutoff that is the global lower bound of the master, which is a
@@ -4260,10 +5636,19 @@ public:
  ///< true if the master has failed with the cutoff as its global lower
  ///< bound in this call to compute(), which then goes on without it
 
+ bool f_vstar_fresh = false;
+ ///< true if vStar.back() is finite and comes from a master solved in this
+ ///< iteration for the current function [see dblCutOffGap]
+
  Index f_mp_fail_its = 0;
  ///< number of iterations, since the last serious step of this call to
  ///< compute(), in which the master has been solved only after deleting
  ///< items [see FormD()]
+
+ Index f_mp_null_its = 0;
+ ///< number of iterations in a row, since the last serious step of this
+ ///< call to compute(), in which the master has been solved only after
+ ///< deleting every item that can be deleted, giving d* = 0 [see FormD()]
 
  VarValue f_level_Delta = 0;
  ///< expected decrease used by level stabilization
@@ -4311,6 +5696,26 @@ public:
 
  int MPFixQuad;        ///< t out of the quadratic term [see intMPFixQuad]
 
+ int MPAlphaRef;       ///< exact constants every that moves [see
+                       ///< intMPAlphaRef]
+
+ int BoxLB;            ///< which bound over the box [see intBoxLB]
+
+ int PoolSep;          ///< separation from the pools [see intPoolSep]
+
+ int TScale;           ///< relative t parameters [see intTScale]
+
+ /// dbltInit, dbltMinor, dbltMaior, dbltEmpty and dbltStar as given
+ /** The values set_par() has been given; tInit, tMinor, tMaior, tEmpty
+  * and tStar are these times f_t_ref when bit 0 of intTScale is set [see
+  * apply_t_scale()], and these otherwise. */
+ std::array< double , 5 > f_t_par{};
+
+ double f_t_ref = 1;       ///< the reference value of t [see intTScale]
+ bool f_t_ref_due = true;  ///< f_t_ref to be computed at the next master
+ bool f_t_abs = false;     ///< t is absolute: f_t_ref only sets the bounds
+ double f_t_ss_max = 0;    ///< largest t of a serious step in this call
+
  bool LastNS;          ///< whether the last step was a null step
 
  /// which Variable of the C05Function are integer, empty if none is
@@ -4348,11 +5753,144 @@ public:
 
  double IncrCost;      ///< deferral of null steps [see dblIncrCost]
 
+ double IncrPred;      ///< weight of the predicted error [see dblIncrPred]
+
+ int IncrOrder;        ///< order of the evaluation [see intIncrOrder]
+ int VrtMng;           ///< life of the vertical items [see intVrtMng]
+
+ bool f_lw1_model = false;  ///< LwFiLmb1 is the model at Lambda1 [see
+                            ///< SetupFiEstimate()]
+
+ bool f_lw_model = false;   ///< LwFiLmb was so when it became LwFiLmb
+
+ VarValue f_est_next = - Inf< VarValue >();
+                       ///< the bound below of the estimate of the optimal
+                       ///< value given for the next compute(), - INF if
+                       ///< none [see set_value_estimate()]
+
+ VarValue f_est_LB = - Inf< VarValue >();
+                       ///< the bound below of the estimate of the optimal
+                       ///< value given for this compute(), - INFshift if
+                       ///< none [see set_value_estimate()]
+
+ VarValue f_est_LB_in = - Inf< VarValue >();
+                       ///< the largest f_est_LB that has been the global
+                       ///< lower bound of the master since the start of
+                       ///< this compute(), - INFshift if none [see
+                       ///< forget_estimate_bounds()]
+
+ std::vector< double > v_incr_err;   ///< r_k [see dblIncrPred], < 0 if none
+
+ std::vector< double > v_incr_cost;  ///< c_k [see intIncrOrder], < 0 if none
+
+ std::vector< Index > v_incr_last;  ///< inner loop of the last evaluation
+
+ Index f_incr_loop = 0;     ///< number of inner loops started
+
+ double f_incr_rem = 0;     ///< sum of r_k not yet evaluated, known r_k
+
+ Index f_incr_unk = 0;      ///< components not yet evaluated, unknown r_k
+
+ double f_incr_mean = -1;   ///< mean of the known r_k at the loop start
+
+ double f_incr_cmean = -1;  ///< mean of the known c_k at the loop start
+
+ double f_incr_lsum = 0;    ///< sum of the ratios measured in this loop
+
+ Index f_incr_ln = 0;       ///< number of the ratios measured in this loop
+
+ double f_beta_den = 0;     ///< denominator of BetaK(), <= 0 if uniform
+
  double IntRad;      ///< radius of the local branching [see dblIntRad]
  double IntFeasTol;  ///< integrality tolerance [see dblIntFeasTol]
  double MPXRefTol;   ///< lazy reference of the master [see dblMPXRefTol]
+ double PoolSepTol;  ///< share of the margin [see dblPoolSepTol]
+ double RecMPThr;    ///< threshold of the recovery master [see dblRecMPThr]
+ double CutOffGap;   ///< margin of a cutoff [see dblCutOffGap]
+ double MPAcc;       ///< error of the master problem [see dblMPAcc]
+
+ std::unordered_map< const ThinComputeInterface * , double > f_own_time;
+ ///< the time limits to be given back [see restore_time_limits()]
+
+ const Solver * f_MPS = nullptr;
+ ///< the Solver that set_master_accuracy() has last set the accuracies of
+
+ bool f_MPS_cut = false;  ///< if it has a cutoff [see solve_master_problem()]
+
+ double f_MPS_abs_given = 0;  ///< its dblAbsAcc as it was given to it
+
+ double f_MPS_abs = 0;        ///< the same after set_master_accuracy()
+
+ double f_MPS_fea_given = 0;  ///< its dblFAccSol as it was given to it
+
+ double f_MPS_fea = 0;        ///< the same after set_master_accuracy()
+
+ double f_MP_feas = 1;
+ ///< what the feasibility tolerance is multiplied by [see tighten_master()]
+
+ bool f_MP_fault = false;
+ ///< the last step that was not decided was so due to the Master Problem
+
+ double f_MP_abs = Inf< double >();
+ ///< the largest dblAbsAcc for the next master problem, if smaller than what
+ ///< dblMPAcc says [see master_inexact() and tighten_master()]
+
+ double f_MP_prev = Inf< double >();
+ ///< the error of the master problem when tighten_master() was last called
+
+ double f_MP_least = 0;
+ ///< an error that the Solver of the master problem cannot go below
+
+ double f_MP_tol = 0;  ///< the error allowed by master_inexact()
+
+ double f_mp_viol = 0;
+ ///< the value of the model at Lambda1 minus the one that the solution of
+ ///< the master problem says (and minus f_mp_gap in the dual form), if
+ ///< positive [see master_inexact()]
+
+ double f_mp_gap = 0;  ///< the gap of the Solver of the master problem
+
+ double f_t_step = 0;  ///< the t that DST is computed with [see t_ratio()]
+
+ bool f_insrtd = false;
+ ///< something has entered the bundle at the current trial point
+
+ /// no accuracy is ever asked to be below what double precision allows
+ static constexpr double kMinMPAcc = 1e-12;
 
  double f_ev_ema = -1;  ///< average seconds of an evaluation of a component
+
+ long f_pool_rows = 0;  ///< rows recovered from the pools in compute()
+
+ long f_pool_nss = 0;   ///< null steps decided by the pools in compute()
+
+ VerticalStats f_vrt;   ///< the vertical items in compute()
+                        ///< [see get_vertical_stats()]
+
+ std::unordered_map< std::size_t , long > f_vrt_gone;
+ ///< the hashes of the coefficients of the vertical items that have left
+ ///< the bundle in compute(), each with how many of them no new item has
+ ///< matched yet, with intLogVerb >= 1 [see VerticalStats::regenerated]
+
+ std::vector< std::size_t > f_vrt_hash;
+ ///< the hash of the coefficients of the item of each name, 0 for a
+ ///< diagonal one, with intLogVerb >= 1 [see vertical_gone()]
+
+ std::vector< char > f_vrt_full;  ///< the components found full
+
+ long f_vrt_run = 0;       ///< the current run of iterations without a move
+ long f_vrt_run_rows = 0;  ///< the new items of its iterations
+ long f_vrt_run_vert = 0;  ///< of which vertical
+ long f_vrt_it_rows = 0;   ///< the new items of the current iteration
+ long f_vrt_it_vert = 0;   ///< of which vertical
+ bool f_vrt_moved = false;  ///< the current iteration has moved the centre
+ Index f_vrt_iter = 0;     ///< ParIter at the last close_vertical_iteration()
+
+ bool f_pool_insrtd = false;  ///< rows recovered at the current trial point
+
+ bool f_pool_ns = false;  ///< null step decided by the pools, no oracle
+
+ std::vector< double > f_pool_g;  ///< coefficients of a row of a pool
 
  double f_mp_ema = -1;  ///< average seconds of a master problem
 
@@ -4414,6 +5952,9 @@ public:
   * the bundle is not empty, or within the same call when the master solved
   * with that t is empty or unbounded as an answer of the easy components,
   * or fails with no item left to remove */
+ bool f_items_lost = false;  ///< Modification have removed items from the
+                             ///< bundle since the value at the stability
+                             ///< centre was last known [see FormD()]
  bool f_tr_open = false;  ///< the last master was solved without the trust
                           ///< region, whose radius is still t [see FormD()]
  VarValue f_tr_t0 = 0;    ///< the radius of the trust region before the MP
@@ -4573,11 +6114,16 @@ public:
  /* The 0-th component may also be a separable quadratic one,
   * b . lambda + ( 1 / 2 ) sum_j rho_j lambda_j^2, which is what a regularised
   * risk has in front of the sum: f_qf is then the DQuadFunction it is written
-  * as and f_rho0 the rho, f_lf being nullptr. The master carries it, in its
-  * stabilization if it is the proximal one and as it is under the trust
-  * region and with none [see MasterProblemBlock::set_zeroth_quadratic()],
-  * so the only thing that changes here is that the gradient of the
-  * component is no longer constant, being b + rho * lambda. Coefficients are
+  * as and f_rho0 the rho, f_lf being nullptr; with a concave f, which is
+  * maximized by minimizing - f, f_rho0 is the rho of - f, i.e., the
+  * DQuadFunction has the coefficients - rho / 2 <= 0. The master carries
+  * it, in its stabilization if it is the proximal one and as it is under
+  * the trust region and with none [see
+  * MasterProblemBlock::set_zeroth_quadratic()], so the only thing that
+  * changes here is that the gradient of the component is no longer
+  * constant, being b + rho * lambda, and that a change of the coefficients
+  * or of the Variable of f_qf changes f_rho0 and v_qf2global [see
+  * read_zeroth_quadratic() and map_zeroth_quadratic()]. Coefficients are
   * allowed to be zero, and the component need not span the whole Lambda:
   * v_qf2global maps the position of each of its Variable, in the order the
   * DQuadFunction keeps them, to the index of that Variable in LamVcblr. */
@@ -4589,6 +6135,12 @@ public:
  bool f_convex;          ///< true if all objectives are convex
 
  MasterProblemBlock * MasterPB;  ///< the Master Problem Block
+
+ std::unique_ptr< MasterProblemBlockSolution > f_easy_primal;
+ ///< primal solution of the easy components at the last Master Problem
+
+ std::unique_ptr< MasterProblemBlockSolution > f_easy_dual;
+ ///< the dual one, if it is kept [see intDoEasy]
 
  std::vector< ColVariable * > LamVcblr;  ///< map Lambda -> ColVariable
 
@@ -4658,6 +6210,9 @@ public:
                           * components have been compute()-d is the current
                           * point Lambda. */
 
+ /// true while reevaluate_centre() computes the centre
+ bool f_reeval = false;
+
  Vec_VarValue UpFiLmb1;  ///< upper function values at Lambda1
  Vec_VarValue LwFiLmb1;  ///< lower function values at Lambda1
  Index UpFiLmb1def;      ///< how many entries of UpFiLmb1 are < INF
@@ -4692,10 +6247,13 @@ public:
  Subset CurrNrEvls;      /**< how many times compute() has been called for
                           * each component in the current iteration */
 
- double DST;             ///< D_t( z* ), used to compute the crucial Delta*
+ double DST;             ///< D_{t~}( z* ), used to compute the crucial
+                         ///< Delta* = DST + Sigma*, t~ the step scale
+                         ///< [see MasterProblemBlock::get_step_scale()]
  double NrmD;            ///< Euclidean norm of the current direction d*
  double NrmDInf;         ///< infinity norm of the current direction d*
  double NrmZ;            ///< some norm of the aggregated subgradient z*
+ double NrmZ2;           ///< Euclidean norm of z*, read by the t heuristics
  double NrmZFctr;        ///< scaling factor to declare NrmZ "small"
 
  // fields for events - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -4719,6 +6277,8 @@ public:
 
 /*--------------------------------------------------------------------------*/
 
+ /// the box of var: the bounds of its type [see ColVariable::get_lb() and
+ /// ColVariable::get_ub()] intersected with those of its OneVarConstraint
  static std::pair< double , double >
  effective_bounds( const ColVariable * var );
 
@@ -4738,6 +6298,18 @@ public:
  void InitMPB( void );
 
 /*--------------------------------------------------------------------------*/
+
+ /// the item to be replaced in a full bundle of component wFi
+ /** If all the items of component wFi are in base or not removable, they
+  * are replaced by their aggregate, which the C05Function stores in its
+  * global pool and the master gets back from there [see add_to_bundle()],
+  * as a new item is: the combination of the items of the base given by
+  * MasterProblemBlock::get_aggregate_combination(), i.e., the diagonal
+  * ones with their multipliers divided by their sum
+  * \f$ \lambda - \gamma_k \f$ (the vertical ones of the base stay in the
+  * bundle), or the vertical ones divided by theirs if there is no diagonal
+  * one, as with \f$ \lambda = 0 \f$. Returns the item to be replaced, InINF
+  * if there is none. */
 
  Index BStrategy( Index wFi );
 
@@ -4819,11 +6391,14 @@ public:
   *   \max\{ u_i - y^*_i , y^*_i - l_i \}
   * \f]
   * which is finite if every \f$ i \f$ with \f$ s_i \neq 0 \f$ has finite
-  * bounds \f$ [ l_i , u_i ] \f$. Only the proximal and the trust region
-  * masters are covered; the level and doubly stabilized ones have their
-  * own bounds, and so has the integer master. */
+  * bounds \f$ [ l_i , u_i ] \f$. This is the bound of intBoxLB = 0; 1 and
+  * 2 take the minimum by sign of the aggregate of the rows only, over the
+  * box or over an enclosure of the minima [see intBoxLB], and 2 updates
+  * the minorant that gives the latter. Only the proximal and the trust
+  * region masters are covered; the level and doubly stabilized ones have
+  * their own bounds, and so has the integer master. */
 
- VarValue box_lower_bound( void ) const;
+ VarValue box_lower_bound( void );
 
  /// the cutoff on the value of a point, in the minimization the solver does
  /** A point whose value is at most this is at least as good as asked [see
@@ -4842,13 +6417,47 @@ public:
   return( f_convex ? f_up_cutoff : - f_lw_cutoff );
   }
 
+ /// true if the cutoff of the stability centre has a margin
+ /** That is, if dblCutOffGap is finite, there is a cutoff on the value of
+  * a point, no integer Variable and neither level nor doubly stabilized
+  * master problem [see dblCutOffGap]. */
+
+ bool gap_cutoff( void ) const {
+  return( ( CutOffGap < INFshift ) && ( cutoff_point() > - INFshift ) &&
+          f_int_var.empty() &&
+          ( MPStbl != MasterProblemBlock::kLevel ) &&
+          ( MPStbl != MasterProblemBlock::kDoublyStabilized ) );
+  }
+
+ /// the distance of the stability centre to the optimum of dblCutOffGap
+ /** The smaller of the improvement \f$ - v^* \f$ the last master
+  * predicts, if fresh [see f_vstar_fresh], and of the gap between the
+  * value at the stability centre and the global lower bound, if any; INF
+  * if neither is there. */
+
+ VarValue cutoff_gap_distance( void ) const {
+  VarValue D = f_vstar_fresh ? - vStar.back() : INFshift;
+  if( f_global_LB > - INFshift )
+   D = std::min( D , UpFiLmb.back() - f_global_LB );
+  return( D );
+  }
+
  /// true if the stability centre or the global lower bound reach a cutoff
+ /** With a margin [see gap_cutoff()], the stability centre reaches the
+  * cutoff L only if, besides, cutoff_gap_distance() is at most
+  * dblCutOffGap times its distance to L. */
 
  bool cutoff_reached( void ) const {
   const auto cp = cutoff_point();
   const auto cb = cutoff_bound();
-  return( ( ( cp > - INFshift ) && ( UpFiLmb.back() <= cp ) ) ||
-          ( ( cb < INFshift ) && ( f_global_LB >= cb ) ) );
+  if( ( cb < INFshift ) && ( f_global_LB >= cb ) )
+   return( true );
+  if( ! ( ( cp > - INFshift ) && ( UpFiLmb.back() <= cp ) ) )
+   return( false );
+  if( ! gap_cutoff() )
+   return( true );
+  const auto D = cutoff_gap_distance();
+  return( ( D < INFshift ) && ( D <= CutOffGap * ( cp - UpFiLmb.back() ) ) );
   }
 
  /// the global lower bound of the master
@@ -4868,7 +6477,16 @@ public:
   * primal master and easy components nothing is done. Since
   * with the cutoff the master may be badly conditioned, a master that fails
   * with it is solved again without it, which then stays out until compute()
-  * returns [see f_cutoff_LB_off]. */
+  * returns [see f_cutoff_LB_off]. With a quadratic 0-th component
+  * Q( x ) = sum_j ( rho_j / 2 ) x_j^2 [see
+  * MasterProblemBlock::set_zeroth_quadratic()] the value row has the model
+  * of f - Q, hence the true bound has to be one of f - Q [see the comments
+  * to the class], which is also one of f since Q >= 0, and it is
+  * translated with the value of f - Q at the stability centre, i.e., the
+  * one of LB_translation() minus Q( x_bar ) when the values at the centre
+  * are those of the reference (minus nothing otherwise, which only makes
+  * the row weaker); the cutoff, a value of f, is left out, and f_cutoff_LB
+  * is - INF. */
 
  void global_LB_row( void );
 
@@ -4877,24 +6495,66 @@ public:
  /** Gives the fictitious bound of MasterProblemBlock::set_fictitious_LB()
   * to every hard component with no diagonal item and no lower bound of its
   * own, unless the master has a finite global lower bound [see
-  * global_LB_row()], and takes it away from the others. */
+  * global_LB_row()] and no easy components, which may fix the mass of the
+  * hard ones to 1 and with it leave the row idle, and takes it away from
+  * the others. */
 
  void sync_fictitious_LB( void );
 
 /*--------------------------------------------------------------------------*/
- /// v* of the components with no model
- /** Gives +INF to vStar[ k ] of each hard component with the fictitious
-  * bound [see sync_fictitious_LB()], and then to the total vStar.back():
-  * the value the master gives it is that of the bound, the component having
-  * no subgradient to build a model of F_k with. */
+ /// the residual of the dual solution that get_dual_solution() gives
+ /** Writes in \p w the subgradient, of the function that the solver
+  * minimizes, that the dual solution gives: that of the 0-th component plus
+  * the combinations of the linearizations of the components, without the
+  * part in the normal cone of the box of the Variable. It is
+  * \f$ z^* \f$ if no lower bound row of the master has a multiplier.
+  * Otherwise it is computed out of the linearizations; with easy
+  * components, linear Constraint or a quadratic 0-th component, whose part
+  * only the master has, it is \f$ z^* \f$ times \f$ ( \lambda + r ) /
+  * \lambda \f$ [see dblRecMPThr], plus the difference that the lower
+  * bounds of the components make. Returns false if there is no combination
+  * to compute it with. */
 
- void no_model_vStar( void );
+ bool dual_solution_residual( std::vector< double > & w );
+
+/*--------------------------------------------------------------------------*/
+ /// the master without its lower bound rows, for the dual solution
+ /** If the share of the mass of the master taken by its lower bound rows
+  * exceeds dblRecMPThr, solves it once more with them removed and puts
+  * them back. If that solve succeeds, the multipliers of the master are
+  * those of that solve, which the dual solution reads, and as after any
+  * solve of the master the aggregates are no longer valid (Zvalid and
+  * f_aggregate_valid), while the Modification of the bound rows reach the
+  * Solver of the master at its next solve; if it fails, the master is
+  * solved again with them, which gives back the multipliers of the method
+  * [see dblRecMPThr]. */
+
+ void recovery_master( void );
+
+/*--------------------------------------------------------------------------*/
+ /// the value of the model of each component at the step of the master
+ /** Those of MasterProblemBlock::get_model_values(), from the Solver of the
+  * Master Problem if it has them [see MasterProblemModelValueSolver]. */
+
+ void master_model( std::vector< double > & v ) const;
+
+/*--------------------------------------------------------------------------*/
+ /// set vStar out of the values of the model
+ /** Sets vStar out of \p v, which has the form of what master_model()
+  * gives: vStar[ k ] is +INF if component k has no model, in particular if
+  * it has the fictitious bound [see sync_fictitious_LB()], in which case the
+  * total vStar.back() is so as well, and the total is what the function is
+  * predicted to change by, the easy components included. */
+
+ void read_vStar( const std::vector< double > & v );
 
  /// the translation of the global lower bound of the master
  /** The value that the global lower bound of the master is decreased by, that
   * of the function at the stability centre in the frame of the master [see
   * intMPV2Form]: without the easy components in the displacement form, and
-  * with only the hard ones in the dual iterate form. */
+  * with only the hard ones in the dual iterate form; in the primal iterate
+  * form, where the row of the value is absolute, the constant of the 0-th
+  * component, which the master has not. */
 
  VarValue LB_translation( void ) const;
 
@@ -4946,6 +6606,10 @@ public:
 
  Lst_sp_Mod::size_type num_outstanding_Modification( void );
 
+ /// true if some Modification is waiting to be processed, read under the
+ /// lock of the list [see SetupFiEstimate()]
+ bool mod_outstanding( void );
+
  bool is_special_GroupMod( GroupModification & gmod );
 
  void flatten_Modification_list( Lst_sp_Mod & vmt , sp_Mod mod );
@@ -4954,7 +6618,38 @@ public:
 
 /*--------------------------------------------------------------------------*/
 
+ /// the Function of the component wFi has changed by shift
+ /** shift is that of FunctionMod::shift() of the Function of the component
+  * wFi; a finite one is multiplied by the weight cw( wFi ) of the component
+  * before it moves the values of the component and those of the sum, which
+  * are all multiplied by it [see v_c05w]. */
+
  void FModChg( VarValue shift , Index wFi );
+
+ /// the component wFi has changed by an amount in [ lo , hi ]
+ /** At every point the function value of the Function of the component wFi
+  * has changed by an amount in [ lo , hi ] [see FunctionMod::shift_lower()],
+  * either end possibly infinite, and so that of the component by an amount
+  * in [ cw( wFi ) lo , cw( wFi ) hi ], as in FModChg( shift , wFi ). A
+  * finite lo = hi is the shift of FModChg( lo , wFi ), and so are lo = 0 ,
+  * hi = INF (INFshift), lo = - INF , hi = 0 (- INFshift) and both infinite
+  * (NaN). Otherwise, the lower estimates keep valid moved by lo: if
+  * \f$ \underline{f} \leq f_{old}( x ) \f$ for all x, then
+  * \f$ \underline{f} + lo \leq f( x ) \f$ for all x, and the same holds at
+  * a given point. This is the case of LwFiLmb, f_global_LB and f_box_LB,
+  * while the level target is set anew; the lower bound so kept is recorded
+  * in f_kept_LB [see IsOptimal()]. In the same way the upper estimates
+  * UpFiLmb and UpFiBest keep valid moved by hi, and the reference values
+  * UpRifFi move with them. The value at the stability centre is then only
+  * known to be not larger than UpFiLmb, which is all that the method needs:
+  * the linearization errors are not negative, the steps decrease UpFiLmb,
+  * and the stop proves that UpFiLmb, hence the value, is within the accuracy
+  * of the minimum. An end that is not finite drops the estimates of its
+  * side; those at the stability centre are dropped also if the component is
+  * computed there at the start of the next call [see
+  * reevaluates_centre()]. */
+
+ void FModChg( VarValue lo , VarValue hi , Index wFi );
 
 /*--------------------------------------------------------------------------*/
 

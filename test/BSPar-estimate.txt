@@ -1,0 +1,89 @@
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - - - - BSPar-estimate.txt  - - - - - - - - - - - - - -
+#
+# The BundleSolver of test_value_estimate.cpp, one for each stabilization
+# (proximal, level and doubly stabilized [see BSCfg-cut.txt and intMPStbl])
+# of the dual master and of the primal one, each of them giving the
+# components the value of their model at the point [see SetupFiEstimate()].
+# The tester runs each of them on the same instances, with and without an
+# estimate of the optimal value.
+#
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
+BlockSolverConfig     # exact type of the Configuration object
+
+1  # the BlockSolverConfig is a "differential" one
+
+6  # number of (the names of) Solver in this BlockSolverConfig
+
+# now all the names of the Solver - - - - - - - - - - - - - - - - - - - - - -
+BundleSolver          # 1st: proximal
+BundleSolver          # 2nd: level
+BundleSolver          # 3rd: doubly stabilized
+BundleSolver          # 4th: proximal, primal master
+BundleSolver          # 5th: level, primal master
+BundleSolver          # 6th: doubly, primal master
+
+6  # number of ComputeConfig in this BlockSolverConfig
+
+# now all the ComputeConfig - - - - - - - - - - - - - - - - - - - - - - - - -
+*BSCfg-cut.txt
+*BSCfg-cut.txt +
+1  # f_diff == 1 ==> only the entries below are changed
+1  # number of integer parameters
+intMPStbl       1     # 1 = level
+0  # number of double parameters
+0  # number of string parameters
+0  # number of vector-of-int parameters
+0  # number of vector-of-double parameters
+0  # number of vector-of-string parameters
+*  # [none]
+*BSCfg-cut.txt +
+1  # f_diff == 1 ==> only the entries below are changed
+1  # number of integer parameters
+intMPStbl       2     # 2 = doubly stabilized
+0  # number of double parameters
+0  # number of string parameters
+0  # number of vector-of-int parameters
+0  # number of vector-of-double parameters
+0  # number of vector-of-string parameters
+*  # [none]
+*BSCfg-cut.txt +
+1  # f_diff == 1 ==> only the entries below are changed
+1  # number of integer parameters
+intMPPrimal     1     # the primal master
+0  # number of double parameters
+0  # number of string parameters
+0  # number of vector-of-int parameters
+0  # number of vector-of-double parameters
+0  # number of vector-of-string parameters
+*  # [none]
+*BSCfg-cut.txt +
+1  # f_diff == 1 ==> only the entries below are changed
+2  # number of integer parameters
+intMPStbl       1     # 1 = level
+intMPPrimal     1     # the primal master
+0  # number of double parameters
+0  # number of string parameters
+0  # number of vector-of-int parameters
+0  # number of vector-of-double parameters
+0  # number of vector-of-string parameters
+*  # [none]
+*BSCfg-cut.txt +
+1  # f_diff == 1 ==> only the entries below are changed
+2  # number of integer parameters
+intMPStbl       2     # 2 = doubly stabilized
+intMPPrimal     1     # the primal master
+0  # number of double parameters
+0  # number of string parameters
+0  # number of vector-of-int parameters
+0  # number of vector-of-double parameters
+0  # number of vector-of-string parameters
+*  # [none]
+
+# end of BlockSolverConfig - - - - - - - - - - - - - - - - - - - - - - - - -
+
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+# - - - - - - - - - - - - - END BSPar-estimate.txt  - - - - - - - - - - - - -
+# - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -

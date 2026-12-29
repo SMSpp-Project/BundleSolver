@@ -63,6 +63,6 @@ BNDSLVINC := $(BNDSLVINC) $(MILPSINC) $(libTorchINC)
 BNDSLVH := $(BNDSLVH) $(MILPSH)
 
 # external libraries for BundleSolver
-BNDSLVLIB = $(MILPSLIB) $(libTorchLIB)
+BNDSLVLIB = $(MILPSLIB) $(BNDSLVPLGLIB)
 
 ########################### End of makefile-s ################################
