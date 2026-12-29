@@ -127,6 +127,11 @@ code 77 as well.
   Solver that fails, and check `dblMaxTime` and the recovery that empties
   the bundle (HiGHS).
 
+- `inexact_master_test` gives the first primal master problem to a Solver
+  that answers it with d* = 0 and a gap, and checks that the BundleSolver
+  neither stops there nor declares a lower bound above the minimum
+  (HiGHS).
+
 - `aggregation_test` aggregates a bundle of three items at almost each
   iteration, with each stabilization of both forms of the master problem,
   with and without a global lower bound, and checks the rows of the master

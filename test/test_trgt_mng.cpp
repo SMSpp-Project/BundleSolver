@@ -203,15 +203,17 @@ static void test_targets( void )
  bs.give( 0 , -INF , 99 , false );
  given( 0 , -INF , INF , 100 , "a serious step: no cutoff" );
 
- // the accuracy alone: half of half of the margin 0.8, scaled by t / t*
- // = 0.5 and by the value of the component, for each unit of Delta*
+ // the accuracy alone: half of the share ( 1 - 0.5 ) 0.9 - 0.1 = 0.35 of
+ // the oracles, scaled by t / t* = 0.5 and by the value of the component,
+ // for each unit of Delta*; with nothing left to the master the share is
+ // the margin 0.8
  bs.set_par( BundleSolver::intTrgtMng , 8 );
  f[ 0 ]->lw = f[ 1 ]->lw = -INF;
  f[ 0 ]->up = f[ 1 ]->up = INF;
  bs.give( 0 , -INF , INF , false );
- given( 0 , -INF , INF , 8e-3 , "the accuracy of the first component" );
+ given( 0 , -INF , INF , 7e-3 , "the accuracy of the first component" );
  bs.give( 1 , -INF , INF , false );
- given( 1 , -INF , INF , 0.8 , "that of the second one" );
+ given( 1 , -INF , INF , 0.7 , "that of the second one" );
  bs.set_par( BundleSolver::dblMPAcc , 0.0 );
  bs.give( 0 , -INF , INF , false );
  given( 0 , -INF , INF , 1.6e-2 , "nothing is left to the master" );
@@ -220,9 +222,9 @@ static void test_targets( void )
  // the accuracy required being 101, more than Delta*
  bs.set_par( Solver::dblRelAcc , 1.0 );
  bs.give( 0 , -INF , INF , false );
- given( 0 , -INF , INF , 0.101 , "the least accuracy" );
+ given( 0 , -INF , INF , 0.088375 , "the least accuracy" );
  bs.give( 1 , -INF , INF , false );
- given( 1 , -INF , INF , 10.1 , "that of the second component" );
+ given( 1 , -INF , INF , 8.8375 , "that of the second component" );
 
  root->unregister_Solver( &bs );
  delete root;

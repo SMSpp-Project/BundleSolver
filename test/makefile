@@ -21,7 +21,7 @@ NAME = $(MLNAME) zeroth_quadratic_test zeroth_quadratic_e2e_test \
 	xref_tol_test m1_m2_test compute_lock_test reattach_test \
 	pool_removed_test integer_test \
 	cutoff_test linear_constraints_test easy_tminor_test partial_dual_test \
-	time_limit_test mp_recovery_test aggregation_test \
+	time_limit_test mp_recovery_test inexact_master_test aggregation_test \
 	recovery_master_test tscale_test value_estimate_test \
 	fmod_weight_test set_Block_lock_test master_accuracy_test \
 	trgt_mng_test dual_feasible_test var_change_test
@@ -185,6 +185,9 @@ $(DIR)/time_limit_test: $(MOBJ) $(DIR)/test_time_limit.o
 $(DIR)/mp_recovery_test: $(MOBJ) $(DIR)/test_mp_recovery.o
 	$(CC) -o $@ $(DIR)/test_mp_recovery.o $(MOBJ) $(MLIB) $(SW)
 
+$(DIR)/inexact_master_test: $(MOBJ) $(DIR)/test_inexact_master.o
+	$(CC) -o $@ $(DIR)/test_inexact_master.o $(MOBJ) $(MLIB) $(SW)
+
 $(DIR)/aggregation_test: $(MOBJ) $(DIR)/test_aggregation.o
 	$(CC) -o $@ $(DIR)/test_aggregation.o $(MOBJ) $(MLIB) $(SW)
 
@@ -269,6 +272,9 @@ $(DIR)/test_time_limit.o: $(DIR)/test_time_limit.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 $(DIR)/test_mp_recovery.o: $(DIR)/test_mp_recovery.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_inexact_master.o: $(DIR)/test_inexact_master.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 $(DIR)/test_aggregation.o: $(DIR)/test_aggregation.cpp $(MH)

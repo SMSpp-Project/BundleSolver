@@ -1175,7 +1175,8 @@ public:
   *     bound has no effect there, which gives a model that may be cheaper
   *     to solve [see MasterProblemBlock::use_easy_size_variables()]; the
   *     level master (intMPStbl == 1) is then the proximal one with the t
-  *     of the solver, which no level makes empty, and its stopping test
+  *     of the solver, which no level at or above the cutoff makes empty
+  *     (and the level is never set below it), and its stopping test
   *     and its noise reduction, which increases t, are the proximal ones
   *     [see LevelIsProximal()]. As which components are easy, it is read
   *     when the Block is set;
@@ -1404,16 +1405,19 @@ public:
   *   bit 2 is \f$( \bar{u}_k - \underline{u}_k ) / \max\{ 1 ,
   *   |\bar{f}_k( \bar{x} )| \}\f$, the one of bit 3 is
   *   \f[
-  *     \beta_k ( m_2 - | m_1 | ) ( 1 - \chi ) \min\{ 1 , t / t^* \} \,
+  *     \beta_k \rho \min\{ 1 , t / t^* \} \,
   *     \Delta^*_{t^*} / \max\{ 1 , |\bar{f}_k( \bar{x} )| \}
   *   \f]
   *   with \f$\Delta^*_{t^*}\f$ the \f$\Delta^*\f$ of the stopping test,
-  *   i.e., with \f$t^*\f$ = | dbltStar | in place of t. This is what
-  *   component k may be wrong by for the step to be decided, the fraction
-  *   \f$\chi\f$ = dblMPAcc (0.9 at most) being left to the error of the
-  *   master problem. The accuracy is never below the same formula with the
-  *   accuracy required to the BundleSolver [see dblMPAcc] in place of
-  *   \f$\Delta^*_{t^*}\f$, since at that point compute() stops.
+  *   i.e., with \f$t^*\f$ = | dbltStar | in place of t, and
+  *   \f$\rho = \max\{ ( 1 - \chi ) m_2 - m_1 , 0 \}\f$ if
+  *   \f$m_1 \geq 0\f$, \f$\rho = ( 1 - \chi ) ( m_2 + m_1 )\f$ otherwise.
+  *   This is what component k may be wrong by for the step to be decided,
+  *   the fraction \f$\chi\f$ = min{ dblMPAcc , 0.9 } of
+  *   \f$\Delta^*\f$ being left to the error of the master problem. The
+  *   accuracy is never below the same formula with the accuracy required to
+  *   the BundleSolver [see dblMPAcc] in place of \f$\Delta^*_{t^*}\f$,
+  *   since at that point compute() stops.
   *
   * - intMPStbl [0]: type of stabilization of the Master Problem, i.e.,
   *                  the value of MasterProblemBlock::stabilization_type
@@ -1546,12 +1550,12 @@ public:
   *   global scaling the epigraph variable by one factor given by the same
   *   formula on the median of these measures over the rows (recomputed
   *   only when the median moves by more than two orders of magnitude)
-  *   [see PolyhedralFunctionBlock]; both are our construction, and leave
-  *   the problem unchanged. The default is the local
-  *   row scaling, which costs nothing where it is not needed (the times of
-  *   the instances that are well conditioned change by less than the noise)
-  *   and rescues the instances whose rows differ by orders of magnitude,
-  *   e.g., those written with a sentinel instead of a bound.
+  *   [see PolyhedralFunctionBlock], the row half of one iteration of the
+  *   infinity-norm equilibration of Ruiz (2001); both leave the problem
+  *   unchanged. The default is the local row scaling, which changes by a
+  *   few per cent, in either direction, the times of the instances that are
+  *   well conditioned, and rescues the instances whose rows differ by orders
+  *   of magnitude, e.g., those written with a sentinel instead of a bound.
   *
   * - intMaxLevelNR [5]: maximum number of consecutive level noise
   *                     reductions under the pure level stabilization. A
@@ -1610,7 +1614,7 @@ public:
   *   stabilized method is used throughout. The values
   *   \f$t ( 1 + \lambda )\f$ are those the doubly stabilized method
   *   gives to t at a serious step [W. de Oliveira, M. Solodov, Math.
-  *   Program. 156, 2016, Algorithm 2.4], i.e., the proximal parameters
+  *   Program. 156, 2016, Algorithm 1], i.e., the proximal parameters
   *   that the level row has chosen; the geometric mean and the switch are
   *   our construction.
   *
@@ -1855,15 +1859,15 @@ public:
   *                  cuts of the components) stay in the bundle:
   *
   *   0 = as the diagonal ones: one out of base for intBPar1 iterations is
-  *       removed, unless the stabilization is the trust region, which keeps
-  *       them out of base [see SimpleBStrat()], and when the bundle of the
-  *       component is full one may be freed or folded into a vertical
-  *       aggregate [see BStrategy()];
+  *       removed, unless the stabilization is the trust region or there is
+  *       none, which keep them out of base [see SimpleBStrat()], and when
+  *       the bundle of the component is full one may be freed or folded
+  *       into a vertical aggregate [see BStrategy()];
   *
   *   1 = never removed for age, whatever the stabilization, as the trust
-  *       region does with 0; they may still be freed or aggregated when the
-  *       bundle of the component is full, a diagonal item out of base
-  *       being freed first;
+  *       region and no stabilization do with 0; they may still be freed or
+  *       aggregated when the bundle of the component is full, a diagonal item
+  *       out of base being freed first;
   *
   *   2 = never removed, freed nor aggregated, the rule of the first
   *       versions of the code: a bundle full of vertical items has no room
@@ -1996,8 +2000,9 @@ public:
   * - dblMPAcc [0.5]: the error allowed on the value of the master problem,
   *   as a fraction of the accuracy required to the BundleSolver, i.e., of
   *   eps = min( dblRelAcc * max( 1 , | Fi | ) , dblAbsAcc ). Before each
-  *   master problem its Solver is given dblMPAcc * eps as dblAbsAcc, unless
-  *   it has a tighter one already, so that the Configuration [see
+  *   master problem its Solver is given chi * eps as dblAbsAcc, with
+  *   chi = min{ dblMPAcc , 0.9 } [see below], unless it has a tighter one
+  *   already, so that the Configuration [see
   *   strMPBSolverCfg] can ask for more and not for less. dblRelAcc of that
   *   Solver is never changed, since it is relative to the value of the
   *   master problem, which may have nothing to do with that of Fi: a Solver
@@ -2011,22 +2016,24 @@ public:
   *   the error that has actually been made is measured: how much the value
   *   of the model at the trial point, that of the linearizations and of the
   *   lower bounds there, is above what the Solver says that it is, plus the
-  *   gap between the bounds of the Solver. If it is more than dblMPAcc times
-  *   Delta* [see dblm1], or eps * min{ 1 , t / | tStar | } if this is
-  *   larger, then the oracles may be unable to decide the step however
-  *   accurate they are: hence, dblFAccSol of the Solver, its dblAbsAcc, or
-  *   both, according to where the error comes from, are tightened and the
-  *   same master problem is solved again, with the same t. The former is
-  *   divided by 10 until the end of compute(), and left as it is until
-  *   then. With the pure level stabilization the model must also give at
-  *   least 1 - dblMPAcc times the decrease that the level asks for. The rest
-  *   of the margin of the step is left to the oracles [see bit 3 of
-  *   intTrgtMng]: hence dblMPAcc should be smaller than 1, the larger the
-  *   cheaper the master problem and the more accurate the oracles have to
-  *   be. A step that is not decided with a master problem that is accurate
-  *   enough, or that its Solver cannot make so, calls for noise reduction.
-  *   If this ends with kLowPrecision, the log says which of the two is
-  *   inexact.
+  *   gap between the bounds of the Solver (in the dual form, where that
+  *   excess already contains the gap, the larger of the two). If it is more
+  *   than chi times Delta* [see dblm1], or chi * eps * min{ 1 , t / | tStar
+  *   | } if this is larger, then the oracles may be unable to decide the step
+  *   however accurate they are: hence, dblFAccSol of the Solver, its
+  *   dblAbsAcc, or both, according to where the error comes from, are
+  *   tightened and the same master problem is solved again, with the same t.
+  *   The former is divided by 10 until the end of compute(), and left as it is
+  *   until then. With the pure level stabilization the model must also give at
+  *   least 1 - chi times the decrease that the level asks for. The rest of
+  *   the margin of the step is left to the oracles [see bit 3 of
+  *   intTrgtMng]. A value of dblMPAcc above 0.9 is used as 0.9, since with
+  *   chi = 1 an answer d* = 0 whose error is the whole Delta* would be
+  *   accepted; the larger chi, the cheaper the master problem and the more
+  *   accurate the oracles have to be. A step that is not decided with a master
+  *   problem that is accurate enough, or that its Solver cannot make so, calls
+  *   for noise reduction. If this ends with kLowPrecision, the log says which
+  *   of the two is inexact.
   *
   *   With dblMPAcc == 0 all the accuracies of the Solver are left as they
   *   are. Note that a Solver may have a tightest value that it accepts
@@ -2421,7 +2428,7 @@ public:
   *   round( 1 / x ) of them (but no more than the non-easy components). The
   *   components are assigned to the groups as intCmpAggrRule says (by
   *   default at random, with the seed intCmpAggrSeed), and the groups are
-  *   as large as possible to each other.
+  *   as equal in size as possible.
   *   A group is a C05SumFunction: it is computed by computing all its
   *   members, and its linearizations are sums of theirs, which it stores in
   *   their global pools next to those of the other Solver of the Block,
@@ -2451,8 +2458,9 @@ public:
   *   other Variable with a finite box move by min( 1 , k p ) of its width
   *   (at least 1 if it is integer), while those with no finite box move by
   *   t, multiplied by dblmxIncr at each enlargement within [ dbltMinor ,
-  *   dbltMaior ]; after ceil( 1 / p ) enlargements the stabilization is
-  *   removed altogether. It must be in ( 0 , 1 ].
+  *   dbltMaior ]; the enlargement that would make the region the whole
+  *   one, the ( ceil( 1 / p ) - 1 )-th, removes the stabilization
+  *   altogether instead. It must be in ( 0 , 1 ].
   *
   * - dbltSPar4 [0.3]: the factor beta >= 0 of Heuristic5 [see bit 10 of
   *                    inttSPar1], which multiplies t by exp( - beta c ).
@@ -3977,10 +3985,14 @@ public:
   * differ from the continuous method being integer_direction(),
   * integer_trial_point() and integer_step(), with the proximal
   * stabilization in place of the trust region of the paper, to which it is
-  * closely related, or with the trust region
-  * \f$ \| x - \bar{x} \|_\infty \leq t \f$ in its place (intMPStbl == 4),
-  * as in the paper but with the infinity norm, since the 1-norm of the paper
-  * is the linear local branching constraint only with binary Variable.
+  * closely related, or with the trust region in its place (intMPStbl ==
+  * 4), as in the paper but with the infinity norm, since the 1-norm of the
+  * paper is the linear local branching constraint only with binary
+  * Variable: each Variable j that is not binary stays within its radius
+  * \f$ r_j \f$ around the centre, the current fraction of the width of
+  * its box (at least 1 if it is integer) or t if the box is not finite,
+  * and the binary ones under the local branching constraint [see
+  * dblIntRad].
   * When all the Variable are binary and the centre is optimal in the region
   * of the trust region, that region is also excluded from then on by the
   * reverse local branching constraint, as the paper optionally does [see
@@ -3997,10 +4009,11 @@ public:
   *   \|^2 : x \in X \, , \, x_J \in \mathbb{Z} \} \f$, a mixed-integer
   *   quadratic program, or the trust-region one
   *   \f$ x^p \in \arg\min \{ \check{F}( x ) : x \in X \, , \,
-  *   \| x - \bar{x} \|_\infty \leq t \, , \, x_J \in \mathbb{Z} \} \f$,
-  *   a mixed-integer linear one, whose predicted decrease is
-  *   \f$ v^* = \check{F}( x^p ) - F( \bar{x} ) \f$. On a binary
-  *   Variable \f$ x_j^2 = x_j \f$, and with only binary Variable the
+  *   | x_j - \bar{x}_j | \leq r_j \; \forall j \notin B \, , \,
+  *   x_J \in \mathbb{Z} \} \f$ with the local branching constraint on
+  *   the set B of the binary Variable, a mixed-integer linear one, whose
+  *   predicted decrease is \f$ v^* = \check{F}( x^p ) - F( \bar{x} ) \f$. On a
+  *   binary Variable \f$ x_j^2 = x_j \f$, and with only binary Variable the
   *   proximal master is a mixed-integer linear program as well [see
   *   MasterProblemBlock::set_integer()]. The stabilized master need not be
   *   solved to optimality: its Solver is asked to stop at the first point
@@ -4017,7 +4030,7 @@ public:
   *   dbltMaior, from which on the proximal term cuts nothing; with the trust
   *   region the region grows instead by the fraction dblIntRad of the
   *   whole one, the binary Variable having the local branching in its
-  *   place, so that after ceil( 1 / dblIntRad ) enlargements it is the
+  *   place, so that after ceil( 1 / dblIntRad ) - 1 enlargements it is the
   *   whole one. Then it removes the stabilization altogether, and solves
   *   the cutting-plane master
   *   \f$ x^c \in \arg\min \{ \check{F}( x ) : x \in X \, , \,
@@ -4295,13 +4308,13 @@ public:
   *   since the linearizations are violated, without the gap that is a part
   *   of this difference in the dual form.
   *
-  * If gamma is at most dblMPAcc * Delta*, then v is negative
+  * If gamma is at most chi * Delta*, chi = mp_share(), then v is negative
   * enough for the oracles to be able to decide the step, if they are
   * accurate enough, which is what is left to them. It is also enough that
   * gamma is at most the same fraction of max_error() * t_ratio(), what
   * Delta* is about when the BundleSolver stops.
   *
-  * The pure level Master Problem also has to give at least 1 - dblMPAcc
+  * The pure level Master Problem also has to give at least 1 - chi
   * times the decrease that the level asks for, while f_mp_gap is taken as
   * zero, since it is that of a squared distance. */
 
@@ -4331,13 +4344,28 @@ public:
   }
 
 /*--------------------------------------------------------------------------*/
+ /// the fraction of Delta* left to the error of the Master Problem
+ /** It is dblMPAcc, although never more than kMaxMPAcc, since with a
+  * fraction 1 an answer d* = 0 whose error is the whole Delta* would be
+  * accepted [see dblMPAcc]. */
+
+ [[nodiscard]] double mp_share( void ) const {
+  return( std::min( MPAcc , kMaxMPAcc ) );
+  }
+
+/*--------------------------------------------------------------------------*/
  /// what the oracles may use of the decrease that the step is to give
- /** The margin between the two targets of the step, m2 - | m1 | [see dblm1
-  * and dblm2], less the fraction dblMPAcc of it that is left to the error of
-  * the Master Problem, although never less than one tenth. */
+ /** With chi = mp_share(), it is ( 1 - chi ) m2 - m1 if m1 >= 0 and
+  * ( 1 - chi ) ( m2 + m1 ) otherwise [see dblm1 and dblm2], i.e., the
+  * margin between the two targets of the step once the fraction chi of
+  * Delta* is left to the error of the Master Problem, and never less than
+  * 0. If both the error of the Master Problem and those of the oracles
+  * are within their shares, the step is decided. */
 
  [[nodiscard]] double oracle_share( void ) const {
-  return( ( m2 - std::abs( m1 ) ) * ( 1 - std::min( MPAcc , 0.9 ) ) );
+  const double chi = mp_share();
+  return( std::max( m1 >= 0 ? ( 1 - chi ) * m2 - m1
+                            : ( 1 - chi ) * ( m2 + m1 ) , 0.0 ) );
   }
 
 /*--------------------------------------------------------------------------*/
@@ -4442,7 +4470,8 @@ public:
   * lambda fixed to 1, and under the pure level its level row has the
   * multiplier 1 + r whatever the level is [see
   * MasterProblemBlock::is_lambda_fixed()]: the master is the proximal one
-  * with the step scale t ( 1 + r ), which no level makes empty, so that
+  * with the step scale t ( 1 + r ), which no level at or above the
+  * cutoff makes empty (and the level is never set below it), so that
   * its aggregate, of mass at least 1, is read as that of a proximal master
   * by the stopping test and by the global lower bound, and a null step
   * that does not change it is followed by the noise reduction of the
@@ -4613,6 +4642,10 @@ public:
 
  /// Discard an algorithmic level bound contradicted by a feasible value.
  bool discard_inconsistent_level_bound( VarValue value );
+
+ /// record the level of an empty level set as a lower bound on the function
+ /** Nothing is recorded while some component has a fictitious lower bound
+  * [see FictLB], since then the model is not a minorant of the function. */
 
  void record_level_lower_bound( VarValue lb );
 
@@ -5070,7 +5103,8 @@ public:
 
 /*--------------------------------------------------------------------------*/
  /* Whether the vertical items out of base are kept rather than removed for
-  * age [see intVrtMng], as the trust region always does. */
+  * age [see intVrtMng], as the trust region and no stabilization always do
+  * (trust_region_radius() is positive in both cases). */
 
  bool keeps_vertical( void ) const {
   return( ( VrtMng >= 1 ) || ( trust_region_radius() > 0 ) );
@@ -5680,6 +5714,7 @@ public:
  bool f_int_lev_empty = false;  ///< ... the last level set was empty
  Index f_int_nb = 0;         ///< ... the number of the binary ones
  double f_int_frac = 0;      ///< ... the fraction of the region
+ Index f_int_nenl = 0;       ///< ... the enlargements done of the region
 
  /// with integer Variable, the master is not stabilized: after a
  /// cutting-plane step that has not improved the centre the method stays
@@ -5791,6 +5826,12 @@ public:
 
  double f_mp_gap = 0;  ///< the gap of the Solver of the master problem
 
+ double f_z_err = 0;
+ ///< a bound on the distance, in the norm of intWZNorm, of z* from the
+ ///< aggregate of the optimal solution of the primal proximal master
+ ///< problem, which the gap of its Solver gives [see IsOptimal()]; 0 in the
+ ///< other cases, where nothing of this is taken into account
+
  double f_t_step = 0;  ///< the t that DST is computed with [see t_ratio()]
 
  bool f_insrtd = false;
@@ -5798,6 +5839,9 @@ public:
 
  /// no accuracy is ever asked to be below what double precision allows
  static constexpr double kMinMPAcc = 1e-12;
+
+ /// the largest fraction of Delta* left to the Master Problem [see mp_share()]
+ static constexpr double kMaxMPAcc = 0.9;
 
  double f_ev_ema = -1;  ///< average seconds of an evaluation of a component
 
@@ -6316,7 +6360,16 @@ public:
   * its value is within \f$ \varepsilon \f$ of it, which is a stop that
   * holds whatever dblNZEps is. The other stop, \f$ \| z^* \| \leq \f$
   * NrmZFctr \f$ \cdot \f$ dblNZEps, rests on \f$ z^* = 0 \f$, and
-  * therefore it is only as safe as dblNZEps is small. */
+  * therefore it is only as safe as dblNZEps is small.
+  *
+  * In the primal form under the proximal stabilization \f$ z^* = - d^* / t
+  * \f$ is read from the solution of the master problem, and with a
+  * positive gap of its Solver it need not be the aggregate of any
+  * multipliers: an answer \f$ d^* = 0 \f$ gives \f$ z^* = 0 \f$ and
+  * \f$ \Sigma = 0 \f$ whatever f is. Then the tests are made on the
+  * aggregate \f$ z^o \f$ of the optimal solution, whose distance from
+  * \f$ z^* \f$ the gap bounds by strong convexity [see f_z_err], and the
+  * bound of box_lower_bound() is not used. */
 
  // Pure level requires an independently certified closed objective gap;
  // small projection/aggregate norms remain diagnostics, not global bounds.

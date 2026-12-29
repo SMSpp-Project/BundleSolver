@@ -4173,6 +4173,10 @@ void BundleSolver::record_level_lower_bound( VarValue lb )
 {
  if( ! std::isfinite( lb ) || lb <= -INFshift )
   return;
+ // with a fictitious lower bound on some component the model is not a
+ // minorant of the function, and an empty level proves nothing
+ if( std::find( FictLB.begin() , FictLB.end() , true ) != FictLB.end() )
+  return;
  if( f_global_LB < lb ) {
   f_global_LB = lb;
   }
@@ -4407,8 +4411,12 @@ void BundleSolver::sync_fictitious_LB( void )
  // normalization lambda + r - omega = 1 (in the primal one, the row
  // LB <= b*d + sum_k v^k bounds the components from below), and the
  // component is left as it is. Not so with easy components, which the dual
- // master may be unable to scale: then lambda is fixed to 1, r is 0 and
- // the row bounds nothing [see MasterProblemBlock::set_global_LB()], and
+ // master may be unable to scale: then lambda is fixed to 1, r is 0 (with
+ // omega = 0, i.e., under the proximal stabilization, the trust region or
+ // none; r = omega - 1 under the level one and r = omega under the doubly
+ // stabilized one, where the bound and the level leave only the term
+ // r ( LB - f_lev )) and the row bounds nothing [see
+ // MasterProblemBlock::set_global_LB()], and
  // the first master, which no evaluation precedes, is unbounded with
  // nothing of the easy components in it. Otherwise, i.e., with no global
  // lower bound or with easy components, it gets the fictitious bound
@@ -5000,8 +5008,13 @@ void BundleSolver::FormD_once( void )
     * between, as the items the bundle can hold the whole bundle has been
     * renewed by the failures, and the master Solver is given up. When the
     * failures empty the bundle and the step is null it is given up sooner,
-    * as the bundle the next iteration builds is the same [see below]. */
-   if( mp_failed && ( ++f_mp_fail_its > ItemVcblr.size() ) ) {
+    * as the bundle the next iteration builds is the same [see below]. An
+    * iteration in which the level row of the doubly stabilized master has
+    * been removed after a failure counts as one in which the master fails,
+    * although it deletes nothing, so that such iterations are finitely
+    * many as well between two serious steps. */
+   if( ( mp_failed || ds_level_off ) &&
+       ( ++f_mp_fail_its > ItemVcblr.size() ) ) {
     BLOG( 1 , std::endl << "Bundle::FormD: MP failed in " << f_mp_fail_its
                         << " iterations since the last serious step" );
     Result = kError;
@@ -5334,9 +5347,11 @@ void BundleSolver::FormD_once( void )
    f_mp_viol = std::max( f_mp_viol - f_mp_gap , 0.0 );
   }
 
- // Sigma* in the primal form comes out of the value of the model as if the
- // master were solved exactly, hence it may be too small by the gap; in the
- // dual form it is that of the multipliers
+ // Sigma* in the primal form comes out of the value of v that the Solver
+ // gives, with z* = - d* / t, and is the error of no aggregate: it may be
+ // below minus the gap, and - D*_t - Sigma* - gap is the lower bound of the
+ // Solver, a bound on f only up to the proximal term; in the dual form it is
+ // that of the multipliers
  const VarValue SigmaErr = MasterPB && MasterPB->is_primal() ? f_mp_gap : 0;
 
  // get_aggregated_alpha() returns Sigma* *translated* by the reference
@@ -5488,6 +5503,26 @@ void BundleSolver::FormD_once( void )
  if( NrEasy == NrFi )
   NrmZ = NrmZ2 = NrmD = NrmDInf = 0;
 
+ /* In the primal proximal master z* = - d* / t comes from d*, which is the
+  * optimal one only if the master is solved exactly. The objective of the
+  * master is strongly convex with modulus 1 / t, hence the optimal d^o is
+  * within sqrt( 2 t gap ) of d*, gap being that of its Solver, and the
+  * aggregate z^o = - d^o / t of the optimal multipliers within
+  * sqrt( 2 gap / t ) of z* in the 2-norm (sqrt( n ) times as much in the
+  * 1-norm); also, D_t( z^o ) + Sigma^o is minus the optimal value, i.e., at
+  * most DST + Sigma* + gap. This is what the stopping test and the lower
+  * bound of z* = 0 have to use [see IsOptimal()], since z* = 0 with a
+  * positive gap may well be that of an answer d* = 0 of a Solver that has
+  * stopped early. */
+ f_z_err = 0;
+ if( MasterPB && MasterPB->is_primal() && ( f_mp_gap > 0 ) &&
+     ( master_stabilization() == MasterProblemBlock::kProximal ) &&
+     ( f_t_step > 0 ) && std::isfinite( f_t_step ) && ( NrEasy < NrFi ) ) {
+  f_z_err = std::sqrt( 2 * t * f_mp_gap ) / f_t_step;
+  if( ( WZNorm & 3 ) == 1 )
+   f_z_err *= std::sqrt( double( NumVar ) );
+  }
+
  // if still needed, compute the scaling factor for z*
  if( NrmZFctr == INFshift )
   compute_NrmZFctr();
@@ -5538,7 +5573,7 @@ void BundleSolver::FormD_once( void )
        initial_level_probe || LevelIsProximal() ) && RifeqFi &&
      f_aggregate_valid &&
      ( UpFiLmb.back() < INFshift ) && ( vStar.back() < INFshift ) &&
-     ( NrmZFctr < INFshift ) && ( NrmZ <= NrmZFctr * NZEps ) &&
+     ( NrmZFctr < INFshift ) && ( NrmZ + f_z_err <= NrmZFctr * NZEps ) &&
      accurate_level_aggregate ) {
   const auto lb = UpFiLmb.back() + std::min( { vStar.back() ,
                                                - DST - Sigma - SigmaErr ,
@@ -5550,8 +5585,10 @@ void BundleSolver::FormD_once( void )
  }
 
  // the bound of box_lower_bound() needs no test on z*, hence it is valid
- // whatever dblNZEps is, and the stop of IsOptimal() on it is a "solid" one
- f_box_LB = box_lower_bound();
+ // whatever dblNZEps is, and the stop of IsOptimal() on it is a "solid" one;
+ // not with the gap of the primal proximal master, which leaves z* a
+ // subgradient of the model at y* only within f_z_err
+ f_box_LB = f_z_err > 0 ? -INFshift : box_lower_bound();
  if( ( f_box_LB > f_global_LB ) &&
      ( ( f_cutoff_LB <= -INFshift ) ||
        ( f_box_LB - max_error() > f_cutoff_LB ) ) ) {
@@ -5856,7 +5893,7 @@ int BundleSolver::continuous_step( Index cnt , bool doubly_stabilized ,
 
  // Check if we exceeded the maximum noise reduction steps for the level
  if( UsesPureLevelStabilization() && LevelNRCntr >= MaxLevelNR ) {
-  BLOG( 1 , "            stop: NR required but maximum nummber of "
+  BLOG( 1 , "            stop: NR required but maximum number of "
              "level NR has been reached" << std::endl );
   Result = kLowPrecision;
   return( eLoopStop );
@@ -6046,7 +6083,7 @@ int BundleSolver::continuous_step( Index cnt , bool doubly_stabilized ,
  // actually update t- - - - - - - - - - - - - - - - - - - - - - - - - - - -
  //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
- // De Oliveira--Solodov, Algorithm 2.4, Step 5.1: every doubly
+ // De Oliveira--Solodov, Algorithm 1, Step 5.1: every doubly
  // stabilized serious step uses t_new = t * mu. Keep the configured
  // absolute bounds, but bypass the heuristic, consecutive-SS and endgame
  // rules: in particular, an inactive level (mu = 1) leaves t unchanged.
@@ -6181,7 +6218,8 @@ void BundleSolver::set_master_accuracy( void )
  if( ( MPAcc > 0 ) && ( eps > 0 ) && ( eps < INFshift ) &&
      ( ! pure_level ) ) {
   const double least = eps_fi( UpFiLmb.back() , kMinMPAcc );
-  const double acc = std::max( std::min( MPAcc * eps , f_MP_abs ) , least );
+  const double acc = std::max( std::min( mp_share() * eps , f_MP_abs ) ,
+                              least );
   val = val > 0 ? std::min( val , acc ) : acc;
   }
  if( val != abs )
@@ -6272,7 +6310,7 @@ bool BundleSolver::master_inexact( void )
      ( ! ( vStar.back() < INFshift ) ) )
   return( false );
 
- const double frac = std::min( MPAcc , 1.0 );
+ const double frac = mp_share();
  const double least = eps_fi( UpFiLmb.back() , kMinMPAcc );
 
  // the pure level master has to give the decrease that the level asks for;
@@ -6437,7 +6475,7 @@ bool BundleSolver::integer_region_full( void ) const
   return( true );
 
  if( MPStbl == MasterProblemBlock::kTrustRegion )
-  return( ( f_int_frac >= 1 ) && ( ! f_int_nofull ) );
+  return( ( f_int_frac >= 1 - 1e-12 ) && ( ! f_int_nofull ) );
 
  return( t >= f_int_tfull );
  }
@@ -6503,6 +6541,7 @@ bool BundleSolver::integer_start( double & tot_time , long & tot_NrEvls )
  f_int_nofull = false;
  f_int_lbranch = false;
  f_int_frac = IntRad;
+ f_int_nenl = 0;
  f_int_nb = f_int_nnb = 0;
  f_int_bin.assign( NumVar , false );
  if( MPStbl == MasterProblemBlock::kTrustRegion ) {
@@ -6587,10 +6626,14 @@ int BundleSolver::integer_direction( void )
    rc = Solver::kOK;
    const auto ot = t;
    const auto ofrac = f_int_frac;
+   const auto onenl = f_int_nenl;
    if( MPStbl == MasterProblemBlock::kTrustRegion ) {
     // the fraction grows by dblIntRad, and t, the radius of the Variable
-    // with no finite box, by dblmxIncr within [ dbltMinor , dbltMaior ]
-    f_int_frac = std::min( f_int_frac + IntRad , 1.0 );
+    // with no finite box, by dblmxIncr within [ dbltMinor , dbltMaior ];
+    // the enlargements are counted, since a sum of dblIntRad need not
+    // reach 1 when the product does
+    ++f_int_nenl;
+    f_int_frac = std::min( 1.0 , double( f_int_nenl + 1 ) * IntRad );
     t = std::max( tMinor , std::min( t * mxIncr , tMaior ) );
     }
    else
@@ -6612,6 +6655,7 @@ int BundleSolver::integer_direction( void )
     }
    t = ot;
    f_int_frac = ofrac;
+   f_int_nenl = onenl;
    f_int_cp = true;
    }
   }
@@ -6642,25 +6686,27 @@ int BundleSolver::integer_direction( void )
    }
 
   // the regions the reverse local branching constraints exclude have been
-  // explored, and nothing there is better than the centre: if they are all
-  // that is left, the centre is optimal
+  // explored, and nothing there is better than the centre by more than the
+  // accuracy: if they are all that is left, the centre is optimal up to it
   if( ( rc == Solver::kInfeasible ) && f_int_centre &&
       ( MasterPB->get_num_reverse_local_branching() > 0 ) ) {
-   f_global_LB = std::max( f_global_LB , UpRifFi.back() );
+   f_global_LB = std::max( f_global_LB , UpRifFi.back() - max_error() );
    return( eIntOptimal );
    }
 
   if( ( rc == Solver::kOK ) || ( rc == Solver::kLowPrecision ) ) {
    // without the stabilization the master value is a global lower bound
    // outside of the regions the reverse local branching constraints
-   // exclude, where nothing is better than the centre
+   // exclude, where nothing is better than the centre by more than the
+   // accuracy; the test is written so that this bound passes it exactly
+   const VarValue cl = UpRifFi.back() - max_error();
    VarValue lb = f_int_c0 + master_solver()->get_lb();
    if( f_int_centre && ( MasterPB->get_num_reverse_local_branching() > 0 ) )
-    lb = std::min( lb , UpRifFi.back() );
+    lb = std::min( lb , cl );
    if( lb > f_global_LB )
     f_global_LB = lb;
 
-   if( f_int_centre && ( UpRifFi.back() - f_global_LB <= max_error() ) )
+   if( f_int_centre && ( cl <= f_global_LB ) )
     return( eIntOptimal );
    }
   }
@@ -8832,7 +8878,8 @@ void BundleSolver::SimpleBStrat( void )
  // out of base may well be the ones that bring it there again, and deleting
  // them may make it cycle without ever reaching the domain (as long as no
  // point of it is known the bundle has nothing else), hence they are kept,
- // as they are with any stabilization if intVrtMng says so
+ // as with no stabilization, where the MP picks such a vertex as well, and
+ // with any stabilization if intVrtMng says so
  const bool keep_vertical = keeps_vertical();
  auto deletable = [ this , keep_vertical ]( Index i ) {
   return( ( OOBase[ i ] < Inf< SIndex >() ) &&
@@ -10110,9 +10157,9 @@ Index BundleSolver::BStrategy( Index wFi )
   wh = ( ( ndg >= 2 ) || ( z_formed && ndg ) || ( wv == InINF ) )
        ? wd : wv;
 
- // with the trust region, or if intVrtMng says so, the vertical items out
- // of base are kept by SimpleBStrat(): one of them is freed only if no
- // diagonal item out of base can be
+ // with the trust region, with no stabilization, or if intVrtMng says so,
+ // the vertical items out of base are kept by SimpleBStrat(): one of them
+ // is freed only if no diagonal item out of base can be
  if( ( OOBase[ wh ] > 0 ) && ( ! is_subgradient_global( wh ) ) &&
      keeps_vertical() ) {
   Index whd = InINF;
@@ -10570,7 +10617,7 @@ void BundleSolver::aggregate_components( void )
   for( auto p : positions_of( z0 ) )
    ++refs[ p ];
 
- // the groups, as large as possible to each other- - - - - - - - - - - - - -
+ // the groups, as equal in size as possible- - - - - - - - - - - - - - - - -
  for( Index g = 0 ; g < ng ; ++g ) {
   const Index first = ( g * nh ) / ng;
   const Index last = ( ( g + 1 ) * nh ) / ng;
@@ -11009,6 +11056,30 @@ bool BundleSolver::IsOptimal( double eps ) const
  if( ( f_box_LB > -INFshift ) && ( UpFiLmb.back() < INFshift ) &&
      ( UpFiLmb.back() - f_box_LB <= err ) )
   return( true );
+
+ // with the gap of the primal proximal master the tests are on the
+ // aggregate z^o of its optimal solution [see f_z_err], whose norm is
+ // within s of that of z*: D_{t*}( z^o ) + Sigma^o is at most
+ // DST + Sigma* + gap + ( t* - t ) || z^o ||^2 / 2, with the largest norm
+ // if t* > t and the smallest otherwise, and Sigma^o is at most
+ // DST + Sigma* + gap - t || z^o ||^2 / 2 with the smallest; with no gap
+ // these are DSTS + Sigma* and Sigma*
+ if( f_z_err > 0 ) {
+  const double ts = f_t_step;
+  const double s = std::sqrt( 2 * t * f_mp_gap ) / ts;
+  const double nz = NrmZ2;
+  const double lo = std::max( nz - s , 0.0 );
+  const double B = DST + Sigma + f_mp_gap;
+  const double ats = std::abs( tStar );
+  if( tStar > 0 ) {
+   const double q = ats >= ts ? B + ( ats - ts ) * ( nz + s ) * ( nz + s ) / 2
+                              : B - ( ts - ats ) * lo * lo / 2;
+   if( q <= err )
+    return( true );
+   }
+  return( ( B - ts * lo * lo / 2 <= err ) && ( NrmZFctr < INFshift ) &&
+          ( NrmZ + f_z_err <= NrmZFctr * NZEps ) );
+  }
 
  if( ( tStar > 0 ) && ( DSTS + Sigma <= err ) )
   return( true );

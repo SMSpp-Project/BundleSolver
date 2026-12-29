@@ -342,6 +342,24 @@ if (TARGET SMS++::MILPSolver)
     set_tests_properties(mp_recovery_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
+# ----- the primal master solved inexactly ---------------------------------- #
+# A master Solver that answers the first master problem with d* = 0 and a
+# gap: the BundleSolver must neither stop there nor declare a lower bound
+# above the minimum
+if (TARGET SMS++::MILPSolver)
+    add_executable(inexact_master_test test_inexact_master.cpp)
+    target_link_libraries(inexact_master_test PRIVATE
+                          SMS++::BundleSolver
+                          SMS++::MILPSolver)
+    # it reads BSPar-inexact.txt, BSCfg-cut.txt, MPBCfg-inexact.txt,
+    # MILPCfg-dual.txt and MILPCfg-int.txt from the working directory, and
+    # it is skipped without HiGHS
+    add_test(NAME inexact_master_test
+             COMMAND inexact_master_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(inexact_master_test PROPERTIES SKIP_RETURN_CODE 77)
+endif ()
+
 # ----- the aggregate of a full bundle [see BStrategy()] -------------------- #
 # A bundle of three items, aggregated at almost each iteration, with each
 # stabilization of both forms of the master, with and without a global lower

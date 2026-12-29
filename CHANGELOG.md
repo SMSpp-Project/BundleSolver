@@ -472,6 +472,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- in the primal master problem under the proximal stabilization, with a
+  positive gap of its `Solver`, the stopping test and the lower bound of
+  z* = 0 are made on the aggregate of the optimal solution, which the gap
+  bounds by strong convexity, and the bound over the box is not used: an
+  answer d* = 0 gives z* = 0 whatever the function is, and the
+  `BundleSolver` stopped there with `kOK` and a lower bound above the
+  minimum; `inexact_master_test` checks it
+
+- the share of the decrease that the oracles may use under bit 3 of
+  `intTrgtMng` is ( 1 - chi ) m2 - m1 for `dblm1` m1 >= 0, never below 0,
+  where before it was ( 1 - chi ) ( m2 - m1 ), larger by chi m1 than what
+  the error of the master problem leaves them; chi = min{ `dblMPAcc` , 0.9 }
+  is now the same in the accuracy given to the `Solver` of the master
+  problem, in the test of its error and in that share, where the test took
+  `dblMPAcc` up to 1, which accepts an answer d* = 0 whose error is the
+  whole Delta*
+
+- an empty level set is no longer recorded as a lower bound while some
+  component has a fictitious lower bound, with which the model is not a
+  minorant of the function (as after the emergency deletion of the last row
+  of a component under the pure level stabilization)
+
+- with integer `Variable`, the lower bound with reverse local branching
+  constraints is f( x_bar ) less the accuracy rather than f( x_bar ), since
+  the excluded regions are only known not to be better than the centre by
+  more than the accuracy; the enlargements of the region of the trust region
+  are counted, the fraction being min{ 1 , ( k + 1 ) `dblIntRad` } after k
+  of them, so that the region is the whole one after ceil( 1 / `dblIntRad` )
+  - 1 enlargements, where the sum of the fractions took one more with the
+  default 0.1
+
+- an iteration in which the level row of the doubly stabilized master
+  problem is removed after a failure of its `Solver` counts as one in which
+  the master problem fails, so that such iterations are finitely many
+  between two serious steps, where before nothing bounded them
+
 - the time that is left of `dblMaxTime`, which `compute()` gives to the
   components and to the `Solver` of the master problem, is no longer there
   after it: each of them has its own `dblMaxTime` back, where before a
