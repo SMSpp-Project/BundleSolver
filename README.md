@@ -126,6 +126,10 @@ SMS++ lists. What follows is about building it yourself.
   the makefiles it is searched for at `$(Torch_ROOT)` (see
   `extlib/makefile-default-paths-*`), with CMake via `find_package(Torch)`;
   if it is not found, BundleSolverML is simply not built.
+  `tools/install_torch.sh` (`.ps1` on Windows, since SMS++ 0.9.0) installs
+  the libtorch of the CPU at the version of `deps.tsv` of the umbrella
+  under `$HOME/torch` (`C:\torch`) or the `--prefix` given; the
+  installation scripts of the umbrella call it.
 
 ### Build and install with CMake
 

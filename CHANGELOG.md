@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `tools/install_torch.sh` (`.ps1`), which installs the archive of libtorch
+  for the CPU at the version of `deps.tsv` of the umbrella under
+  `$HOME/torch` (`C:\torch`) by default, by which `BundleSolverML` and
+  `LagrangianDualSolverML` are built, in place of the code of `INSTALL.sh`
+  (`INSTALL.ps1`) of the umbrella, which calls it, with the contract of the
+  installers of the modules of SMS++; it exits with 3 where there is no
+  libtorch (macOS x86_64, MSYS2)
+
 - `dblMPAcc` [0.5], the error allowed on the value of the master problem as
   a fraction of the accuracy required to the `BundleSolver`: the `Solver` of
   the `MasterProblemBlock` is given it as `dblAbsAcc` before each master
