@@ -1917,7 +1917,11 @@ public:
   *                               caller handing down what is left of a budget
   *                               need not special-case the exhausted case,
   *                               and compute() returns kStopTime having done
-  *                               no work
+  *                               no work. The components and the Solver of
+  *                               the MasterProblemBlock are given what is
+  *                               left of it, unless their own dblMaxTime is
+  *                               shorter, and have the latter back when
+  *                               compute() ends
   *
   * - dblRelAcc [1e-6]: relative accuracy for declaring a solution optimal
   *                     (the "easy part", see dbltStar below for the
@@ -4227,6 +4231,27 @@ public:
  [[nodiscard]] Solver * master_solver( void ) const;
 
 /*--------------------------------------------------------------------------*/
+ /// the time limit that \p f had when compute() started
+ /** Returns the dblMaxTime of \p f, the Solver of the Master Problem or a
+  * component, as it was before this call of compute() changed it, and
+  * remembers it for restore_time_limits(). */
+
+ double own_time_limit( ThinComputeInterface & f );
+
+/*--------------------------------------------------------------------------*/
+ /// give \p f the smaller of \p left and of its own time limit
+ /** Has the next compute() of \p f, the Solver of the Master Problem or a
+  * component, take no more than the time \p left to this call of compute(),
+  * nor than the time limit that \p f has of its own, if shorter. */
+
+ void limit_time( ThinComputeInterface & f , double left );
+
+/*--------------------------------------------------------------------------*/
+ /// give back their own time limit to those that limit_time() has changed
+
+ void restore_time_limits( void );
+
+/*--------------------------------------------------------------------------*/
  /// give the Solver of the Master Problem the accuracies it has to have
  /** Sets dblAbsAcc and dblFAccSol of the Solver of the MasterProblemBlock,
   * if any, as dblMPAcc says, out of max_error() and of the tightenings done
@@ -5720,6 +5745,9 @@ public:
  double RecMPThr;    ///< threshold of the recovery master [see dblRecMPThr]
  double CutOffGap;   ///< margin of a cutoff [see dblCutOffGap]
  double MPAcc;       ///< error of the master problem [see dblMPAcc]
+
+ std::unordered_map< const ThinComputeInterface * , double > f_own_time;
+ ///< the time limits to be given back [see restore_time_limits()]
 
  const Solver * f_MPS = nullptr;
  ///< the Solver that set_master_accuracy() has last set the accuracies of

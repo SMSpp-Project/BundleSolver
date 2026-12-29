@@ -472,6 +472,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- the time that is left of `dblMaxTime`, which `compute()` gives to the
+  components and to the `Solver` of the master problem, is no longer there
+  after it: each of them has its own `dblMaxTime` back, where before a
+  `BundleSolver` whose time limit was then removed could still be stopped by
+  what was left to an earlier call. During the call the smaller of the two
+  holds, where before a shorter one of their own was overwritten;
+  `time_limit_test` checks it
+
 - a component that gains or loses a `Variable` makes the `BundleSolver`
   forget the global lower bound of the previous `compute()`: its value at
   the stability centre may be the same and the minimum lower, and with

@@ -658,6 +658,9 @@ int BundleSolver::compute( bool changedvars )
  f_MP_least = 0;
  f_MP_fault = false;
 
+ // a call that an exception has ended has not given back the time limits
+ restore_time_limits();
+
  // if there is a 0-th component and the value had not been computed before
  // (maybe because the 0-th component has changed), do it now. Fi0Lmb is
  // reset to INFshift both at the very first call and whenever a
@@ -1253,8 +1256,10 @@ int BundleSolver::compute( bool changedvars )
   if( max_time < INFshift ) {
    MaxTime = INFshift;
    for( Index k = 0 ; k < NrFi ; ++k )
-    if( ! ( NrEasy && IsEasy[ k ] ) )
+    if( ! ( NrEasy && IsEasy[ k ] ) ) {
+     own_time_limit( *v_c05f[ k ] );  // to be given back at the end
      v_c05f[ k ]->set_par( dblMaxTime , INFshift );
+     }
    }
 
   auto start = std::chrono::system_clock::now();
@@ -1287,6 +1292,7 @@ int BundleSolver::compute( bool changedvars )
 
  BundleSolver_final_printouts:
 
+ restore_time_limits();
  close_vertical_iteration();
 
  if( f_log && ( LogVerb >= 1 ) ) {
@@ -2227,6 +2233,7 @@ void BundleSolver::set_Block( Block * block )
  // correctly generate it.
  MasterPB->register_Solver( std::string( MPBSolverCfg ) );
  f_MPS = nullptr;  // its accuracies are to be looked at anew
+ f_own_time.clear();
 
  // the Solver of the master is born here, after set_log() may have been
  // called: it gets the log now [see set_log()]
@@ -4835,7 +4842,7 @@ void BundleSolver::FormD_once( void )
     return;
     }
    if( const auto slv = master_solver() )
-    slv->set_par( Solver::dblMaxTime , left );
+    limit_time( *slv , left );
    }
 
   int mps = Solver::kOK;
@@ -6070,6 +6077,48 @@ Solver * BundleSolver::master_solver( void ) const
 
 /*--------------------------------------------------------------------------*/
 
+double BundleSolver::own_time_limit( ThinComputeInterface & f )
+{
+ const auto it = f_own_time.find( & f );
+ if( it != f_own_time.end() )
+  return( it->second );
+
+ return( f_own_time[ & f ] = f.get_dbl_par( dblMaxTime ) );
+ }
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::limit_time( ThinComputeInterface & f , double left )
+{
+ f.set_par( dblMaxTime , std::min( left , own_time_limit( f ) ) );
+ }
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::restore_time_limits( void )
+{
+ if( f_own_time.empty() )
+  return;
+
+ // only what is still there is looked at, as after an exception a component
+ // may have been deleted before the next call
+ auto restore = [ this ]( ThinComputeInterface * f ) {
+  const auto it = f_own_time.find( f );
+  if( it != f_own_time.end() )
+   f->set_par( dblMaxTime , it->second );
+  };
+
+ for( auto f : v_c05f )
+  if( f )
+   restore( f );
+ if( const auto slv = master_solver() )
+  restore( slv );
+
+ f_own_time.clear();
+ }
+
+/*--------------------------------------------------------------------------*/
+
 void BundleSolver::set_master_accuracy( void )
 {
  const auto slv = master_solver();
@@ -6272,8 +6321,7 @@ int BundleSolver::integer_master( double tm )
  // ensure the master Solver will not take too much time
  if( MaxTime < INFshift )
   if( const auto slv = master_solver() )
-   slv->set_par( Solver::dblMaxTime ,
-                 std::max( MaxTime - get_elapsed_time() , 0.0 ) );
+   limit_time( *slv , std::max( MaxTime - get_elapsed_time() , 0.0 ) );
 
  std::vector< double > Lbox( NumVar ) , Ubox( NumVar );
  for( Index i = 0 ; i < NumVar ; ++i ) {
@@ -7839,8 +7887,7 @@ void BundleSolver::SetupFiLambda1( Index wFi )
  //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // (never negative: a Solver may refuse it and keep its previous limit)
  if( MaxTime < INFshift )
-  fwFi->set_par( dblMaxTime , std::max( MaxTime - get_elapsed_time() ,
-                                       0.0 ) );
+  limit_time( *fwFi , std::max( MaxTime - get_elapsed_time() , 0.0 ) );
 
  // set the component-specific string parameters, if any - - - - - - - - - - -
  //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -8022,8 +8069,7 @@ void BundleSolver::SetupFiLambda( Index wFi )
  //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // (never negative: a Solver may refuse it and keep its previous limit)
  if( MaxTime < INFshift )
-  fwFi->set_par( dblMaxTime , std::max( MaxTime - get_elapsed_time() ,
-                                       0.0 ) );
+  limit_time( *fwFi , std::max( MaxTime - get_elapsed_time() , 0.0 ) );
 
  // set the component-specific string parameters, if any - - - - - - - - - - -
  //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
