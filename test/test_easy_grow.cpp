@@ -11,13 +11,16 @@
  *   \min \{ - x_1 - x_2 \,:\, x_1 + x_2 \leq 1 \,,\; x \in X \} \; , \quad
  *   X = \{ ( 0 , 0 ) \, , \, ( 1 , 1 ) \, , \, ( 0 , 1 ) \} \; ,
  * \f]
- * with the row relaxed by \f$ y \geq 0 \f$. The inner Block describes the
- * convex hull of the points of X it knows as the convex combinations of
- * its columns, \f$ x = \sum_j s_j w_j \f$ with \f$ \sum_j w_j = 1 \f$ and
- * \f$ w \geq 0 \f$, and it starts with the columns (0, 0) and (1, 1); it
- * gets a new column for each point of X written in x [see
- * ColumnBlock::generate_dynamic_variables()], and its inner Solver gives
- * the best point of X within the box of x. The cases are
+ * with the row relaxed by \f$ y \geq 0 \f$: the easy component is the
+ * LagBFunction of the term \f$ y ( x_1 + x_2 ) \f$, and \f$ - y \f$ is a hard
+ * one, as LagrangianDualSolver writes the right-hand side of a relaxed row
+ * (the Master Problem has no constant term for the coupling of an easy
+ * component). The inner Block describes the convex hull of the points of X it
+ * knows as the convex combinations of its columns, \f$ x = \sum_j s_j w_j \f$
+ * with \f$ \sum_j w_j = 1 \f$ and \f$ w \geq 0 \f$, and it starts with the
+ * columns (0, 0) and (1, 1); it gets a new column for each point of X written
+ * in x [see ColumnBlock::generate_dynamic_variables()], and its inner Solver
+ * gives the best point of X within the box of x. The cases are
  *
  * - x in [ 0 , 1 ]^2: the optimum is -1, at y = 1, and the oracle never
  *   gives the point (0, 1), which ties with the others there;
@@ -67,6 +70,8 @@
 #include "LinearFunction.h"
 
 #include "OneVarConstraint.h"
+
+#include "PolyhedralFunction.h"
 
 #include "Solver.h"
 
@@ -154,8 +159,10 @@ class ColumnBlock : public AbstractBlock {
   obj->set_sense( Objective::eMin , eNoMod );
   set_objective( obj , eNoMod );
 
-  add_column( 0 , eNoMod );
-  add_column( 3 , eNoMod );
+  // with a Modification, which makes the rows active in the column [see
+  // FRowConstraint], no Solver being there yet to see it
+  add_column( 0 );
+  add_column( 3 );
   }
 
  ~ColumnBlock() override {
@@ -283,12 +290,12 @@ int main( int argc , char ** argv )
  auto oracle = new ColumnOracle();
  inner->register_Solver( oracle );
 
- // the term y ( x_1 + x_2 - 1 ) of the relaxed row
+ // the term y ( x_1 + x_2 ) of the relaxed row
  auto lbf = new LagBFunction( inner );
  LagBFunction::v_dual_pair dp;
  dp.emplace_back( y , new LinearFunction(
   LinearFunction::v_coeff_pair{ { & ( *inner->x )[ 0 ] , 1 } ,
-                                { & ( *inner->x )[ 1 ] , 1 } } , -1 ) );
+                                { & ( *inner->x )[ 1 ] , 1 } } ) );
  lbf->set_dual_pairs( std::move( dp ) );
 
  auto easy = new AbstractBlock( root );
@@ -296,6 +303,17 @@ int main( int argc , char ** argv )
  eobj->set_sense( Objective::eMax , eNoMod );
  easy->set_objective( eobj , eNoMod );
  root->add_nested_Block( easy );
+
+ // the right-hand side of the relaxed row: the hard component - y
+ auto hard = new AbstractBlock( root );
+ auto PF = new PolyhedralFunction( PolyhedralFunction::VarVector{ y } ,
+                                   PolyhedralFunction::MultiVector{ { -1 } } ,
+                                   PolyhedralFunction::RealVector{ 0 } ,
+                                   1e+6 , false );
+ auto hobj = new FRealObjective( hard , PF );
+ hobj->set_sense( Objective::eMax , eNoMod );
+ hard->set_objective( hobj , eNoMod );
+ root->add_nested_Block( hard );
 
  auto bsc = dynamic_cast< BlockSolverConfig * >(
                      Configuration::deserialize( "BSPar-easy-grow.txt" ) );
