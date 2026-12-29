@@ -287,6 +287,25 @@ if (TARGET SMS++::MILPSolver)
     set_tests_properties(easy_tminor_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
+# ----- an easy component grown, emptied by a fixing ------------------------ #
+# An easy LagBFunction whose inner Block is a restriction of its problem
+# (bit 5 of intDoEasy): a fixing that none of its columns respects makes the
+# Master Problem unbounded while the problem is not, and BundleSolver has to
+# grow the inner Block at the stability centre and find the optimum; with a
+# fixing that no point of the problem respects, it has to return kUnbounded
+if (TARGET SMS++::MILPSolver)
+    add_executable(easy_grow_test test_easy_grow.cpp)
+    target_link_libraries(easy_grow_test PRIVATE
+                          SMS++::BundleSolver
+                          SMS++::MILPSolver)
+    # it reads BSPar-easy-grow.txt, BSCfg-easy.txt and MPBCfg.txt from the
+    # working directory, and it is skipped without Gurobi
+    add_test(NAME easy_grow_test
+             COMMAND easy_grow_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(easy_grow_test PROPERTIES SKIP_RETURN_CODE 77)
+endif ()
+
 # ----- the part of the dual solution [see get_dual_solution()] ------------- #
 # Two hard components in sub-Blocks of two classes: the positional and the
 # "meta" Configuration of get_dual_solution() give the important

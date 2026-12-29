@@ -22,7 +22,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before them, the inner Block is given the last solution of the Master
   Problem and asked to generate the dynamic Constraint it violates, e.g.,
   the perspective cuts of a quadratic cost that a convex combination of
-  schedules violates and none of the schedules does
+  schedules violates and none of the schedules does; an unbounded Master
+  Problem is not an answer by itself with bit 5, the easy components being
+  first grown at the stability centre and the Master Problem solved again,
+  and `kUnbounded` is returned only if the inner `Solver` of one of them
+  says that its problem is empty: a restriction emptied by a fixing that no
+  solution met so far respects (e.g., at a node of a branch-and-bound) made
+  the problem infeasible when it was not
 
 - `dblMPAcc` [0.5], the error allowed on the value of the master problem as
   a fraction of the accuracy required to the `BundleSolver`: the `Solver` of

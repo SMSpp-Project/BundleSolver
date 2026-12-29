@@ -1215,6 +1215,14 @@ public:
   *     stabilized structured Dantzig-Wolfe decomposition (cf. A.
   *     Frangioni, B. Gendron "A Stabilized Structured Dantzig-Wolfe
   *     Decomposition Method" Mathematical Programming 140(1), 45-76, 2013).
+  *     As a restriction may be empty when its problem is not (e.g., after a
+  *     fixing that none of the solutions met so far respects), which makes
+  *     the Master Problem unbounded (its Lagrangian function being -INF),
+  *     the unbounded Master Problem is then no answer by itself: the easy
+  *     components are evaluated at the stability centre, their inner Block
+  *     grown with the solutions, and the Master Problem solved again,
+  *     kUnbounded being returned only if the inner Solver of one of them
+  *     says that its problem is empty [see easy_unbounded_answer()].
   *
   *   - bit 6 (+64): a component whose inner Block has integer variables can
   *     be easy too, the Master Problem relaxing their integrality, which is
@@ -4861,9 +4869,30 @@ public:
  /* Gives the inner Block of the easy component wFi, just evaluated, the
   * solution of its inner Solver, for it to add to its formulation what it
   * lacks to describe it [see intDoEasy], and the following ones that the
-  * inner Solver has, up to nsol in all, and cleans up its Objective. */
+  * inner Solver has, up to nsol in all, and cleans up its Objective. With
+  * master, the last solution of the Master Problem comes first. */
 
- void grow_easy( Index wFi , Index nsol );
+ void grow_easy( Index wFi , Index nsol , bool master = true );
+
+/*--------------------------------------------------------------------------*/
+ /* What an unbounded Master Problem says with bit 5 of intDoEasy, when the
+  * easy components say it [see easy_says_it()]: the formulation of the
+  * inner Block of an easy component is then a restriction of its problem,
+  * which may be empty only because it has not grown enough (e.g., after a
+  * fixing that none of the solutions met so far respects), while the
+  * problem is not. Hence each easy component is evaluated at the stability
+  * centre, with no cutoff, and its inner Block grown with the solutions
+  * [see grow_easy()], which gives it a nonempty formulation if its problem
+  * is nonempty, and the Master Problem is to be solved again
+  * (kStillRunning); kUnbounded only if the inner Solver of one of them says
+  * that its problem is empty, kError if one fails. Once grown, a Master
+  * Problem that is still unbounded gives kError: a stabilized Master Problem
+  * is not unbounded with every restriction nonempty, and without
+  * stabilization the unboundedness may come from the coupling of the
+  * components, which growing them at the centre does not cure. Without
+  * bit 5 the answer is kUnbounded. */
+
+ int easy_unbounded_answer( void );
 
 /*--------------------------------------------------------------------------*/
  /* Writes again the terms of the easy component h in the coupling row of
@@ -5945,6 +5974,10 @@ public:
  bool f_easy_first_MP = true;  ///< no master solved since the easy changed
  /**< true until a master problem has been solved since the master was
   * created or the easy components last changed [see easy_says_it()] */
+ bool f_easy_grown = false;  ///< the easy grown since the master changed
+ /**< true once an unbounded Master Problem has had the easy components
+  * grown at the stability centre, until a master problem is solved or the
+  * easy components change [see easy_unbounded_answer()] */
  VarValue Prevt;       ///< what t were before being changed for funny reasons
  /**< the value of t before an empty bundle changed it [see dbltEmpty],
   * NaNshift if t has not been changed so (t may be INFshift [see

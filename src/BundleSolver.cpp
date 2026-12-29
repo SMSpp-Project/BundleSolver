@@ -4899,7 +4899,14 @@ void BundleSolver::FormD_once( void )
     MasterPB->set_box( Lbox , Ubox );
     }
    if( unbounded ) {
-    Result = kUnbounded;
+    // with restricted easy components, only once they have grown [see
+    // easy_unbounded_answer()]
+    const int ea = easy_unbounded_answer();
+    if( ea == kStillRunning ) {
+     cp_boxed = 0;
+     continue;
+     }
+    Result = ea;
     return;
     }
    BLOG( 1 , std::endl << "Bundle::FormD: unbounded cutting-plane MP" );
@@ -4955,6 +4962,7 @@ void BundleSolver::FormD_once( void )
     return;
     }
    f_easy_first_MP = false;          // see easy_says_it()
+   f_easy_grown = false;             // see easy_unbounded_answer()
 
    /* Deleting items cures a master Solver that fails on the bundle, not
     * one that fails on the master itself, e.g., because it stops at its own
@@ -5130,7 +5138,12 @@ void BundleSolver::FormD_once( void )
    if( ! easy_answer )                // it is not the easy components'
     mps = Solver::kError;             // it must be a numerical error
    else {                             // the easy components say it
-    Result = kUnbounded;              // the MP can really be unbounded
+    // the MP can really be unbounded, but with restricted easy components
+    // only once they have grown [see easy_unbounded_answer()]
+    const int ea = easy_unbounded_answer();
+    if( ea == kStillRunning )
+     continue;
+    Result = ea;
     return;                           // nothing else to do
     }
    }
@@ -7771,7 +7784,7 @@ void BundleSolver::refresh_easy_coupling( Index h , ColVariable * p )
 
 /*--------------------------------------------------------------------------*/
 
-void BundleSolver::grow_easy( Index wFi , Index nsol )
+void BundleSolver::grow_easy( Index wFi , Index nsol , bool master )
 {
  auto lbf = dynamic_cast< LagBFunction * >( v_c05f[ wFi ] );
  if( ! lbf )
@@ -7792,7 +7805,8 @@ void BundleSolver::grow_easy( Index wFi , Index nsol )
  // component, its model going below the function; it is the one saved at
  // the last solution of the master [see solve_master_problem()], since
  // others may have written in the inner Block since
- if( MasterPB && f_easy_primal && f_easy_primal->write( MasterPB , wFi ) )
+ if( master && MasterPB && f_easy_primal &&
+     f_easy_primal->write( MasterPB , wFi ) )
   blck->generate_dynamic_constraints();
  for( Index k = 0 ; k < std::max( nsol , Index( 1 ) ) ; ++k ) {
   if( k && ( ! lbf->compute_new_linearization( true ) ) )
@@ -7811,6 +7825,65 @@ void BundleSolver::grow_easy( Index wFi , Index nsol )
  lbf->cleanup_inner_objective();
 
  }  // end( BundleSolver::grow_easy )
+
+/*--------------------------------------------------------------------------*/
+
+int BundleSolver::easy_unbounded_answer( void )
+{
+ if( ! ( NrEasy && ( DoEasy & 32 ) ) )
+  return( kUnbounded );
+
+ // grown already: no restriction is empty [see easy_unbounded_answer()]
+ if( f_easy_grown ) {
+  BLOG( 1 , std::endl << "Bundle::FormD: MP unbounded after the easy "
+                         "components have grown" );
+  return( kError );
+  }
+ f_easy_grown = true;
+
+ BLOG( 2 , std::endl << "Bundle::FormD: MP unbounded, the easy components "
+                        "grow at the stability centre" );
+
+ for( Index i = 0 ; i < NumVar ; ++i )
+  LamVcblr[ i ]->set_value( Lambda[ i ] );
+
+ const Index nFtch = ( XtrOnNS && ( ! LastNS ) ) ? BPar4 : aBP3;
+ for( Index k = 0 ; k < NrFi ; ++k ) {
+  if( ! IsEasy[ k ] )
+   continue;
+
+  // the value at the centre with no cutoff: only an exact verdict will do
+  auto fk = v_c05f[ k ];
+  if( MaxTime < INFshift )
+   limit_time( *fk , std::max( MaxTime - get_elapsed_time() , 0.0 ) );
+  SetupFiStrPar( k );
+  if( TrgtMng & 3 ) {
+   fk->set_par( dblLwCutOff , -INFshift );
+   fk->set_par( dblUpCutOff , INFshift );
+   }
+  if( TrgtMng & 12 )
+   fk->set_par( dblRelAcc , RelAcc );
+
+  FiStatus[ k ] = fk->compute( true );
+  if( FiStatus[ k ] == kInfeasible )
+   return( kUnbounded );
+  if( ( FiStatus[ k ] <= kUnEval ) ||
+      ( ( FiStatus[ k ] >= kError ) && ( FiStatus[ k ] != kLowPrecision ) ) )
+   return( kError );
+
+  // an empty problem of the component is -INF in the convex convention
+  const auto ue = cw( k ) * fk->get_upper_estimate();
+  const auto le = cw( k ) * fk->get_lower_estimate();
+  if( f_convex ? ( ue == -INFshift ) : ( le == INFshift ) )
+   return( kUnbounded );
+
+  update_Fi_estimates( k , false , ue , le );  // the values at the centre
+  grow_easy( k , nFtch , false );
+  }
+
+ return( kStillRunning );
+
+ }  // end( BundleSolver::easy_unbounded_answer )
 
 /*--------------------------------------------------------------------------*/
 
@@ -8221,7 +8294,9 @@ bool BundleSolver::GetGi( Index wFi )
  const Index nFtch = ( XtrOnNS && ( ! LastNS ) ) ? BPar4 : aBP3;
 
  if( NrEasy && IsEasy[ wFi ] ) {
-  grow_easy( wFi , nFtch );
+  // an empty or unbounded problem of the component has no solution to give
+  if( std::abs( UpFiLmb1[ wFi ] ) < INFshift )
+   grow_easy( wFi , nFtch );
   return( true );
   }
 
@@ -9910,6 +9985,7 @@ void BundleSolver::CreateMPB( void )
  MasterPB = new MasterProblemBlock();
 
  f_easy_first_MP = true;  // no master solved yet [see easy_says_it()]
+ f_easy_grown = false;
  f_cutoff_LB = -INFshift;   // nor any global lower bound set in it
  f_LB_row = -INFshift;
 
@@ -12016,8 +12092,10 @@ void BundleSolver::process_outstanding_Modification( void )
 
    if( NrEasy && IsEasy[ wFi ] ) {  // coming from an easy component
     // the easy component has changed, and with it what the next master can
-    // say of it [see easy_says_it()]
+    // say of it [see easy_says_it()], and it may grow again if the master
+    // is unbounded [see easy_unbounded_answer()]
     f_easy_first_MP = true;
+    f_easy_grown = false;
     // The easy component is represented exactly by its inner Block, registered
     // below MPBlock. The original physical Modification therefore reaches the
     // Solver attached to MPBlock independently and updates the master model.

@@ -20,7 +20,8 @@ MLNAME = BundleSolverML_test LSTMBlock_test BundleSolverMLCheckpoint_test
 NAME = $(MLNAME) zeroth_quadratic_test zeroth_quadratic_e2e_test \
 	xref_tol_test m1_m2_test compute_lock_test reattach_test \
 	pool_removed_test integer_test \
-	cutoff_test linear_constraints_test easy_tminor_test partial_dual_test \
+	cutoff_test linear_constraints_test easy_tminor_test easy_grow_test \
+	partial_dual_test \
 	time_limit_test mp_recovery_test aggregation_test \
 	recovery_master_test tscale_test value_estimate_test \
 	fmod_weight_test set_Block_lock_test master_accuracy_test \
@@ -176,6 +177,9 @@ $(DIR)/linear_constraints_test: $(MOBJ) $(DIR)/test_linear_constraints.o
 $(DIR)/easy_tminor_test: $(MOBJ) $(DIR)/test_easy_tminor.o
 	$(CC) -o $@ $(DIR)/test_easy_tminor.o $(MOBJ) $(MLIB) $(SW)
 
+$(DIR)/easy_grow_test: $(MOBJ) $(DIR)/test_easy_grow.o
+	$(CC) -o $@ $(DIR)/test_easy_grow.o $(MOBJ) $(MLIB) $(SW)
+
 $(DIR)/partial_dual_test: $(MOBJ) $(DIR)/test_partial_dual.o
 	$(CC) -o $@ $(DIR)/test_partial_dual.o $(MOBJ) $(MLIB) $(SW)
 
@@ -260,6 +264,9 @@ $(DIR)/test_linear_constraints.o: $(DIR)/test_linear_constraints.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 $(DIR)/test_easy_tminor.o: $(DIR)/test_easy_tminor.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_easy_grow.o: $(DIR)/test_easy_grow.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 $(DIR)/test_partial_dual.o: $(DIR)/test_partial_dual.cpp $(MH)
