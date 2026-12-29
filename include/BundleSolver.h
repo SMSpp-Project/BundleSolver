@@ -1921,7 +1921,7 @@ public:
   *                               the MasterProblemBlock are given what is
   *                               left of it, unless their own dblMaxTime is
   *                               shorter, and have the latter back when
-  *                               compute() ends
+  *                               compute() ends, also by an exception
   *
   * - dblRelAcc [1e-6]: relative accuracy for declaring a solution optimal
   *                     (the "easy part", see dbltStar below for the
@@ -4249,6 +4249,9 @@ public:
 
 /*--------------------------------------------------------------------------*/
  /// give back their own time limit to those that limit_time() has changed
+ /** Called at the end of each compute(), also when an exception ends it,
+  * and by set_Block() before the components and the master problem go, so
+  * that no Function outlives a call with the time that was left to it. */
 
  void restore_time_limits( void );
 

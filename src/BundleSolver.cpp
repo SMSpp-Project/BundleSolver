@@ -198,6 +198,34 @@ static constexpr double Nearly2 = 1.02;
 // is fixed by the unit model coefficient in the doubly stabilized master.
 static constexpr double kLevelMultiplierTol = 1e-8;
 
+/*--------------------------------------------------------------------------*/
+/*----------------------------- LOCAL CLASSES ------------------------------*/
+/*--------------------------------------------------------------------------*/
+
+namespace
+{
+
+/// calls \p F when the scope is left, also by an exception, which \p F is
+/// not allowed to add to
+template< class F >
+class OnExit
+{
+ public:
+  explicit OnExit( F f ) : f_f( std::move( f ) ) {}
+  ~OnExit() {
+   try {
+    f_f();
+    }
+   catch( ... ) {}  // there may be an exception already
+   }
+  OnExit( const OnExit & ) = delete;
+  OnExit & operator=( const OnExit & ) = delete;
+ private:
+ F f_f;
+ };
+
+}  // end( unnamed namespace )
+
 // the largest absolute accuracy of the multipliers that the components and
 // the groups of them are given [see set_Block() and aggregate_components()]
 static constexpr double MltEps = 1e-7;
@@ -572,14 +600,19 @@ int BundleSolver::compute( bool changedvars )
  Result = kStillRunning;    // still working
  guard.release();           // from now on leave gives the mutex back
 
- // an exception (say, of a component) ends the call as an error, and leaves
- // the BundleSolver unlocked, so that the next call is not taken for one
- // within itself
+ // an exception (say, of a component) ends the call as an error, gives the
+ // components and the Solver of the master problem their own time limit
+ // back, and leaves the BundleSolver unlocked, so that the next call is not
+ // taken for one within itself
  class Leave {
   public:
    explicit Leave( BundleSolver & bs ) : f_bs( bs ) {}
    ~Leave() {
     if( f_on ) {
+     try {
+      f_bs.restore_time_limits();
+      }
+     catch( ... ) {}  // there is an exception already
      f_bs.Result = Solver::kError;
      f_bs.unlock();
      }
@@ -657,9 +690,6 @@ int BundleSolver::compute( bool changedvars )
  f_MP_abs = f_MP_prev = INFshift;
  f_MP_least = 0;
  f_MP_fault = false;
-
- // a call that an exception has ended has not given back the time limits
- restore_time_limits();
 
  // if there is a 0-th component and the value had not been computed before
  // (maybe because the 0-th component has changed), do it now. Fi0Lmb is
@@ -1253,25 +1283,27 @@ int BundleSolver::compute( bool changedvars )
   // returned also when the limit has stopped the method, so that a dual
   // solution taken from the components is at the point of the bound
   const auto max_time = MaxTime;
-  if( max_time < INFshift ) {
-   MaxTime = INFshift;
-   for( Index k = 0 ; k < NrFi ; ++k )
-    if( ! ( NrEasy && IsEasy[ k ] ) ) {
-     own_time_limit( *v_c05f[ k ] );  // to be given back at the end
-     v_c05f[ k ]->set_par( dblMaxTime , INFshift );
-     }
-   }
-
+  Index cnt = 0;
   auto start = std::chrono::system_clock::now();
+  {
+   OnExit back( [ this , max_time ]() { MaxTime = max_time; } );
+   if( max_time < INFshift ) {
+    MaxTime = INFshift;
+    for( Index k = 0 ; k < NrFi ; ++k )
+     if( ! ( NrEasy && IsEasy[ k ] ) ) {
+      own_time_limit( *v_c05f[ k ] );  // to be given back at the end
+      v_c05f[ k ]->set_par( dblMaxTime , INFshift );
+      }
+    }
 
-  auto cnt = InnerLoop( true );
+   cnt = InnerLoop( true );
+   }
 
   auto end = std::chrono::system_clock::now();
   std::chrono::duration< double > elapsed = end - start;
 
   tot_time += elapsed.count();
   tot_NrEvls += std::accumulate( CurrNrEvls.begin() , CurrNrEvls.end() , 0 );
-  MaxTime = max_time;
 
   CmptdinL = ( cnt == NrFi - NrEasy );
 
@@ -1431,36 +1463,40 @@ bool BundleSolver::reevaluate_centre( double & tot_time , long & tot_NrEvls )
  // neither the time limit nor a second evaluation: a component stopped
  // by the time would leave the centre with an unknown value, and InnerLoop(
  // true ) adds nothing to the bundle, so that a second one would repeat
- // the first; the limits of the components are then given back
+ // the first; the limits, of the BundleSolver and of the components, are
+ // then given back, also if a component throws
  const auto max_time = MaxTime;
  const auto max_evls = MaxNrEvls;
- std::vector< double > fi_time;
- if( max_time < INFshift ) {
-  MaxTime = INFshift;
-  fi_time.assign( NrFi , INFshift );
-  for( Index k = 0 ; k < NrFi ; ++k )
-   if( ! ( NrEasy && IsEasy[ k ] ) ) {
-    fi_time[ k ] = v_c05f[ k ]->get_dbl_par( dblMaxTime );
-    v_c05f[ k ]->set_par( dblMaxTime , INFshift );
-    }
-  }
- MaxNrEvls = 1;
- f_reeval = true;
-
+ const bool timed = ( max_time < INFshift );
+ Index cnt = 0;
  auto start = std::chrono::system_clock::now();
+ {
+  OnExit back( [ this , max_time , max_evls , timed ]() {
+   f_reeval = false;
+   MaxNrEvls = max_evls;
+   MaxTime = max_time;
+   if( timed )
+    for( Index k = 0 ; k < NrFi ; ++k )
+     if( ! ( NrEasy && IsEasy[ k ] ) )
+      v_c05f[ k ]->set_par( dblMaxTime , own_time_limit( *v_c05f[ k ] ) );
+   } );
 
- const auto cnt = InnerLoop( true );
+  if( timed ) {
+   MaxTime = INFshift;
+   for( Index k = 0 ; k < NrFi ; ++k )
+    if( ! ( NrEasy && IsEasy[ k ] ) ) {
+     own_time_limit( *v_c05f[ k ] );
+     v_c05f[ k ]->set_par( dblMaxTime , INFshift );
+     }
+   }
+  MaxNrEvls = 1;
+  f_reeval = true;
+
+  cnt = InnerLoop( true );
+  }
 
  auto end = std::chrono::system_clock::now();
  std::chrono::duration< double > elapsed = end - start;
-
- f_reeval = false;
- MaxNrEvls = max_evls;
- MaxTime = max_time;
- if( ! fi_time.empty() )
-  for( Index k = 0 ; k < NrFi ; ++k )
-   if( ! ( NrEasy && IsEasy[ k ] ) )
-    v_c05f[ k ]->set_par( dblMaxTime , fi_time[ k ] );
 
  tot_time += elapsed.count();
  tot_NrEvls += std::accumulate( CurrNrEvls.begin() , CurrNrEvls.end() , 0 );
@@ -1505,6 +1541,7 @@ void BundleSolver::set_Block( Block * block )
 
  if( f_Block ) {  // changing from a previous oracle - - - - - - - - - - - - -
                  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  restore_time_limits();  // the components have their own time limit back
   guts_of_destructor();   // deallocate memory
   DeleteMPB();            // and the master problem goes with its Block
   }
@@ -6100,8 +6137,8 @@ void BundleSolver::restore_time_limits( void )
  if( f_own_time.empty() )
   return;
 
- // only what is still there is looked at, as after an exception a component
- // may have been deleted before the next call
+ // the pointers in f_own_time are only looked up, never dereferenced: what
+ // is given back is what is there now
  auto restore = [ this ]( ThinComputeInterface * f ) {
   const auto it = f_own_time.find( f );
   if( it != f_own_time.end() )

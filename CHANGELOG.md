@@ -476,8 +476,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   components and to the `Solver` of the master problem, is no longer there
   after it: each of them has its own `dblMaxTime` back, where before a
   `BundleSolver` whose time limit was then removed could still be stopped by
-  what was left to an earlier call. During the call the smaller of the two
-  holds, where before a shorter one of their own was overwritten;
+  what was left to an earlier call. They have it back also when an exception
+  ends the call, when the `BundleSolver` is given another `Block` and when it
+  is deleted, so that no `Function` that outlives it keeps the time that was
+  left. During the call the smaller of the two holds, where before a shorter
+  one of their own was overwritten; `time_limit_test` checks it
+- an exception of a component while it is computed at the stability centre,
+  with no time limit [see bit 2 of `intFrcLstSS` and the final recomputation
+  of bit 0], no longer leaves the `BundleSolver` and the components with no
+  time limit, nor the `BundleSolver` with one evaluation per call;
   `time_limit_test` checks it
 
 - a component that gains or loses a `Variable` makes the `BundleSolver`

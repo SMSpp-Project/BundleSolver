@@ -36,7 +36,12 @@
  * the components, which may have a time limit of their own: during the call
  * the limit has to be the smaller of the two, and at the end each of them has
  * to have its own back, so that a following call with no time limit is not
- * stopped by what was left to this one.
+ * stopped by what was left to this one. They have it back also when an
+ * exception ends the call: one of the Solver of the master problem, and one
+ * of a component while the third BundleSolver of BSPar-time.txt computes
+ * the stability centre anew after a change of that component [see bit 2 of
+ * intFrcLstSS], which lifts the time limits of the BundleSolver and of the
+ * components while it lasts.
  *
  * The test is skipped (exit status 77) if HiGHSMILPSolver is not in the
  * build.
@@ -61,6 +66,7 @@
 #include <iterator>
 #include <memory>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -106,6 +112,7 @@ const double MAXT = 1;       ///< dblMaxTime of the 2nd BundleSolver
 const long GOOD = 5;         ///< master problems solved before the failures
 const double OWN = 100;      ///< the time limit that some have of their own
 const double SHORT = 0.5;    ///< one shorter than MAXT
+const double CMAXT = 50;   ///< dblMaxTime of the 3rd BundleSolver
 
 static int failed = 0;
 
@@ -124,6 +131,8 @@ class FailingMPSolver : public CDASolver {
  int compute( bool changedvars = true ) override {
   Last = this;
   Largest = std::max( Largest , f_max_time );
+  if( Throw )
+   throw( std::runtime_error( "FailingMPSolver: thrown on purpose" ) );
   auto mp = dynamic_cast< MasterProblemBlock * >( get_Block() );
   if( ( ++f_calls > GOOD ) && mp && ( ! mp->is_bundle_empty() ) ) {
    ++Failures;
@@ -177,6 +186,9 @@ class FailingMPSolver : public CDASolver {
  /// the last instance that has been called
  static inline FailingMPSolver * Last = nullptr;
 
+ /// if true, compute() throws
+ static inline bool Throw = false;
+
  SMSpp_insert_in_factory_h;
 
  private:
@@ -191,6 +203,26 @@ class FailingMPSolver : public CDASolver {
  };
 
 SMSpp_insert_in_factory_cpp_0( FailingMPSolver );
+
+/*--------------------------------------------------------------------------*/
+/*------------------------- CLASS ThrowingFunction -------------------------*/
+/*--------------------------------------------------------------------------*/
+/// a PolyhedralFunction whose compute() throws while Throw is true
+
+class ThrowingFunction : public PolyhedralFunction
+{
+ public:
+ using PolyhedralFunction::PolyhedralFunction;
+
+ int compute( bool changedvars = true ) override {
+  if( Throw )
+   throw( std::runtime_error( "ThrowingFunction: thrown on purpose" ) );
+  return( PolyhedralFunction::compute( changedvars ) );
+  }
+
+ /// if true, compute() throws
+ static inline bool Throw = false;
+ };
 
 /// the components, each the sum of one PolyhedralFunction since, unlike it,
 /// a C05SumFunction has a time limit
@@ -246,9 +278,13 @@ static AbstractBlock * make_block( unsigned seed )
   for( Index i = 0 ; i < N ; ++i )
    vars[ i ] = &(*x)[ i ];
 
-  members.push_back( std::make_unique< PolyhedralFunction >(
-                      std::move( vars ) , std::move( A ) , std::move( c ) ,
-                      - BND , true ) );
+  // the first is the one that throws
+  if( k == 0 )
+   members.push_back( std::make_unique< ThrowingFunction >(
+     std::move( vars ) , std::move( A ) , std::move( c ) , -BND , true ) );
+  else
+   members.push_back( std::make_unique< PolyhedralFunction >(
+     std::move( vars ) , std::move( A ) , std::move( c ) , -BND , true ) );
   cmps.push_back( new C05SumFunction( { members.back().get() } ) );
   auto obj = new FRealObjective( sub , cmps.back() );
   obj->set_sense( Objective::eMin , eNoMod );
@@ -285,6 +321,8 @@ int main( int argc , char ** argv )
  const auto & slvs = root->get_registered_solvers();
  auto nolimit = dynamic_cast< BundleSolver * >( *slvs.begin() );
  auto limit = dynamic_cast< BundleSolver * >( *std::next( slvs.begin() ) );
+ auto centre = dynamic_cast< BundleSolver * >( *std::next( slvs.begin() ,
+							   2 ) );
 
  // with no time limit the recovery removes the items one at a time, at WAIT
  // seconds each, until the bundle is empty and the master problem gives the
@@ -349,6 +387,45 @@ int main( int argc , char ** argv )
         "the master keeps a shorter time limit of its own" );
  check( master->get_dbl_par( Solver::dblMaxTime ) == SHORT ,
         "the master has the shorter one after the call" );
+
+ // an exception of the master ends the call, and the master and the
+ // components have their own time limit back all the same
+ master->set_par( Solver::dblMaxTime , OWN );
+ FailingMPSolver::Throw = true;
+ bool thrown = false;
+ try {
+  limit->compute( true );
+  }
+ catch( const std::exception & ) {
+  thrown = true;
+  }
+ FailingMPSolver::Throw = false;
+ check( thrown , "the master throws" );
+ check( master->get_dbl_par( Solver::dblMaxTime ) == OWN ,
+	"the master has its own time limit back after its exception" );
+ check( cmps_have( OWN ) ,
+	"the components have their own back after the exception" );
+
+ // a change of a component has the 3rd BundleSolver compute it anew at the
+ // stability centre, with no time limit, and an exception there leaves the
+ // limits of the BundleSolver and of the components as they were
+ centre->compute( false );
+ check( cmps_have( OWN ) , "the components have their own back" );
+ members[ 0 ]->modify_constant( 0 , members[ 0 ]->get_b()[ 0 ] + 1 );
+ ThrowingFunction::Throw = true;
+ thrown = false;
+ try {
+  centre->compute( false );
+  }
+ catch( const std::exception & ) {
+  thrown = true;
+  }
+ ThrowingFunction::Throw = false;
+ check( thrown , "the component throws" );
+ check( centre->get_dbl_par( Solver::dblMaxTime ) == CMAXT ,
+	"the BundleSolver has its own time limit after the exception" );
+ check( cmps_have( OWN ) ,
+	"the components have their own back after their exception" );
 
  bsc->clear();
  bsc->apply( root );
