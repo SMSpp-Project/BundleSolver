@@ -2216,7 +2216,7 @@ public:
   *   required accuracy but in fact they do not. This results in negative
   *   linearization errors, and therefore possibly in detecting directions
   *   that are non-decreasing even for the model (hence even less so for
-  *   the real functon). To avoid this, if the aggregate linearization
+  *   the real function). To avoid this, if the aggregate linearization
   *   error \f$ \sigma^* \f$ is "too negative", i.e.,
   *
   *   \f[ \sigma^* \leq - m_3 \, D^*_t( z^* ) \f]
@@ -2225,7 +2225,11 @@ public:
   *   \f$ t \| z^* \|_1 \f$ with the trust region (and \f$ \sigma^* \f$
   *   also below minus the accuracy),
   *   then a NR step is performed by increasing t (if this is still possible,
-  *   otherwise error is given). Traditionally m3 < 0.5 was required, but
+  *   otherwise compute() returns kLowPrecision). In the primal form of the
+  *   master, whose Solver leaves a gap \f$ \gamma \f$, \f$ \sigma^* \f$
+  *   may be as low as \f$ - 2 \gamma \f$ with exact oracles, and the test
+  *   is made on \f$ \sigma^* + 2 \gamma \f$. Traditionally m3 < 0.5 was
+  *   required, but
   *   the latest developments have shown what m3 ~= 1 is possible, and it
   *   would appear that keeping m3 close to one could be preferable in
   *   practice.
@@ -4121,11 +4125,13 @@ public:
   * small \f$ \varepsilon \f$ the gap would close only after many
   * iterations: as in the hybrid variant of the paper, each time a level set
   * is empty the cutting-plane master is solved as well, whose bound is
-  * exact. This makes the method finite when all the Variable are integer
-  * and X is bounded, which is the case the paper analyses; with continuous
-  * Variable as well the cutting-plane model need not become exact in
-  * finitely many steps, and the method may reach intMaxIter with the right
-  * value and the gap still open, which the trust region does not.
+  * exact. Every lower bound that the method gives is valid; the paper
+  * analyses the case where all the Variable are integer and X is bounded,
+  * but finiteness is not claimed here for this variant, whose levels and
+  * cutoffs differ from those of the paper; with continuous Variable as
+  * well the cutting-plane model need not become exact in finitely many
+  * steps, and the method may reach intMaxIter with the right value and the
+  * gap still open, which the trust region does not.
   * Returns as integer_direction(). */
 
  int integer_level_direction( void );
@@ -4704,7 +4710,9 @@ public:
   * since the last serious step, capped at dbltMaior (the "global memory" of
   * [van Ackooij, Frangioni, SIAM J. Optim. 28 (2018), p. 400]). Returns
   * false, and changes nothing, if either value has already reached
-  * dbltMaior, in which case the noise cannot be reduced any further. */
+  * dbltMaior, in which case the noise cannot be reduced any further and
+  * compute() stops with kLowPrecision, both before the oracles (the test
+  * of dblm3) and after them. */
 
  bool noise_reduction( void );
 

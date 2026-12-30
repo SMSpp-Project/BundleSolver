@@ -5657,11 +5657,17 @@ int BundleSolver::continuous_trial_point( double & tot_time ,
  // computed w.r.t. the "true" value of UpFiLmb but w.r.t. a "random"
  // reference value, since then the fact that linearization errors are
  // negative is not meaningful
-
+ //
+ // in the primal form Sigma* comes out of the answer of the Solver of the
+ // master, and with its gap it may be as low as - 2 gap with exact oracles:
+ // that part of it is a fault of the master, not of the oracles [see
+ // SigmaErr in FormD_once()], and it is not counted
+ const VarValue SigmaNR = Sigma + ( MasterPB && MasterPB->is_primal() ?
+                                    2 * f_mp_gap : 0 );
  if( ( ! UsesPureLevelStabilization() ) &&
      RifeqFi && ( vStar.back() < INFshift ) &&
-     ( Sigma < - max_error( UpRifFi.back() , RelAcc ) ) &&
-     ( Sigma <= - m3 * DST ) ) {
+     ( SigmaNR < - max_error( UpRifFi.back() , RelAcc ) ) &&
+     ( SigmaNR <= - m3 * DST ) ) {
   if( ! noise_reduction() ) {
    BLOG( 1 , " ~ stop: NR required but t maximum" << std::endl );
    Result = kLowPrecision;

@@ -516,6 +516,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `aggregate_components()`, whose name the exception now gives, and the
   requirement of the dense Lambda is in the Doxygen of the class
 
+- in the primal master problem solved with a gap, the "ex-ante" noise
+  reduction of `dblm3` tests Sigma* plus twice the gap, by which Sigma* may
+  be below its value with exact oracles, where before t was increased (or
+  `compute()` ended with `kLowPrecision`) for a fault of the master problem
+
 - an iteration in which the level row of the doubly stabilized master
   problem is removed after a failure of its `Solver` counts as one in which
   the master problem fails, so that such iterations are finitely many
