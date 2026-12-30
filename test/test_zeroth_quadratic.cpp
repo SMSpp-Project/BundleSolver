@@ -21,10 +21,16 @@
  * no quadratic term of their own, with rho / 2. The linear part is not
  * here: it is installed into the Objective once it exists, so the
  * rho * x_bar that goes with it belongs to the refresh done before every
- * solve, and is exercised by a solve rather than by this test. Last, a
+ * solve, and is exercised by a solve rather than by this test. Then a
  * master that is cleared and built again with as many variables has no
  * quadratic component left of the one it had [see MasterProblemBlock::
- * clear()].
+ * clear()]. Last, with a global lower bound above the model of the
+ * components, the value of the model at a step d, and the value v* of a
+ * solution written in the Variable of the master, have to be
+ * max{ b d + phi( d ) , LB } + Q( x_bar + d ) - Q( x_bar ), phi the model
+ * of the components and Q the quadratic part, since the row of the bound
+ * does not carry Q [see MasterProblemBlock::set_global_LB()]; phi( d ) is
+ * that of the same master without Q and without the bound.
  *
  * \author Donato Meoli \n
  *         Dipartimento di Informatica \n
@@ -44,6 +50,8 @@
 #include "FRealObjective.h"
 
 #include "MasterProblemBlock.h"
+
+#include "PolyhedralFunctionBlock.h"
 
 /*--------------------------------------------------------------------------*/
 /*-------------------------------- USING -----------------------------------*/
@@ -257,6 +265,71 @@ int main( void )
    try { mpb->set_zeroth_quadratic( std::vector< double >( n , rho ) ); }
    catch( const std::logic_error & ) { thrown = true; }
    check( thrown , "the level row cannot carry it, and it says so" );
+   }
+
+ // the global lower bound with the quadratic part - - - - - - - - - - - - -
+
+ { const std::vector< double > xb = { 1 , 2 };
+   const std::vector< double > b = { 0.5 , 1 };
+   const std::vector< double > d = { 2 , -1 };
+   const double r = 1;
+   // Q( x_bar + d ) - Q( x_bar ) = rho ( x_bar d + || d ||^2 / 2 )
+   const double Q = r * ( xb[ 0 ] * d[ 0 ] + xb[ 1 ] * d[ 1 ] +
+                          ( d[ 0 ] * d[ 0 ] + d[ 1 ] * d[ 1 ] ) / 2 );
+
+   auto build = [ & ]( bool quad ) {
+    auto mpb = new MasterProblemBlock();
+    mpb->configure( true , 8 , 2 , 1 , {} , {} ,
+                    MasterProblemBlock::kProximal );
+    mpb->generate_abstract_variables();
+    mpb->generate_abstract_constraints();
+    mpb->set_linear_part( b );
+    if( quad )
+     mpb->set_zeroth_quadratic( std::vector< double >( 2 , r ) );
+    mpb->generate_objective();
+    mpb->set_t( 1 );
+    mpb->set_reference( xb , { 5 } );
+    mpb->add_cut( 0 , 0 , { 1 , 0 } , 0 , false );
+    mpb->add_cut( 0 , 1 , { 0 , 1 } , 1 , false );
+    return( mpb );
+    };
+
+   // phi( d ) + b d, with neither Q nor the bound
+   auto plain = build( false );
+   std::vector< double > v;
+   plain->get_model_values( v , d );
+   const double phi = v.back();
+   delete plain;
+
+   // the bound, in the frame of the centre, 1 above b d + phi( d ): the
+   // model is the bound there, and Q is added to it
+   auto mpb = build( true );
+   const double LB = phi + 1;
+   mpb->set_global_LB( LB );
+   mpb->get_model_values( v , d );
+   check_close( v.back() , std::max( phi , LB ) + Q , 1e-12 ,
+                "the model with the bound active is the bound plus Q" );
+
+   // a solution with the value phi( d ) - b d of the component and the step
+   // d written in the Variable of the master, as a Solver would leave them
+   auto pfb = dynamic_cast< PolyhedralFunctionBlock * >(
+                                         mpb->get_nested_Block( 0 ) );
+   auto dv = mpb->get_dynamic_variable< ColVariable >( "MPB_d" );
+   const double bd = b[ 0 ] * d[ 0 ] + b[ 1 ] * d[ 1 ];
+   if( pfb && dv && ( dv->size() == 2 ) ) {
+    pfb->get_v()->set_value( phi - bd );
+    auto it = dv->begin();
+    it->set_value( d[ 0 ] );
+    ( ++it )->set_value( d[ 1 ] );
+    check_close( mpb->get_FiBLambda() , std::max( phi , LB ) + Q , 1e-12 ,
+                 "v* with the bound active is the bound plus Q" );
+    mpb->set_global_LB( phi - 1 );
+    check_close( mpb->get_FiBLambda() , phi + Q , 1e-12 ,
+                 "v* with the bound inactive is b d + phi( d ) plus Q" );
+    }
+   else
+    check( false , "the Variable of the master are where they should be" );
+   delete mpb;
    }
 
  cout << ( failed ? RED( Shit happened!! ) : GREEN( All tests passed!! ) )

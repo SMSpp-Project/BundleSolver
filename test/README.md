@@ -50,7 +50,9 @@ code 77 as well.
 
 - `zeroth_quadratic_test` checks the arithmetic by which the primal master
   problem carries the quadratic 0-th component ( rho / 2 ) || x ||^2 [see
-  `MasterProblemBlock::set_zeroth_quadratic()`], with no Solver;
+  `MasterProblemBlock::set_zeroth_quadratic()`], with no Solver, and that
+  the value of the model and v* are the global lower bound plus the change
+  of the quadratic part when the bound is above the rows;
   `zeroth_quadratic_e2e_test` solves the same regularised risk with the
   bundle and as one quadratic program, and compares (Gurobi); it also
   maximizes the negation of each instance, a concave function, and checks
