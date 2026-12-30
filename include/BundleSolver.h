@@ -2225,11 +2225,16 @@ public:
   *   \f$ t \| z^* \|_1 \f$ with the trust region (and \f$ \sigma^* \f$
   *   also below minus the accuracy),
   *   then a NR step is performed by increasing t (if this is still possible,
-  *   otherwise compute() returns kLowPrecision). In the primal form of the
-  *   master, whose Solver leaves a gap \f$ \gamma \f$, \f$ \sigma^* \f$
-  *   may be as low as \f$ - 2 \gamma \f$ with exact oracles, and the test
-  *   is made on \f$ \sigma^* + 2 \gamma \f$. Traditionally m3 < 0.5 was
-  *   required, but
+  *   otherwise compute() returns kLowPrecision). In the primal proximal
+  *   master, whose Solver leaves the error \f$ \epsilon \f$ (its gap
+  *   plus the excess of the model over the value it gives),
+  *   \f$ \sigma^* \f$ may be as low as \f$ - \max \{ \| z^* \|
+  *   \sqrt{ 2 t \epsilon } \, , \, \epsilon + D^*_t( z^* ) \} \f$ with
+  *   exact oracles, and the test is made on \f$ \sigma^* + \max \{ 2 ,
+  *   1 / m_3 \} \, \epsilon \f$, which the error of the master alone
+  *   cannot make hold; with the other stabilizations no such bound is
+  *   proved, and \f$ \sigma^* \f$ is used as it is. Traditionally
+  *   m3 < 0.5 was required, but
   *   the latest developments have shown what m3 ~= 1 is possible, and it
   *   would appear that keeping m3 close to one could be preferable in
   *   practice.

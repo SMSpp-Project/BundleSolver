@@ -5658,12 +5658,22 @@ int BundleSolver::continuous_trial_point( double & tot_time ,
  // reference value, since then the fact that linearization errors are
  // negative is not meaningful
  //
- // in the primal form Sigma* comes out of the answer of the Solver of the
- // master, and with its gap it may be as low as - 2 gap with exact oracles:
- // that part of it is a fault of the master, not of the oracles [see
- // SigmaErr in FormD_once()], and it is not counted
- const VarValue SigmaNR = Sigma + ( MasterPB && MasterPB->is_primal() ?
-                                    2 * f_mp_gap : 0 );
+ // in the primal proximal master Sigma* comes out of the answer of the
+ // Solver, and with exact oracles it may be as low as
+ // - max{ || z* || sqrt( 2 t eps ) , eps + D*_t( z* ) }, eps being the gap
+ // plus the excess of the model over the value given [see SigmaErr in
+ // FormD_once()]: that part of it is a fault of the master, not of the
+ // oracles, and with max{ 2 , 1 / m3 } eps added to Sigma* the test below
+ // cannot hold because of it alone (with m3 <= 0 no multiple of eps
+ // suffices, and the test is not made while eps > 0). Elsewhere no such
+ // bound is proved, and Sigma* is used as it is
+ VarValue SigmaNR = Sigma;
+ if( MasterPB && MasterPB->is_primal() &&
+     ( master_stabilization() == MasterProblemBlock::kProximal ) &&
+     ( f_mp_gap + f_mp_viol > 0 ) )
+  SigmaNR = m3 > 0 ? Sigma + std::max( 2.0 , 1 / m3 ) *
+                             ( f_mp_gap + f_mp_viol )
+                   : VarValue( INFshift );
  if( ( ! UsesPureLevelStabilization() ) &&
      RifeqFi && ( vStar.back() < INFshift ) &&
      ( SigmaNR < - max_error( UpRifFi.back() , RelAcc ) ) &&
