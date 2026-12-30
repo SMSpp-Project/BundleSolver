@@ -255,6 +255,11 @@ namespace SMSpp_di_unipi_it
  *     the master bounds the model of the former with it [see
  *     global_LB_row()], and a bound of the whole function may cut off the
  *     optimum, hence if none of the former is known none has to be set;
+ *     a DQuadFunction as the 0-th component also requires that every
+ *     other component, and every group of them [see dblCmpAggr], has all
+ *     the Variable active in the same order (the "dense" Lambda),
+ *     otherwise set_Block() [aggregate_components()] throws
+ *     std::logic_error;
  *
  * - all the C05Function in all the Objective are either all convex or all
  *   concave (note that a linear function is both convex and concave and
@@ -2019,7 +2024,9 @@ public:
   *   gap between the bounds of the Solver (in the dual form, where that
   *   excess already contains the gap, the larger of the two). If it is more
   *   than chi times Delta* [see dblm1], or chi * eps * min{ 1 , t / | tStar
-  *   | } if this is larger, then the oracles may be unable to decide the step
+  *   | } if this is larger, and in any case than 1e-12 * max{ 1 , | Fi | }
+  *   (which is also the least dblAbsAcc given to the Solver), then the
+  *   oracles may be unable to decide the step
   *   however accurate they are: hence, dblFAccSol of the Solver, its
   *   dblAbsAcc, or both, according to where the error comes from, are
   *   tightened and the same master problem is solved again, with the same t.
@@ -4102,8 +4109,10 @@ public:
   * i.e., at the fraction \f$ m_l \f$ of the gap above the lower bound as
   * in the continuous level method; it is (19) of the paper with its
   * \f$ \alpha \f$ set to \f$ 1 - m_l \f$, and it is moved only when the
-  * upper bound decreases by more than \f$ \varepsilon \f$ or the last
-  * level set was empty; an empty level set makes
+  * upper bound decreases by at least \f$ \varepsilon \f$, when it is no
+  * longer above the level (a trial point at the level is a decrease of
+  * \f$ \varepsilon \f$ exactly) or when the last level set was empty; an
+  * empty level set makes
   * \f$ F^{lev} \f$ the new lower bound, and the method stops when the gap
   * is at most \f$ \varepsilon \f$ = max_error(), which has to be positive
   * since a level can never prove that it is the optimal value. Since each
@@ -5842,6 +5851,10 @@ public:
 
  /// the largest fraction of Delta* left to the Master Problem [see mp_share()]
  static constexpr double kMaxMPAcc = 0.9;
+
+ /// with integer Variable, how many times the accuracy the stabilized master
+ /// is asked to be below the centre [see integer_master()]
+ static constexpr double kIntCutFrac = 1 + 1e-3;
 
  double f_ev_ema = -1;  ///< average seconds of an evaluation of a component
 

@@ -478,7 +478,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bounds by strong convexity, and the bound over the box is not used: an
   answer d* = 0 gives z* = 0 whatever the function is, and the
   `BundleSolver` stopped there with `kOK` and a lower bound above the
-  minimum; `inexact_master_test` checks it
+  minimum; a gap within 1e-12 max{ 1 , | f | }, the least accuracy ever
+  asked of that `Solver`, is taken as none; `inexact_master_test` checks it
 
 - the share of the decrease that the oracles may use under bit 3 of
   `intTrgtMng` is ( 1 - chi ) m2 - m1 for `dblm1` m1 >= 0, never below 0,
@@ -495,13 +496,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of a component under the pure level stabilization)
 
 - with integer `Variable`, the lower bound with reverse local branching
-  constraints is f( x_bar ) less the accuracy rather than f( x_bar ), since
-  the excluded regions are only known not to be better than the centre by
-  more than the accuracy; the enlargements of the region of the trust region
-  are counted, the fraction being min{ 1 , ( k + 1 ) `dblIntRad` } after k
-  of them, so that the region is the whole one after ceil( 1 / `dblIntRad` )
-  - 1 enlargements, where the sum of the fractions took one more with the
-  default 0.1
+  constraints is f( x_bar ) less ( 1 + 1e-3 ) times the accuracy rather
+  than f( x_bar ), since the excluded regions are only known not to be
+  better than the centre by more than the cutoff of the stabilized master
+  problem, which is that much below it; the enlargements of the region of
+  the trust region are counted, the fraction being min{ 1 , ( k + 1 )
+  `dblIntRad` } after k of them, so that the region is the whole one after
+  ceil( 1 / `dblIntRad` ) - 1 enlargements, where the sum of the fractions
+  took one more with the default 0.1
+
+- with integer `Variable` and the level stabilization, the level is also
+  moved when the value at the centre is no longer above it, and when the
+  value has decreased by exactly the accuracy: a trial point at the level
+  moved the centre there and left the level where it was, and the method
+  could go on with that level until `intMaxIter`
+
+- with a quadratic 0-th component, a sparse Lambda found when the
+  components are grouped [see `dblCmpAggr`] is reported by
+  `aggregate_components()`, whose name the exception now gives, and the
+  requirement of the dense Lambda is in the Doxygen of the class
 
 - an iteration in which the level row of the doubly stabilized master
   problem is removed after a failure of its `Solver` counts as one in which

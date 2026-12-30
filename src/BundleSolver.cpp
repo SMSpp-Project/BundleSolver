@@ -5513,9 +5513,11 @@ void BundleSolver::FormD_once( void )
   * most DST + Sigma* + gap. This is what the stopping test and the lower
   * bound of z* = 0 have to use [see IsOptimal()], since z* = 0 with a
   * positive gap may well be that of an answer d* = 0 of a Solver that has
-  * stopped early. */
+  * stopped early. A gap within the least accuracy that the Solver is ever
+  * asked for [see kMinMPAcc] is taken as none, as in master_inexact(). */
  f_z_err = 0;
- if( MasterPB && MasterPB->is_primal() && ( f_mp_gap > 0 ) &&
+ if( MasterPB && MasterPB->is_primal() &&
+     ( f_mp_gap > eps_fi( UpFiLmb.back() , kMinMPAcc ) ) &&
      ( master_stabilization() == MasterProblemBlock::kProximal ) &&
      ( f_t_step > 0 ) && std::isfinite( f_t_step ) && ( NrEasy < NrFi ) ) {
   f_z_err = std::sqrt( 2 * t * f_mp_gap ) / f_t_step;
@@ -6425,11 +6427,11 @@ int BundleSolver::integer_master( double tm )
  // the cutting-plane one gives a bound, and has to be solved to optimality.
  // The Objective at the point of the master is its value at the centre, with
  // the model equal to the function there, plus v* and the stabilization,
- // which is nonnegative; the cutoff is (1 + 1e-3) eps below the former
+ // which is nonnegative; the cutoff is kIntCutFrac eps below the former
  // rather than eps, so that a point where the Solver stops has v* < - eps,
  // and none is set without a positive eps. The level master is not of this
  // kind, and that of no stabilization gives a bound
- const double e = max_error();
+ const double e = kIntCutFrac * max_error();
  const auto stbl = MasterPB->get_stabilization();
  const bool cut = ( tm < Inf< double >() ) && f_int_centre && ( e > 0 ) &&
                   ( ( stbl == MasterProblemBlock::kProximal ) ||
@@ -6441,7 +6443,7 @@ int BundleSolver::integer_master( double tm )
  // without a point [see solve_master_problem()]
  auto rc = solve_master_problem( cut ? UpRifFi.back() - f_int_c0 +
                                        MasterPB->get_objective_shift() -
-                                       ( 1 + 1e-3 ) * e : - INFshift );
+                                       e : - INFshift );
  if( rc == Solver::kCutOff ) {
   const auto slv = master_solver();
   if( slv->has_var_solution() &&
@@ -6687,19 +6689,23 @@ int BundleSolver::integer_direction( void )
 
   // the regions the reverse local branching constraints exclude have been
   // explored, and nothing there is better than the centre by more than the
-  // accuracy: if they are all that is left, the centre is optimal up to it
+  // cutoff of the stabilized master, kIntCutFrac times the accuracy [see
+  // integer_master()]: if they are all that is left, the centre is optimal
+  // up to that
   if( ( rc == Solver::kInfeasible ) && f_int_centre &&
       ( MasterPB->get_num_reverse_local_branching() > 0 ) ) {
-   f_global_LB = std::max( f_global_LB , UpRifFi.back() - max_error() );
+   f_global_LB = std::max( f_global_LB ,
+                           UpRifFi.back() - kIntCutFrac * max_error() );
    return( eIntOptimal );
    }
 
   if( ( rc == Solver::kOK ) || ( rc == Solver::kLowPrecision ) ) {
    // without the stabilization the master value is a global lower bound
    // outside of the regions the reverse local branching constraints
-   // exclude, where nothing is better than the centre by more than the
-   // accuracy; the test is written so that this bound passes it exactly
-   const VarValue cl = UpRifFi.back() - max_error();
+   // exclude, where nothing is better than the centre by more than
+   // kIntCutFrac times the accuracy; the test is written so that this bound
+   // passes it exactly
+   const VarValue cl = UpRifFi.back() - kIntCutFrac * max_error();
    VarValue lb = f_int_c0 + master_solver()->get_lb();
    if( f_int_centre && ( MasterPB->get_num_reverse_local_branching() > 0 ) )
     lb = std::min( lb , cl );
@@ -6752,9 +6758,12 @@ int BundleSolver::integer_level_direction( void )
   return( eIntOptimal );
 
  // the level is moved only if the upper bound has decreased significantly
- // or the last level set was empty, (19) of the paper
+ // or the last level set was empty, (19) of the paper, and also if it is no
+ // longer below the value at the centre: a trial point whose value is the
+ // level moves the centre there with a decrease of max_error() exactly,
+ // and the level set of a level that the centre reaches proves nothing
  if( ( f_int_vlev >= INFshift ) || f_int_lev_empty ||
-     ( vup < f_int_vup_lev - max_error() ) ) {
+     ( vup <= f_int_vup_lev - max_error() ) || ( f_int_vlev >= vup ) ) {
   // the level at the fraction m_l of the gap above the lower bound, as in
   // the continuous method
   f_int_vlev = vup - std::max( max_error() , ( 1 - LStabM ) * gap );
@@ -10724,9 +10733,9 @@ void BundleSolver::aggregate_components( void )
  if( f_sparse_lambda ) {
   if( f_qf )
    throw( std::logic_error(
-       "BundleSolver::set_Block: the quadratic 0-th component is only "
-       "supported with the dense Lambda, every Variable being active in "
-       "it in the same order" ) );
+       "BundleSolver::aggregate_components: the quadratic 0-th component "
+       "is only supported with the dense Lambda, every Variable being "
+       "active in each group in the same order" ) );
 
   v_local2global = std::move( n_map );
   for( auto & m : v_local2global )
