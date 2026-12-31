@@ -268,6 +268,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- the linearizations of a component that has lost some of its `Variable` are
+  no longer reloaded in the master problem if no other component has these
+  `Variable` any longer, since then the master problem loses them too and the
+  linearizations are still those there; so far this was only so if all the
+  components lost them in the same `GroupModification`
+
 - the master problem is solved by calling `compute()` of its `Solver`
   directly, rather than by `MasterProblemBlock::solve_master()`, now
   removed: the `BundleSolver` sets the time limit, the integrality tolerance
@@ -471,6 +477,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cmake/FindCPLEX.cmake` and `cmake/FindGUROBI.cmake`, which nothing used
 
 ### Fixed
+
+- when the true global lower bound of the `Block` (the upper one for a
+  concave function) gets looser, or is removed, `compute()` no longer uses
+  what the previous call proved with the old one: if nothing else had
+  changed it returned the previous value again; `value_estimate_test`
+  checks it
 
 - in the primal master problem under the proximal stabilization, with a
   positive gap of its `Solver`, the stopping test and the lower bound of

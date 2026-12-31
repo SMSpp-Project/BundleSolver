@@ -39,6 +39,13 @@
  * would report it as its bound, so that the second call also shows that no
  * estimate is left pending after a compute().
  *
+ * The same is done with the true global bound of the Block [see
+ * set_valid_lower_bound() in AbstractBlock.h] in place of the estimate, the
+ * bound being the only thing that changes between a compute() and the next
+ * one, which no Modification tells: v* plus a gap, which the solver has to
+ * report as its bound, then v* less a gap, with which it has to give v* and
+ * a valid bound at least as good, then again the first and then none.
+ *
  * The component is a PolyhedralFunction that records the estimates it is
  * given: at least one, each of them before a compute(), valid for the value
  * that compute() gives (the lower end at most that value for the convex
@@ -252,11 +259,14 @@ static Run run( BundleSolver * slvr , EstimatePF * pf , bool concave )
 
 /// runs of the j-th BundleSolver of BSPar-estimate.txt on a fresh
 /// instance, the first with the estimate whose end below the function
-/// minimized is est (none if infinite), the second, if twice, with none
+/// minimized is est (none if infinite), the second, if twice, with none;
+/// or, if bnds is not empty, one run for each of its elements, which is the
+/// true global bound of the Block (none if infinite)
 
 static std::vector< Run > solve( Index n , Index m , unsigned seed ,
                                  bool concave , Index j , double est ,
-                                 bool twice = false )
+                                 bool twice = false ,
+                                 const std::vector< double > & bnds = {} )
 {
  EstimatePF * pf = nullptr;
  auto root = make_block( n , m , seed , concave , pf );
@@ -278,8 +288,17 @@ static std::vector< Run > solve( Index n , Index m , unsigned seed ,
   }
 
  std::vector< Run > r;
- for( int k = 0 ; k < ( twice ? 2 : 1 ) ; ++k )
-  r.push_back( run( slvr , pf , concave ) );
+ if( bnds.empty() )
+  for( int k = 0 ; k < ( twice ? 2 : 1 ) ; ++k )
+   r.push_back( run( slvr , pf , concave ) );
+ else
+  for( const auto bnd : bnds ) {
+   if( concave )
+    root->set_valid_upper_bound( bnd );
+   else
+    root->set_valid_lower_bound( bnd );
+   r.push_back( run( slvr , pf , concave ) );
+   }
 
  bsc->clear();
  bsc->apply( root );
@@ -399,6 +418,25 @@ int main( int argc , char ** argv )
     check( std::abs( r3s[ 0 ].value - v ) <= tol ,
            inst + ": v*, estimate at v*" );
     then( r3s[ 1 ] , "an estimate at v*" );
+
+    // the bound of the Block alone changes: too tight, valid, too tight
+    // again, none
+    const auto rb = solve( n , m , s , concave , j , Inf< double >() ,
+                           false , { hi , lo , hi ,
+                                     - sgn * Inf< double >() } );
+    for( Index k = 0 ; k < 4 ; k += 2 ) {
+     cout << "  wrong bound of the Block: " << status_name( rb[ k ].status )
+          << ", bound " << rb[ k ].bound << endl;
+     check( ( rb[ k ].status >= Solver::kOK ) &&
+            ( rb[ k ].status < Solver::kError ) ,
+            inst + ": no error, wrong bound of the Block" );
+     check( sgn * ( rb[ k ].bound - hi ) >= - tol ,
+            inst + ": the wrong bound of the Block is the bound" );
+     }
+    then( rb[ 1 ] , "a wrong bound of the Block, now valid" );
+    check( sgn * ( rb[ 1 ].bound - lo ) >= - tol ,
+           inst + ": bound at least that of the Block" );
+    then( rb[ 3 ] , "a wrong bound of the Block" );
     }
 
  if( failed )

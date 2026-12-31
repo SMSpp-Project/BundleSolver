@@ -1910,7 +1910,7 @@ public:
   * start of the next compute() the bounds within the accuracy of L go,
   * while those clearly above it, which hold for f whatever L is, stay, and
   * the global lower bound is again that of the Block [see
-  * forget_estimate_bounds()]. */
+  * forget_global_LB()]. */
 
  void set_par( idx_type par , int value ) override;
 
@@ -4895,6 +4895,13 @@ public:
  void SetupFiEstimate( Index wFi );
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
+ /* The true global lower bound of the Block, - INF if none, with the sign
+  * of the function that is minimized [see Block::get_valid_lower_bound()
+  * and Block::get_valid_upper_bound()]. */
+
+ VarValue block_global_LB( void ) const;
+
+/*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
  /* The global lower bound of the master (LowerBound, TrueLB and the bound
   * row) out of that of the Block and of the estimate of this compute()
   * [see set_value_estimate()], the larger of the two; FormD() calls it
@@ -4903,15 +4910,17 @@ public:
  void update_global_LB( void );
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
- /* Called at the start of compute() when an estimate of a previous one,
-  * whose end below the function was L, has been the global lower bound of
-  * the master [see f_est_LB_in]: the bounds proved with L in the master
+ /* Called at the start of compute() when L, that has been the global lower
+  * bound of the master, may be one no longer: it was the end below the
+  * function of an estimate given to a previous compute() [see f_est_LB_in],
+  * or the bound of the Block, which now has a lower one, or none [see
+  * block_global_LB()]. The bounds proved with L in the master
   * are bounds on max{ f , L }, and those within the accuracy of L
-  * (f_global_LB, the bounds of the level) are dropped, while those clearly
+  * (f_global_LB, f_box_LB, those of the level) are dropped, those clearly
   * above or below it, which hold for f, are kept; then the global lower
   * bound is made anew without L [see update_global_LB()]. */
 
- void forget_estimate_bounds( VarValue L );
+ void forget_global_LB( VarValue L );
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
  /* Prepares component wFi for computation on Lambda1 by setting the
@@ -5775,7 +5784,7 @@ public:
                        ///< the largest f_est_LB that has been the global
                        ///< lower bound of the master since the start of
                        ///< this compute(), - INFshift if none [see
-                       ///< forget_estimate_bounds()]
+                       ///< forget_global_LB()]
 
  std::vector< double > v_incr_err;   ///< r_k [see dblIncrPred], < 0 if none
 

@@ -572,7 +572,7 @@ int BundleSolver::compute( bool changedvars )
 
  // the estimate of the optimal value serves this call only: its end below
  // the function that is minimized is a global lower bound of this call,
- // and the one of the previous call goes [see forget_estimate_bounds()]
+ // and the one of the previous call goes [see forget_global_LB()]
  f_est_LB = std::exchange( f_est_next , - Inf< VarValue >() );
 
  if( std::abs( m1 ) > m2 )  // outside the convergence theory
@@ -778,9 +778,17 @@ int BundleSolver::compute( bool changedvars )
 
  // what the previous call proved only thanks to its estimate goes with it,
  // and the global lower bound is that of the Block and of the estimate of
- // this call [see forget_estimate_bounds()]
+ // this call [see forget_global_LB()]
  if( f_est_LB_in > -INFshift )
-  forget_estimate_bounds( f_est_LB_in );
+  forget_global_LB( f_est_LB_in );
+
+ // likewise if the true global lower bound of the Block is lower than in the
+ // previous call, which no Modification tells [see
+ // Block::get_valid_lower_bound()]: what was proved with the previous one
+ // may no longer hold
+ if( TrueLB &&
+     ( std::max( block_global_LB() , f_est_LB ) < LowerBound.back() ) )
+  forget_global_LB( LowerBound.back() );
 
  // the global lower bound that the previous calls leave, moved by the
  // changes since then [see FModChg( lo , hi , wFi )]
@@ -4555,7 +4563,7 @@ void BundleSolver::recover_level_master( const char * reason )
 
 /*--------------------------------------------------------------------------*/
 
-void BundleSolver::forget_estimate_bounds( VarValue L )
+void BundleSolver::forget_global_LB( VarValue L )
 {
  // with L in the master, what it proves is a bound on max{ f , L }, which
  // is one on f if it is clearly above L; one clearly below L does not come
@@ -4571,6 +4579,9 @@ void BundleSolver::forget_estimate_bounds( VarValue L )
  if( at_L( f_global_LB ) )
   f_global_LB = -INFshift;
 
+ if( at_L( f_box_LB ) )
+  f_box_LB = -INFshift;
+
  if( at_L( f_level_LB ) || at_L( f_level_target_LB ) ) {
   f_level_LB = f_level_target_LB = -INFshift;
   f_level_reliable_LB = false;
@@ -4583,18 +4594,25 @@ void BundleSolver::forget_estimate_bounds( VarValue L )
  if( MasterPB )
   update_global_LB();
 
- }  // end( BundleSolver::forget_estimate_bounds )
+ }  // end( BundleSolver::forget_global_LB )
+
+/*--------------------------------------------------------------------------*/
+
+BundleSolver::VarValue BundleSolver::block_global_LB( void ) const
+{
+ return( f_convex ?   f_Block->get_valid_lower_bound( false )
+                  : - f_Block->get_valid_upper_bound( false ) );
+ }
 
 /*--------------------------------------------------------------------------*/
 
 void BundleSolver::update_global_LB( void )
 {
- auto LwrBnd = f_convex ?   f_Block->get_valid_lower_bound( false )
-                        : - f_Block->get_valid_upper_bound( false );
+ auto LwrBnd = block_global_LB();
 
  // the estimate given to this compute() is a bound as well [see
  // set_value_estimate()], and what is proved with it goes with it at the
- // next call [see forget_estimate_bounds()]
+ // next call [see forget_global_LB()]
  if( f_est_LB > LwrBnd ) {
   LwrBnd = f_est_LB;
   f_est_LB_in = std::max( f_est_LB_in , f_est_LB );
@@ -4654,6 +4672,10 @@ void BundleSolver::update_global_LB( void )
    if( TrueLB && ( LwFiLmb.back() < LwrBnd ) )
     LwFiLmb.back() = LwrBnd;
    }
+
+  // the reference value is still that at the stability centre
+  if( RifeqFi )
+   UpRifFi.back() = UpFiLmb.back();
 
   LowerBound.back() = LwrBnd;        // in all cases, record it
 
@@ -12959,15 +12981,18 @@ void BundleSolver::process_outstanding_Modification( void )
  // Lambda2Idx. Only the old part of this set has rows in MasterPB.
  std::vector< Index > globally_to_remove;
 
- // what a component that stops depending on some of its Variable, while
- // the others still do, implies: the linearizations of that component in
- // the master still carry the coefficients of the global Variable it no
- // longer has, which the linearizations it gives now do not, so they are
- // reloaded from its global pool through the new local-to-global map (a
- // reset, which also recomputes their constants); and if any of those
- // Variable is not 0 in the stability centre the value of the component
- // there is no longer known, the new function being the old one with those
- // Variable at 0 [see FunctionModVars::shift()]
+ // the Variable, by their global index, that the hard components have lost
+ // while the master has them
+ std::vector< std::pair< Index , Index > > lost_vars;
+
+ // what a component that stops depending on some of its Variable implies:
+ // its linearizations in the master still carry the coefficients of the
+ // global Variable it no longer has. This is dealt with when all the
+ // changes are known, since if the others lose the Variable too the master
+ // just drops it [see lost_vars below]; and if any of those Variable is not
+ // 0 in the stability centre the linearization errors change, and the value
+ // of the component there is no longer known, the new function being the old
+ // one with those Variable at 0 [see FunctionModVars::shift()]
  //
  // an easy component has no linearizations but is in the master as its
  // inner Block plus its Lagrangian terms in the coupling rows of the global
@@ -12986,9 +13011,11 @@ void BundleSolver::process_outstanding_Modification( void )
     }
    }
   else {
-   if( ! reset[ h ] )
-    ++cntreset;
-   reset[ h ] = AlphaC[ h ] = true;
+   for( auto g : globals )
+    if( g < NumVar )  // the master never had a pending one
+     lost_vars.emplace_back( h , g );
+   if( nonzero )
+    AlphaC[ h ] = true;
    }
   if( nonzero )
    FModChg( FunctionMod::NaNshift , h );
@@ -13477,6 +13504,19 @@ void BundleSolver::process_outstanding_Modification( void )
     }  // end( if( tmod == FunctionModVars ) )
    }  // end FunctionModVars
   }  // end( 4th loop, forward )
+
+ // a Variable that no Function has any longer leaves the master, whose
+ // linearizations just lose its coefficient and remain what they are. If
+ // instead some other Function still has it, so does the master, where the
+ // linearizations of the components that have lost it must no longer have a
+ // coefficient for it: they are reloaded from the global pool through the new
+ // local-to-global map (a reset, which also recomputes their constants)
+ for( const auto & [ h , g ] : lost_vars )
+  if( v_ref_count[ g ] > 0 ) {
+   if( ! reset[ h ] )
+    ++cntreset;
+   reset[ h ] = AlphaC[ h ] = true;
+   }
 
  // Sparse-mode compaction: old slots are removed from both BundleSolver and
  // the master; pending additions were never installed in either one and are
