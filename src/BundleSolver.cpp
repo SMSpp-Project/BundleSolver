@@ -690,6 +690,7 @@ int BundleSolver::compute( bool changedvars )
  f_MP_abs = f_MP_prev = INFshift;
  f_MP_least = 0;
  f_MP_fault = false;
+ f_mp_lowprec = false;
 
  // if there is a 0-th component and the value had not been computed before
  // (maybe because the 0-th component has changed), do it now. Fi0Lmb is
@@ -4915,7 +4916,11 @@ void BundleSolver::FormD_once( void )
 
    const auto rc = solve_master_problem();
    // an OK or a low-precision OK from the inner Solver counts as kOK;
-   // anything else is forwarded so the surrounding error-handling kicks in
+   // anything else is forwarded so the surrounding error-handling kicks in;
+   // the solution of the latter is not proved optimal, which the values of
+   // the easy components and the stopping test are to know [see
+   // PrepareLambda1() and IsOptimal()]
+   f_mp_lowprec = ( rc == Solver::kLowPrecision );
    mps = ( rc == Solver::kOK || rc == Solver::kLowPrecision )
          ? Solver::kOK : rc;
    }
@@ -5321,8 +5326,9 @@ void BundleSolver::FormD_once( void )
  // component, and therefore for the total v* (the sum)
  //
  // for easy components, the master problem produces the *exact* Fi-value
- // (up = lw) at Lambda1, which is stored unmodified in vStar[ k ] for it to
- // be retrieved later by FormLambda1()
+ // (up = lw) at Lambda1 if its Solver proves its solution optimal, a lower
+ // estimate otherwise, which is stored unmodified in vStar[ k ] for it to
+ // be retrieved later by FormLambda1() [see PrepareLambda1()]
  f_mp_viol = f_mp_gap = 0;
  f_lw1_model = ( MasterPB != nullptr );
  if( MasterPB ) {
@@ -5667,6 +5673,10 @@ int BundleSolver::continuous_trial_point( double & tot_time ,
  // cannot hold because of it alone (with m3 <= 0 no multiple of eps
  // suffices, and the test is not made while eps > 0). Elsewhere no such
  // bound is proved, and Sigma* is used as it is
+ //
+ // a master problem whose Solver has not proved its solution optimal
+ // [see f_mp_lowprec] gives a Sigma* that says nothing of the oracles,
+ // and no noise reduction follows from it
  VarValue SigmaNR = Sigma;
  if( MasterPB && MasterPB->is_primal() &&
      ( master_stabilization() == MasterProblemBlock::kProximal ) &&
@@ -5674,7 +5684,7 @@ int BundleSolver::continuous_trial_point( double & tot_time ,
   SigmaNR = m3 > 0 ? Sigma + std::max( 2.0 , 1 / m3 ) *
                              ( f_mp_gap + f_mp_viol )
                    : VarValue( INFshift );
- if( ( ! UsesPureLevelStabilization() ) &&
+ if( ( ! UsesPureLevelStabilization() ) && ( ! f_mp_lowprec ) &&
      RifeqFi && ( vStar.back() < INFshift ) &&
      ( SigmaNR < - max_error( UpRifFi.back() , RelAcc ) ) &&
      ( SigmaNR <= - m3 * DST ) ) {
@@ -5900,6 +5910,16 @@ int BundleSolver::continuous_step( Index cnt , bool doubly_stabilized ,
  if( ( ! MPchgs ) &&
      ( ( ! UsesPureLevelStabilization() ) || LevelIsProximal() ) &&
      ( ! model_optimum ) ) {
+  // a step that the values of the easy components of a master problem not
+  // proved optimal leave undecided [see PrepareLambda1()] is so because of
+  // the master, not of the oracles, and a larger t would not help
+  if( f_mp_lowprec && NrEasy && ( UpFiLmb1.back() >= INFshift ) ) {
+   BLOG( 1 , "            stop: step undecided by an inexact MP"
+             << std::endl );
+   f_MP_fault = true;
+   Result = kLowPrecision;
+   return( eLoopStop );
+   }
   if( ! noise_reduction() ) {
    BLOG( 1 , "            stop: NR required but t maximum" << std::endl );
    Result = kLowPrecision;
@@ -7107,9 +7127,19 @@ void BundleSolver::PrepareLambda1( bool from_master )
  UpFiLmb1def = LwFiLmb1def = 0;
  for( Index k = 0 ; k < NrFi ; ++k )
   if( NrEasy && IsEasy[ k ] ) {  // k is an easy component
-   UpFiLmb1[ k ] = LwFiLmb1[ k ] = vStar[ k ];  // we know the exact value
-   ++UpFiLmb1def;                               // thus both UpFi1 and LwFi1
-   ++LwFiLmb1def;                               // are known (and equal)
+   // the master gives the exact value, thus both UpFi1 and LwFi1 are known
+   // (and equal), if its Solver has proved its solution optimal; otherwise
+   // [see f_mp_lowprec] the solution of the easy component is only a
+   // feasible one, and its value only a lower estimate of the component,
+   // which cannot make the step a serious one
+   LwFiLmb1[ k ] = vStar[ k ];
+   ++LwFiLmb1def;
+   if( from_master && f_mp_lowprec )
+    UpFiLmb1[ k ] = INFshift;
+   else {
+    UpFiLmb1[ k ] = vStar[ k ];
+    ++UpFiLmb1def;
+    }
    }
   else {                         // k is a hard component
    // compute upper and lower bound for k (possibly +/- INF)
@@ -11034,6 +11064,11 @@ bool BundleSolver::IsOptimal( double eps ) const
 
  if( vStar.back() >= INFshift )  // some components have no subgradients
   return( false );               // no way one can detect optimality
+
+ // nor if the Solver of the master problem has not proved its solution
+ // optimal, which z* and Sigma* come from [see f_mp_lowprec]
+ if( f_mp_lowprec )
+  return( false );
 
  // while the bundle is empty t is temporarily set by dbltEmpty [see
  // FormD()], and Prevt holds the value to be restored as soon as every

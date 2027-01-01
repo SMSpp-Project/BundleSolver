@@ -472,6 +472,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- the values of the easy components at the trial point are taken as exact
+  only if the `Solver` of the master problem has proved its solution
+  optimal: after `kLowPrecision` they are lower estimates, the solution of
+  each easy component being only feasible, which cannot make the step a
+  serious one; neither the ex-ante noise reduction nor the stopping test
+  reads the Sigma* and the z* of such a master, and a step that its easy
+  components leave undecided stops with `kLowPrecision` as an inexact
+  master problem, not as inexact oracles, instead of increasing t. Before,
+  the values of a dual master problem that the barrier of GUROBI had ended
+  sub-optimal were below those of the components of the convex function
+  the bundle minimizes (above, in a concave maximization), the serious
+  steps they
+  made gave Sigma* < 0, the noise reduction multiplied t by 10 at a time,
+  and a warm `compute()` ended 1% above the maximum of a Lagrangian dual
+
 - in the primal master problem under the proximal stabilization, with a
   positive gap of its `Solver`, the stopping test and the lower bound of
   z* = 0 are made on the aggregate of the optimal solution, which the gap

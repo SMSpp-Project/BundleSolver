@@ -1206,6 +1206,17 @@ public:
   *   The structure of an easy component can change in any of its parts,
   *   which the MasterProblemBlock handles.
   *
+  *   The value of an easy component at the trial point is read from the
+  *   solution of the Master Problem, and it is exact only if its Solver has
+  *   proved that solution optimal: one that the Solver gives with
+  *   kLowPrecision has only a feasible solution of each easy component, whose
+  *   value is a lower estimate of the component, which may show a null step
+  *   but never a serious one. Nor are Sigma* and z* of such a master read by
+  *   the ex-ante noise reduction and by the stopping test, and a step that
+  *   these lower estimates leave undecided stops the method with
+  *   kLowPrecision as an inexact master problem [see dblMPAcc], rather than
+  *   calling for noise reduction, which a larger t would not cure.
+  *
   * - intWZNorm [2]: Proving that some point Lambda is epsilon-optimal for a
   *                  NonDifferentiable Optimization problem involves finding
   *   an all-0 epsilon-subgradient of the function at Lambda; see dbltStar for
@@ -5828,6 +5839,10 @@ public:
 
  bool f_MP_fault = false;
  ///< the last step that was not decided was so due to the Master Problem
+
+ bool f_mp_lowprec = false;
+ ///< the Solver of the last master problem answered kLowPrecision, i.e.,
+ ///< with no proof that its solution is optimal [see FormD_once()]
 
  double f_MP_abs = Inf< double >();
  ///< the largest dblAbsAcc for the next master problem, if smaller than what
