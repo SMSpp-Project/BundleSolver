@@ -575,9 +575,6 @@ int BundleSolver::compute( bool changedvars )
  // and the one of the previous call goes [see forget_global_LB()]
  f_est_LB = std::exchange( f_est_next , - Inf< VarValue >() );
 
- // the bound that a stop claims is that of the stop [see f_stop_LB]
- f_stop_LB = -INFshift;
-
  if( std::abs( m1 ) > m2 )  // outside the convergence theory
   throw( std::invalid_argument( "BundleSolver::compute: "
                                 "| m1 | must be <= m2" ) );
@@ -1334,23 +1331,6 @@ int BundleSolver::compute( bool changedvars )
  if( ( Result == kOK ) || ( Result == kStopIter ) || ( Result == kStopTime )
      || ( Result == kLowPrecision ) || ( Result == kCutOff ) )
   recovery_master();
-
- // kOK says that the value at the centre is within the accuracy of the
- // minimum, hence that the minimum is at least that value less the
- // accuracy: a global lower bound below that, as one kept from a previous
- // call [see intRstAlg] when the stop has been the ordinary one, is not
- // what the stop proves, and the bounds that get_lb() / get_ub() report are
- // those of the stop [see f_stop_LB]
- if( ( Result == kOK ) && ( UpFiLmb.back() < INFshift ) ) {
-  const auto gb = global_bound();
-  const auto err = max_error();
-  if( ( gb > -INFshift ) && ( err < INFshift ) &&
-      ( UpFiLmb.back() - gb > err ) ) {
-   f_stop_LB = UpFiLmb.back() - err;
-   BLOG( 1 , " ~ global LB " << def << rs( gb ) << " looser than the stop: "
-             << rs( f_stop_LB ) << " is reported" << std::endl );
-   }
-  }
 
  // final printouts - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -

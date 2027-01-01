@@ -2896,6 +2896,14 @@ public:
 
 /*--------------------------------------------------------------------------*/
  /// (try to) solve the Block
+ /** (Try to) solve the Block. A return of kOK by the ordinary stopping test
+  * claims that the value \f$ f( \bar{x} ) \f$ at the stability centre is
+  * within the accuracy [see max_error()] of the optimal value, and this
+  * claim is not a proof: the bounds that get_lb() / get_ub() report are
+  * only those that are proven, hence always valid, but possibly further
+  * from \f$ f( \bar{x} ) \f$ than the accuracy, e.g., - INF if there is no
+  * global lower bound, or the one kept from the previous call by bit 3 of
+  * intRstAlg. */
 
  int compute( bool changedvars = true ) override;
 
@@ -2951,13 +2959,18 @@ public:
   *  objective function is convex, this is a true LB, otherwise the best
   *  solution found so far is returned. After compute() has returned
   *  kUnbounded or kInfeasible, it is the infinity Solver.h asks for [see
-  *  proven_bound()]. */
+  *  proven_bound()]. The true LB is always a valid one, i.e., the certified
+  *  global bound [see global_bound()], even after a kOK by the ordinary
+  *  stopping test, which claims the accuracy on the value at the stability
+  *  centre only [see compute()]: it may then be further from that value
+  *  than the accuracy, e.g., - INF with no global bound, or the one kept
+  *  from the previous call by bit 3 of intRstAlg. */
 
  VarValue get_lb( void ) override {
   if( const auto pb = proven_bound() ; ! std::isnan( pb ) )
    return( pb );
   if( f_convex )  // the largest of the algorithmic bound and of the true
-   return( reported_bound() );  // one, if any [see reported_bound()]
+   return( global_bound() );  // one, if any [see set_valid_lower_bound()]
   else
    if( ( MaxSol > 1 ) && ( UpFiBest < UpFiLmb.back() ) )
     return( - UpFiBest );
@@ -2971,7 +2984,9 @@ public:
   *  objective function is concave, this is a true UB, otherwise the best
   *  solution found so far is returned. After compute() has returned
   *  kUnbounded or kInfeasible, it is the infinity Solver.h asks for [see
-  *  proven_bound()]. */
+  *  proven_bound()]. As for get_lb(), the true UB is always a valid one,
+  *  which after a kOK by the ordinary stopping test may be further from the
+  *  value at the stability centre than the accuracy. */
 
  VarValue get_ub( void ) override {
   if( const auto pb = proven_bound() ; ! std::isnan( pb ) )
@@ -2982,7 +2997,7 @@ public:
    else
     return( UpFiLmb.back() );
   else
-   return( - reported_bound() );
+   return( - global_bound() );
   }
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
@@ -2996,17 +3011,6 @@ public:
    return( NaNshift );
   return( ( ( Result == kUnbounded ) == f_convex ) ? - INFshift
                                                    : INFshift );
-  }
-
-/*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
- /// the global lower bound that get_lb() / get_ub() report
- /** That of global_bound(), save after a compute() that has returned kOK
-  * with it looser than the accuracy of the value at the centre, when it is
-  * that value less the accuracy, i.e., the bound that the stop claims [see
-  * f_stop_LB]. */
-
- VarValue reported_bound( void ) const {
-  return( std::max( global_bound() , f_stop_LB ) );
   }
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
@@ -5689,13 +5693,6 @@ public:
  ///< the global lower bound of the previous call, moved by the changes of
  ///< the components since then [see FModChg( lo , hi , wFi )]; - INF if
  ///< there is none
-
- VarValue f_stop_LB = -INFshift;
- ///< the value at the centre less the accuracy, if the last compute() has
- ///< returned kOK with global_bound() below it, e.g., a bound kept from a
- ///< previous call [see f_kept_LB] with the ordinary stop; - INF otherwise.
- ///< It is only what get_lb() / get_ub() report [see reported_bound()], not
- ///< a bound the algorithm uses
 
  VarValue f_cutoff_LB = -INFshift;
  ///< the cutoff that is the global lower bound of the master, which is a
