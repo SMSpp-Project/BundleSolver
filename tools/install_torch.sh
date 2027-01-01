@@ -5,7 +5,8 @@
 #    BundleSolverML of BundleSolver, and LagrangianDualSolverML of            #
 #    LagrangianDualSolver, are built where Torch (libtorch) is found [see the #
 #    README]: this script installs the archive of libtorch for the CPU at the #
-#    version of deps.tsv of the umbrella (--version another one) into a       #
+#    version of deps.tsv of the umbrella (--version another one), on Linux on #
+#    arm64 the wheel of PyTorch, which carries the same libtorch, into a      #
 #    prefix ($HOME/torch by default), and installs it again when its version  #
 #    changes, the old installation set aside and put back if the new one      #
 #    fails; it is idempotent, and it never asks for root:                     #
@@ -17,16 +18,16 @@
 #    The libgfortran.so.5 that libtorch ships, of an old GCC, which none of   #
 #    its libraries needs and which on the paths of the loader would hide that #
 #    of the system from what needs a newer one (MUMPS, for PIPS-IPM++), is    #
-#    removed. With --system (when run as root on Linux) the libraries are     #
-#    registered with ldconfig. An installation that is not writable (e.g.,    #
-#    one made by root under /opt) is used as it is. It accepts the arguments  #
-#    common to the installers of the modules of SMS++ (also --jobs and        #
-#    --backend, which it does not use), exits with 0 when Torch is there, 1   #
-#    on failure, 2 on a wrong argument, and 3 where there is no libtorch for  #
-#    the system (macOS x86_64 past libtorch 2.2.2, MSYS2, whose compilers do  #
-#    not link the libtorch of MSVC, and any system but Linux and macOS), and  #
-#    writes the prefix (Torch_ROOT) and its libraries (LIBDIR) into the       #
-#    --env-file.                                                              #
+#    removed (not that of the wheel). With --system (when run as root on      #
+#    Linux) the libraries are registered with ldconfig. An installation that  #
+#    is not writable (e.g., one made by root under /opt) is used as it is. It #
+#    accepts the arguments common to the installers of the modules of SMS++   #
+#    (also --jobs and --backend, which it does not use), exits with 0 when    #
+#    Torch is there, 1 on failure, 2 on a wrong argument, and 3 where there   #
+#    is no libtorch for the system (macOS x86_64 past libtorch 2.2.2, MSYS2,  #
+#    whose compilers do not link the libtorch of MSVC, and any system but     #
+#    Linux and macOS), and writes the prefix (Torch_ROOT) and its libraries   #
+#    (LIBDIR) into the --env-file.                                            #
 #                                                                             #
 #                                Donato Meoli                                 #
 #                         Dipartimento di Informatica                         #
@@ -645,7 +646,7 @@ prefix=${prefix%/}
 mkdir -p "$(dirname "$prefix")"
 
 # the directory where the archive is unpacked, removed at the exit
-work=""
+work="" url="" dir=""
 trap '[ -z "$work" ] || rm -rf "$work"' EXIT
 
 echo "Installing or updating Torch..."
@@ -656,20 +657,33 @@ elif version_differs "$prefix" "$version"; then
   work=$(mktemp -d)
   # -f fails on an error of HTTP (no page of error saved as an archive), -L
   # follows the redirect of download.pytorch.org
-  curl -fL -o "${work}/libtorch.zip" "$(dep_url torch "$version")"
+  # on Linux on arm64, for which PyTorch builds no archive of libtorch, its
+  # wheel, whose directory torch has the same lib, include and share/cmake
+  # [see torch-wheel in deps.tsv]
+  url=$(dep_url torch "$version")
+  dir=libtorch
+  if [ "$os" = "Linux" ] && [ "$(uname -m)" = "aarch64" ]; then
+    url=$(dep_url torch-wheel "$version")
+    dir=torch
+  fi
+  curl -fL -o "${work}/libtorch.zip" "$url"
   # unzip is not on every system, and python3 reads a zip too
   if command -v unzip > /dev/null 2>&1; then
     unzip -q "${work}/libtorch.zip" -d "$work"
   else
     python3 -m zipfile -e "${work}/libtorch.zip" "$work"
   fi
-  # the archive unpacks as libtorch, which is renamed to the prefix
-  mv "${work}/libtorch" "$prefix"
+  # the archive unpacks as libtorch (the wheel as torch), which is renamed
+  # to the prefix
+  mv "${work}/${dir}" "$prefix"
   mark_version "$prefix" "$version"
 else
   echo "Torch already at its version."
 fi
-if [ "$os" = "Linux" ] && ! read_only "$prefix"; then
+# the libgfortran.so.5 of libtorch removed [see the head], but not that of
+# the wheel, whose OpenBLAS needs it
+if [ "$os" = "Linux" ] && [ "$(uname -m)" != "aarch64" ] &&
+   ! read_only "$prefix"; then
   rm -f "${prefix}/lib/libgfortran.so.5"
 fi
 # the libraries, registered with the dynamic linker on Linux with --system

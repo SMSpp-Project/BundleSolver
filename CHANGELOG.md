@@ -501,6 +501,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `tools/install_torch.sh` installs on Linux on arm64 the libtorch of the
+  wheel of PyTorch, for which PyTorch builds no archive of libtorch, in
+  place of the archive for x86-64, which it took there before
+
 - the value of an easy component at a trial point along a step scaled by
   the ratio of the t (`Tau` other than the t of the master problem) is no
   longer claimed exact: its lower estimate is the value there of the
