@@ -493,6 +493,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- after a `compute()` that returns `kOK` by the ordinary stopping test, with
+  a global lower bound looser than the accuracy of the value at the centre,
+  as one kept from the previous call by bit 3 of `intRstAlg`, `get_lb()` /
+  `get_ub()` report the value at the centre less the accuracy, which is what
+  the stop claims, and no longer that bound: the two bounds of a `kOK` were
+  further apart than the accuracy asked. The bound kept is still the one the
+  next call starts from
+
 - when the true global lower bound of the `Block` (the upper one for a
   concave function) gets looser, or is removed, `compute()` no longer uses
   what the previous call proved with the old one: if nothing else had

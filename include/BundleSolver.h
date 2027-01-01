@@ -2953,7 +2953,7 @@ public:
   if( const auto pb = proven_bound() ; ! std::isnan( pb ) )
    return( pb );
   if( f_convex )  // the largest of the algorithmic bound and of the true
-   return( global_bound() );  // one, if any [see set_valid_lower_bound()]
+   return( reported_bound() );  // one, if any [see reported_bound()]
   else
    if( ( MaxSol > 1 ) && ( UpFiBest < UpFiLmb.back() ) )
     return( - UpFiBest );
@@ -2978,7 +2978,7 @@ public:
    else
     return( UpFiLmb.back() );
   else
-   return( - global_bound() );
+   return( - reported_bound() );
   }
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
@@ -2992,6 +2992,17 @@ public:
    return( NaNshift );
   return( ( ( Result == kUnbounded ) == f_convex ) ? - INFshift
                                                    : INFshift );
+  }
+
+/*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
+ /// the global lower bound that get_lb() / get_ub() report
+ /** That of global_bound(), save after a compute() that has returned kOK
+  * with it looser than the accuracy of the value at the centre, when it is
+  * that value less the accuracy, i.e., the bound that the stop claims [see
+  * f_stop_LB]. */
+
+ VarValue reported_bound( void ) const {
+  return( std::max( global_bound() , f_stop_LB ) );
   }
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
@@ -5674,6 +5685,13 @@ public:
  ///< the global lower bound of the previous call, moved by the changes of
  ///< the components since then [see FModChg( lo , hi , wFi )]; - INF if
  ///< there is none
+
+ VarValue f_stop_LB = -INFshift;
+ ///< the value at the centre less the accuracy, if the last compute() has
+ ///< returned kOK with global_bound() below it, e.g., a bound kept from a
+ ///< previous call [see f_kept_LB] with the ordinary stop; - INF otherwise.
+ ///< It is only what get_lb() / get_ub() report [see reported_bound()], not
+ ///< a bound the algorithm uses
 
  VarValue f_cutoff_LB = -INFshift;
  ///< the cutoff that is the global lower bound of the master, which is a
