@@ -2964,7 +2964,10 @@ public:
   *  stopping test, which claims the accuracy on the value at the stability
   *  centre only [see compute()]: it may then be further from that value
   *  than the accuracy, e.g., - INF with no global bound, or the one kept
-  *  from the previous call by bit 3 of intRstAlg. */
+  *  from the previous call by bit 3 of intRstAlg. With integer Variable it
+  *  is the bound that the convergence of the integer case proves, the value
+  *  at the centre less kIntCutFrac times the accuracy, and never that value
+  *  less the accuracy alone, which is not proven. */
 
  VarValue get_lb( void ) override {
   if( const auto pb = proven_bound() ; ! std::isnan( pb ) )
