@@ -459,6 +459,24 @@ if (TARGET SMS++::MILPSolver)
     set_tests_properties(var_change_test PROPERTIES SKIP_RETURN_CODE 77)
 endif ()
 
+# ----- the changes of the support of one component [see intMPSupports] ---- #
+# A component that gains a Variable that another one has, or loses one that
+# another one keeps: with the supports in the master its rows are changed in
+# place, without them they are reloaded, and the optimal value is the same
+if (TARGET SMS++::MILPSolver)
+    add_executable(support_change_test test_support_change.cpp)
+    target_link_libraries(support_change_test PRIVATE
+                          SMS++::BundleSolver
+                          SMS++::MILPSolver)
+    # the test reads BSPar-supports.txt, BSCfg-cut.txt, MPBCfg-supports.txt
+    # and MILPCfg-MPB.txt from the working directory, and it is skipped
+    # without Gurobi
+    add_test(NAME support_change_test
+             COMMAND support_change_test
+             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(support_change_test PROPERTIES SKIP_RETURN_CODE 77)
+endif ()
+
 # ----- the parameters of t relative to a reference value ------------------- #
 # The same polyhedral function at a few scales of its value and of its
 # variables: with intTScale the iterations and the scaled value do not

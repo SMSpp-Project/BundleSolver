@@ -442,6 +442,8 @@ public:
 
  intVrtMng ,       ///< how long the vertical linearizations are kept
 
+ intMPSupports ,   ///< rows of the master on the supports of the components
+
  intLastBndSlvPar  ///< first allowed new int parameter for derived classes
                    /**< Convenience value for easily allow derived classes
                     * to extend the set of int algorithmic parameters. */
@@ -696,6 +698,7 @@ public:
   TScale = get_dflt_int_par( intTScale );
   IncrOrder = get_dflt_int_par( intIncrOrder );
   VrtMng = get_dflt_int_par( intVrtMng );
+  MPSupports = get_dflt_int_par( intMPSupports );
   LastNS = false;
   CmpAggr = get_dflt_dbl_par( dblCmpAggr );
   IncrCost = get_dflt_dbl_par( dblIncrCost );
@@ -1882,6 +1885,22 @@ public:
   *
   *   What happens to the vertical items in a compute() is summarized in its
   *   log [see intLogVerb] and by get_vertical_stats().
+  *
+  * - intMPSupports [0]: with 1, and the sparse multipliers (the components
+  *   not all on the same Variable), each row of the master problem of a
+  *   hard component has only the entries of the Variable of the component,
+  *   its support \f$ S_k \f$ [see MasterProblemBlock::configure()], rather
+  *   than one per Variable of the BundleSolver: the memory of the rows and
+  *   the time of whatever goes through them scale with
+  *   \f$ \sum_k |S_k| \f$ rather than with n times the number of
+  *   components. A component that loses some of its Variable while others
+  *   keep them, or gets one that others have already, then has its rows
+  *   changed in place [see MasterProblemBlock::remove_from_support() and
+  *   MasterProblemBlock::add_to_support()], keeping its bundle, while with 0
+  *   its linearizations are reloaded from its global pool. It is read when
+  *   the master problem is built, i.e., at the first compute() after
+  *   set_Block(). With 0, the default, the rows have all the Variable, as
+  *   the Solver of the master problem may expect [e.g., BDMinQuadSolver].
   *
   * Before each compute() of a hard component, the BundleSolver gives it the
   * value of its model at the point (at least the lower bound of the
@@ -3416,7 +3435,8 @@ public:
      0 ,  // intPoolSep (default value is no separation from the pools)
      0 ,  // intTScale (default value is absolute t parameters)
      0 ,  // intIncrOrder (default value is round-robin)
-     0    // intVrtMng (default value is vertical items as diagonal ones)
+     0 ,  // intVrtMng (default value is vertical items as diagonal ones)
+     0    // intMPSupports (default value is rows on all the Variable)
      };
 
   if( ( par >= intLastParCDAS ) && ( par < intLastBndSlvPar ) )
@@ -3568,7 +3588,8 @@ public:
    { "intPoolSep" , BundleSolver::intPoolSep } ,
    { "intTScale" , BundleSolver::intTScale } ,
    { "intIncrOrder" , BundleSolver::intIncrOrder } ,
-   { "intVrtMng" , BundleSolver::intVrtMng }
+   { "intVrtMng" , BundleSolver::intVrtMng } ,
+   { "intMPSupports" , BundleSolver::intMPSupports }
    };
 
   const auto it = int_pars_map.find( name );
@@ -3682,7 +3703,7 @@ public:
    "intMPHScaling" , "intMaxLevelNR" , "intCmpAggrSeed" , "intCmpAggrRule" ,
    "intTDisc" , "intIntVars" , "intXtrLife" , "intXtrOnNS" ,
    "intMPFixQuad" , "intMPAlphaRef" , "intBoxLB" , "intPoolSep" ,
-   "intTScale" , "intIncrOrder" , "intVrtMng" };
+   "intTScale" , "intIncrOrder" , "intVrtMng" , "intMPSupports" };
 
   if( ( idx >= intLastParCDAS ) && ( idx < intLastBndSlvPar ) )
    return( int_pars_str[ idx - intBPar1 ] );
@@ -4602,11 +4623,24 @@ public:
   * own Variable, i.e., on the global ones v_local2global[ k ] in sparse mode
   * and on all of them otherwise. If the master stores the cuts on the
   * supports of the components [see MasterProblemBlock::has_hard_supports()]
-  * the cut is given as it is, but for the Variable not in the master yet,
-  * which come last; otherwise it is scattered on the NumVar Variable. */
+  * the cut is given on the support of k, in its order, which need not be
+  * that of the Variable of k [see local2master()]; otherwise it is
+  * scattered on the NumVar Variable. Either way, the coefficients of the
+  * Variable not in the master yet are left out. */
 
  std::vector< double > master_cut( Index k , const double * gk ,
                                    Index loc_NV ) const;
+
+ /// the position of each Variable of hard component k in its support
+ /** Only with the supports in the master [see master_cut()]: the i-th entry
+  * is the position in MasterProblemBlock::get_hard_support() of the i-th
+  * local Variable of k, Inf< Index >() if it is not in the master (yet).
+  * It is made anew after supports_changed(). */
+
+ const std::vector< Index > & local2master( Index k ) const;
+
+ /// the local-to-global maps or the supports in the master have changed
+ void supports_changed( void ) const { v_l2m_ok.clear(); }
 
  /*-------------------------------------------------------------------------*/
  /// index of component \p k among the "easy" ones
@@ -5776,6 +5810,8 @@ public:
 
  int IncrOrder;        ///< order of the evaluation [see intIncrOrder]
  int VrtMng;           ///< life of the vertical items [see intVrtMng]
+ int MPSupports;       ///< rows of the master on the supports [see
+                       ///< intMPSupports]
 
  bool f_lw1_model = false;  ///< LwFiLmb1 is the model at Lambda1 [see
                             ///< SetupFiEstimate()]
@@ -6188,6 +6224,11 @@ public:
  // with the policy that Solver-specific bookkeeping never leaks into
  // the Function interface.
  std::vector< std::vector< Index > > v_local2global;
+
+ mutable std::vector< std::vector< Index > > v_local2master;
+                       ///< the map of each component [see local2master()]
+ mutable std::vector< bool > v_l2m_ok;
+                       ///< whether that of component k is up to date
 
  // true iff at least one v_c05f[ h ] (or f_lf) exposes a strict subset
  // of LamVcblr as its active variables (or the same set in a different

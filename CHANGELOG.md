@@ -230,12 +230,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `center_reeval_test` and `center_reeval_shf_test` of `tests/BundleSolver`
   in the umbrella, whose master is `BDMinQuadSolver`
 
-- the supports of the hard components in the master, asked for the time
-  being by `BUNDLE_MPB_LOCAL=1` in the environment: with sparse multipliers
-  each cut of a component is given to `MasterProblemBlock` on the Variable
-  of its multipliers alone (`master_cut()`), and `mpb_supports_test`
-  compares the master with dense rows and the one with the supports, primal
-  and dual, at each change
+- `intMPSupports` [0] of `BundleSolver`: with 1 and the sparse
+  multipliers, each row of the master problem of a hard component has only
+  the entries of the Variable of the component, its support in
+  `MasterProblemBlock`, in the order of the Variable of the component
+  (`master_cut()`); a component that loses some Variable that others keep,
+  or gets some that others have, has its rows changed in place
+  (`MasterProblemBlock::remove_from_support()` and `add_to_support()`)
+  rather than reloaded from its global pool. With 0, the default, the rows
+  have all the Variable, as `BDMinQuadSolver` needs. `mpb_supports_test`
+  compares the master with dense rows and the one with the supports,
+  primal and dual, at each change, including those of one support, and
+  `support_change_test` (`BSPar-supports.txt`, `MPBCfg-supports.txt`)
+  checks that no row leaves the master when one component changes, and
+  that the optimal value is that without the supports
 
 - `test/osbdo/makefile`, which builds the four OSBDO testers
   `osbdo_{mcf,sc,ics,fl}_test`

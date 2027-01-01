@@ -24,7 +24,8 @@ NAME = $(MLNAME) zeroth_quadratic_test zeroth_quadratic_e2e_test \
 	time_limit_test mp_recovery_test inexact_master_test aggregation_test \
 	recovery_master_test tscale_test value_estimate_test \
 	fmod_weight_test set_Block_lock_test master_accuracy_test \
-	trgt_mng_test dual_feasible_test var_change_test
+	trgt_mng_test dual_feasible_test var_change_test \
+	mpb_supports_test support_change_test
 
 # basic directory
 DIR = .
@@ -129,6 +130,12 @@ $(DIR)/dual_feasible_test: $(MOBJ) $(DIR)/test_dual_feasible.o
 
 $(DIR)/var_change_test: $(MOBJ) $(DIR)/test_var_change.o
 	$(CC) -o $@ $(DIR)/test_var_change.o $(MOBJ) $(MLIB) $(SW)
+
+$(DIR)/mpb_supports_test: $(MOBJ) $(DIR)/test_mpb_supports.o
+	$(CC) -o $@ $(DIR)/test_mpb_supports.o $(MOBJ) $(MLIB) $(SW)
+
+$(DIR)/support_change_test: $(MOBJ) $(DIR)/test_support_change.o
+	$(CC) -o $@ $(DIR)/test_support_change.o $(MOBJ) $(MLIB) $(SW)
 
 $(DIR)/m1_m2_test: $(MOBJ) $(DIR)/test_m1_m2.o
 	$(CC) -o $@ $(DIR)/test_m1_m2.o $(MOBJ) $(MLIB) $(SW)
@@ -287,6 +294,12 @@ $(DIR)/test_dual_feasible.o: $(DIR)/test_dual_feasible.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 $(DIR)/test_var_change.o: $(DIR)/test_var_change.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_mpb_supports.o: $(DIR)/test_mpb_supports.cpp $(MH)
+	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
+
+$(DIR)/test_support_change.o: $(DIR)/test_support_change.cpp $(MH)
 	$(CC) -c $*.cpp -o $@ $(MINC) $(SW)
 
 $(DIR)/test_trgt_mng.o: $(DIR)/test_trgt_mng.cpp $(MH)

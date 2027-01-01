@@ -28,7 +28,15 @@
  * - two new variables, one entering two supports and the other one, with
  *   coefficients in the cuts that have them;
  *
- * - the removal of a variable in one support only and of a new one.
+ * - the removal of a variable in one support only and of a new one;
+ *
+ * - a variable that leaves the support of one component only, and two that
+ *   enter that of another one, in an order that is not increasing [see
+ *   MasterProblemBlock::remove_from_support() and
+ *   MasterProblemBlock::add_to_support()].
+ *
+ * The supports need not be increasing: that of the second component is
+ * not.
  *
  * It also checks that a cut with a nonzero coefficient out of the support of
  * its component is refused. The master is solved by the Solver of
@@ -44,8 +52,11 @@
 /*------------------------------ INCLUDES ----------------------------------*/
 /*--------------------------------------------------------------------------*/
 
+#include "CDASolver.h"
+
 #include "MasterProblemBlock.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <random>
@@ -80,7 +91,7 @@ int n = 10;                   // the variables, which change along the test
 
 // the supports: two disjoint ones, the full one and the empty one
 std::vector< std::vector< Index > > S = { { 0 , 1 , 2 , 3 } ,
-                                          { 4 , 5 , 6 , 7 } ,
+                                          { 7 , 4 , 6 , 5 } ,
                                           { 0 , 1 , 2 , 3 , 4 , 5 , 6 , 7 ,
                                             8 , 9 } ,
                                           { } };
@@ -158,6 +169,23 @@ Vec F_at( const Vec & x ) {
  return( F );
  }
 
+// solves the master problem of m and has the solution written in it; the
+// status is that of compute(), kError if there is no feasible solution
+
+int solve( MasterProblemBlock * m ) {
+ auto slv = m->get_registered_solvers().front();
+ const int rc = slv->compute();
+ if( ( rc != Solver::kOK ) && ( rc != Solver::kLowPrecision ) )
+  return( -1 );
+ if( ( ! slv->has_var_solution() ) || ( ! slv->is_var_feasible() ) )
+  return( -1 );
+ slv->get_var_solution( nullptr );
+ if( m->needs_dual_solution() )
+  if( auto cda = dynamic_cast< CDASolver * >( slv ) )
+   cda->get_dual_solution( nullptr );
+ return( rc );
+ }
+
 // the two masters of a form: [ 0 ] with dense rows, [ 1 ] with supports
 struct Pair {
  MasterProblemBlock * m[ 2 ];
@@ -192,7 +220,7 @@ void solve_and_compare( Pair & p , const Vec & x_bar ,
  for( int s = 0 ; s < 2 ; ++s ) {
   p.m[ s ]->set_reference( x_bar , F );
   p.m[ s ]->set_t( 1.0 );
-  rc[ s ] = p.m[ s ]->solve_master();
+  rc[ s ] = solve( p.m[ s ] );
   }
  check( rc[ 0 ] == rc[ 1 ] , where + ": different status" );
  check( rc[ 0 ] >= 0 , where + ": master not solved" );
@@ -219,7 +247,7 @@ void solve_and_compare( Pair & p , const Vec & x_bar ,
 
 void run( bool primal ) {
  n = 10;
- S = { { 0 , 1 , 2 , 3 } , { 4 , 5 , 6 , 7 } ,
+ S = { { 0 , 1 , 2 , 3 } , { 7 , 4 , 6 , 5 } ,
        { 0 , 1 , 2 , 3 , 4 , 5 , 6 , 7 , 8 , 9 } , { } };
  cuts.assign( K , {} );
  for( int k = 0 ; k < K ; ++k )
@@ -317,12 +345,74 @@ void run( bool primal ) {
  x_bar.erase( x_bar.begin() + first );
  x_bar.erase( x_bar.begin() + 1 );
  n -= 2;
+ for( auto & Sk : S ) {  // the supports renumbered as the master does
+  std::vector< Index > left;
+  for( auto j : Sk )
+   if( ( j != 1 ) && ( j != Index( first ) ) )
+    left.push_back( j - ( j > 1 ) - ( j > Index( first ) ) );
+  Sk = std::move( left );
+  }
  check( p.m[ 1 ]->get_hard_support( 1 ) ==
-        std::vector< Index >( { 3 , 4 , 5 , 6 } ) ,
+        std::vector< Index >( { 6 , 3 , 5 , 4 } ) ,
         form + "support of component 1 not renumbered" );
  check( p.m[ 1 ]->get_hard_support( 3 ).empty() ,
         form + "empty support of component 3 not empty" );
  solve_and_compare( p , x_bar , "after the removal of variables" );
+
+ // variable 1 (the old 2) leaves the support of component 0 only, the
+ // dense master having the same cuts with a 0 there, and the centre moves
+ {
+  const Index j = 1;
+  for( int i = 0 ; i < int( cuts[ 0 ].size() ) ; ++i ) {
+   auto & c = cuts[ 0 ][ i ];
+   if( c.g.empty() )
+    continue;
+   c.g[ j ] = 0;
+   p.m[ 0 ]->modify_cut( 0 , slot( 0 , i ) , Vec( c.g ) , c.alpha );
+   }
+  p.m[ 1 ]->remove_from_support( 0 , { j } );
+  S[ 0 ].erase( std::find( S[ 0 ].begin() , S[ 0 ].end() , j ) );
+  check( p.m[ 1 ]->get_hard_support( 0 ) == S[ 0 ] ,
+         form + "variable 1 not out of the support of component 0" );
+  }
+ for( auto & xj : x_bar )
+  xj = unif( -1 , 1 );
+ solve_and_compare( p , x_bar , "after a variable out of one support" );
+
+ // variables 0 and 7 enter the support of component 1, in this order, with
+ // coefficients in its (diagonal) cuts
+ {
+  const std::vector< Index > in1 = { 0 , 7 };
+  std::vector< Vec > add1( POOL );
+  for( int i = 0 ; i < int( cuts[ 1 ].size() ) ; ++i ) {
+   auto & c = cuts[ 1 ][ i ];
+   if( c.g.empty() )
+    continue;
+   auto & a = add1[ slot( 1 , i ) ];
+   for( auto j : in1 ) {
+    a.push_back( c.vert ? 0.0 : unif( -1 , 1 ) );
+    c.g[ j ] = a.back();
+    }
+   p.m[ 0 ]->modify_cut( 1 , slot( 1 , i ) , Vec( c.g ) , c.alpha );
+   }
+  p.m[ 1 ]->add_to_support( 1 , in1 , std::move( add1 ) );
+  S[ 1 ].insert( S[ 1 ].end() , in1.begin() , in1.end() );
+  check( p.m[ 1 ]->get_hard_support( 1 ) == S[ 1 ] ,
+         form + "variables 0 and 7 not in the support of component 1" );
+  }
+ solve_and_compare( p , x_bar , "after two variables into one support" );
+ for( auto & xj : x_bar )
+  xj = unif( -1 , 1 );
+ solve_and_compare( p , x_bar , "after a move of the centre, again" );
+
+ // a cut given dense, out of the new order of the support, is found
+ for( int i = 0 ; i < int( cuts[ 1 ].size() ) ; ++i )
+  if( ( ! cuts[ 1 ][ i ].g.empty() ) && ( ! cuts[ 1 ][ i ].vert ) ) {
+   for( int s = 0 ; s < 2 ; ++s )
+    check( p.m[ s ]->find_identical_cut( 1 , cuts[ 1 ][ i ].g , false ) ==
+           slot( 1 , i ) , form + "a cut of component 1 not found" );
+   break;
+   }
 
  for( int s = 0 ; s < 2 ; ++s ) {
   p.m[ s ]->unregister_Solvers();

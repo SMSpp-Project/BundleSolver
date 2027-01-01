@@ -2550,6 +2550,12 @@ void BundleSolver::set_par( idx_type par , int value )
                   "BundleSolver::set_par: VrtMng must be 0, 1 or 2" ) );
    VrtMng = value;
    break;
+  case( intMPSupports ):
+   if( ( value < 0 ) || ( value > 1 ) )
+    throw( std::invalid_argument(
+                  "BundleSolver::set_par: MPSupports must be 0 or 1" ) );
+   MPSupports = value;
+   break;
   default: CDASolver::set_par( par , value );
   }
  }  // end( BundleSolver::set_par( int ) )
@@ -3344,6 +3350,7 @@ int BundleSolver::get_int_par( idx_type par ) const
   case( intTScale ):    return( TScale );
   case( intIncrOrder ): return( IncrOrder );
   case( intVrtMng ): return( VrtMng );
+  case( intMPSupports ): return( MPSupports );
   default:              return( CDASolver::get_int_par( par ) );
   }
  }  // end( BundleSolver::get_int_par )
@@ -9971,11 +9978,13 @@ std::vector< double > BundleSolver::master_cut( Index k , const double * gk ,
 
  const auto & m = v_local2global[ k ];
  if( MasterPB && MasterPB->has_hard_supports() ) {
-  // the map is increasing, hence the Variable not in the master come last
-  Index n = 0;
-  while( ( n < loc_NV ) && ( m[ n ] < NumVar ) )
-   ++n;
-  return( std::vector< double >( gk , gk + n ) );
+  const auto & l2m = local2master( k );
+  std::vector< double > g(
+                MasterPB->get_hard_support( hard_k( k ) ).size() , 0.0 );
+  for( Index li = 0 ; li < std::min( loc_NV , Index( l2m.size() ) ) ; ++li )
+   if( l2m[ li ] < g.size() )
+    g[ l2m[ li ] ] = gk[ li ];
+  return( g );
   }
 
  std::vector< double > g( NumVar , 0.0 );
@@ -9985,15 +9994,38 @@ std::vector< double > BundleSolver::master_cut( Index k , const double * gk ,
  return( g );
  }
 
+
 /*--------------------------------------------------------------------------*/
 
-// whether the cuts of the hard components are stored on their supports
-// [see MasterProblemBlock::configure()]; for the time being it is asked of
-// the environment, BUNDLE_MPB_LOCAL=1, so that the two can be compared
-static bool mpb_local_supports( void )
+const std::vector< BundleSolver::Index > &
+                          BundleSolver::local2master( Index k ) const
 {
- const char * env = std::getenv( "BUNDLE_MPB_LOCAL" );
- return( env && ( std::atoi( env ) != 0 ) );
+ if( v_l2m_ok.size() != NrFi ) {
+  v_l2m_ok.assign( NrFi , false );
+  v_local2master.resize( NrFi );
+  }
+ auto & l2m = v_local2master[ k ];
+ if( v_l2m_ok[ k ] )
+  return( l2m );
+
+ // the support sorted by global index, with the positions, searched for
+ // each global index of the local Variable
+ const auto & S = MasterPB->get_hard_support( hard_k( k ) );
+ std::vector< std::pair< Index , Index > > srt( S.size() );
+ for( Index p = 0 ; p < S.size() ; ++p )
+  srt[ p ] = { S[ p ] , p };
+ std::sort( srt.begin() , srt.end() );
+
+ const auto & m = v_local2global[ k ];
+ l2m.assign( m.size() , Inf< Index >() );
+ for( Index li = 0 ; li < m.size() ; ++li ) {
+  const auto it = std::lower_bound( srt.begin() , srt.end() ,
+                                    std::make_pair( m[ li ] , Index( 0 ) ) );
+  if( ( it != srt.end() ) && ( it->first == m[ li ] ) )
+   l2m[ li ] = it->second;
+  }
+ v_l2m_ok[ k ] = true;
+ return( l2m );
  }
 
 /*--------------------------------------------------------------------------*/
@@ -10041,10 +10073,14 @@ void BundleSolver::InitMPB( void )
  // with the sparse Lambda, the cuts of each hard component may be stored on
  // the Variable it depends on only [see MasterProblemBlock::configure()]
  std::vector< std::vector< Index > > hard_local2global;
- if( f_sparse_lambda && mpb_local_supports() )
+ if( f_sparse_lambda && MPSupports )
   for( Index k = 0 ; k < NrFi ; ++k )
-   if( ( IsEasy.size() != NrFi ) || ( ! IsEasy[ k ] ) )
-    hard_local2global.push_back( v_local2global[ k ] );
+   if( ( IsEasy.size() != NrFi ) || ( ! IsEasy[ k ] ) ) {
+    hard_local2global.emplace_back();
+    for( auto g : v_local2global[ k ] )
+     if( g < NumVar )
+      hard_local2global.back().push_back( g );
+    }
 
  const int n_hard = int( NrFi ) - int( easy_cmps.size() );
 
@@ -10083,6 +10119,7 @@ void BundleSolver::InitMPB( void )
                       MPHScaling ,
                       easy_local2global ,
                       hard_local2global );
+ supports_changed();
 
  // what was saved is of the old easy components
  f_easy_primal.reset();
@@ -11994,6 +12031,12 @@ void BundleSolver::process_outstanding_Modification( void )
  // have removed it again or moved it
  std::vector< std::pair< Index , ColVariable * > > easy_gains;
 
+ // the same for the hard components, if the master has their supports
+ // [see intMPSupports]: the Variable enters the support of the component
+ // after the 4th loop [see hard_gains below]
+ std::vector< std::pair< Index , ColVariable * > > hard_gains;
+ const bool supports = MasterPB && MasterPB->has_hard_supports();
+
  // the minimum may now be below the global lower bounds, and below the level
  // target, which are then no longer valid
  const auto forget_global_LB = [ & ]( void ) {
@@ -13058,19 +13101,27 @@ void BundleSolver::process_outstanding_Modification( void )
  // master implies: the reverse of drop_local_vars(); its linearizations in
  // the master have a 0 coefficient for that Variable, which those it gives
  // now do not, so they are reloaded from its global pool through the new
- // local-to-global map; an easy component gets its terms in the coupling row
- // of the Variable, which is done at the end of the batch [see easy_gains];
- // and if the Variable is not 0 in the stability centre the value of the
- // component there is no longer known
+ // local-to-global map, or, if the master has the supports of the
+ // components, the Variable enters that of the component with its
+ // coefficients, which is done at the end of the batch [see hard_gains]; an
+ // easy component gets its terms in the coupling row of the Variable, also
+ // at the end of the batch [see easy_gains]; and if the Variable is not 0
+ // in the stability centre the value of the component there is no longer
+ // known
 
  const auto gain_local_var = [ & ]( Index h , Index g , ColVariable * p ) {
   if( NrEasy && IsEasy[ h ] )
    easy_gains.emplace_back( h , p );
-  else {
-   if( ! reset[ h ] )
-    ++cntreset;
-   reset[ h ] = AlphaC[ h ] = true;
-   }
+  else
+   if( supports ) {
+    hard_gains.emplace_back( h , p );
+    AlphaC[ h ] = true;
+    }
+   else {
+    if( ! reset[ h ] )
+     ++cntreset;
+    reset[ h ] = AlphaC[ h ] = true;
+    }
   if( std::abs( Lambda[ g ] ) > 1e-12 )
    FModChg( FunctionMod::NaNshift , h );
   };
@@ -13538,18 +13589,89 @@ void BundleSolver::process_outstanding_Modification( void )
    }  // end FunctionModVars
   }  // end( 4th loop, forward )
 
+ // the local-to-global maps may have changed [see local2master()]
+ supports_changed();
+
  // a Variable that no Function has any longer leaves the master, whose
  // linearizations just lose its coefficient and remain what they are. If
  // instead some other Function still has it, so does the master, where the
  // linearizations of the components that have lost it must no longer have a
  // coefficient for it: they are reloaded from the global pool through the new
- // local-to-global map (a reset, which also recomputes their constants)
- for( const auto & [ h , g ] : lost_vars )
-  if( v_ref_count[ g ] > 0 ) {
-   if( ! reset[ h ] )
-    ++cntreset;
-   reset[ h ] = AlphaC[ h ] = true;
+ // local-to-global map (a reset, which also recomputes their constants), or,
+ // if the master has the supports of the components, the Variable leaves
+ // that of the component, the rows staying where they are [see
+ // MasterProblemBlock::remove_from_support()]. The Variable may have come
+ // back to the component afterwards, and then it enters again below
+ if( supports ) {
+  std::sort( lost_vars.begin() , lost_vars.end() );
+  lost_vars.erase( std::unique( lost_vars.begin() , lost_vars.end() ) ,
+                   lost_vars.end() );
+  for( auto it = lost_vars.begin() ; it != lost_vars.end() ; ) {
+   const Index h = it->first;
+   const auto & S = MasterPB->get_hard_support( hard_k( h ) );
+   std::vector< Index > gone;
+   for( ; ( it != lost_vars.end() ) && ( it->first == h ) ; ++it )
+    if( ( v_ref_count[ it->second ] > 0 ) &&
+        ( std::find( S.begin() , S.end() , it->second ) != S.end() ) )
+     gone.push_back( it->second );
+   if( ! gone.empty() )
+    MasterPB->remove_from_support( hard_k( h ) , gone );
    }
+  }
+ else
+  for( const auto & [ h , g ] : lost_vars )
+   if( v_ref_count[ g ] > 0 ) {
+    if( ! reset[ h ] )
+     ++cntreset;
+    reset[ h ] = AlphaC[ h ] = true;
+    }
+
+ // a hard component that has got Variable already in the master, and still
+ // has them, gets them in its support, with the coefficients of its
+ // linearizations in the bundle, in the order of its local Variable [see
+ // MasterProblemBlock::add_to_support()]
+ if( supports && ( ! hard_gains.empty() ) ) {
+  std::sort( hard_gains.begin() , hard_gains.end() );
+  hard_gains.erase( std::unique( hard_gains.begin() , hard_gains.end() ) ,
+                    hard_gains.end() );
+  const Index max_name = get_max_name();
+  for( auto it = hard_gains.begin() ; it != hard_gains.end() ; ) {
+   const Index h = it->first;
+   const auto & S = MasterPB->get_hard_support( hard_k( h ) );
+   const auto nloc = v_c05f[ h ]->get_num_active_var();
+   Subset lis;
+   for( ; ( it != hard_gains.end() ) && ( it->first == h ) ; ++it ) {
+    const auto li = v_c05f[ h ]->is_active( it->second );
+    if( li >= nloc )
+     continue;
+    const Index g = v_local2global[ h ][ li ];
+    if( ( g < NumVar ) &&
+        ( std::find( S.begin() , S.end() , g ) == S.end() ) )
+     lis.push_back( li );
+    }
+   if( lis.empty() )
+    continue;
+   std::sort( lis.begin() , lis.end() );
+   std::vector< Index > vars( lis.size() );
+   for( Index i = 0 ; i < lis.size() ; ++i )
+    vars[ i ] = v_local2global[ h ][ lis[ i ] ];
+
+   std::vector< std::vector< double > > coefficients( max_name );
+   for( Index slot = 0 ; slot < max_name ; ++slot ) {
+    if( ( ! is_bundle_item( slot ) ) || ( ItemVcblr[ slot ].first != h ) )
+     continue;
+    auto & values = coefficients[ slot ];
+    values.resize( lis.size() );
+    lin_coeffs( h , values.data() , lis , true , ItemVcblr[ slot ].second );
+    if( ! f_convex )
+     chgsign( values.data() , Index( values.size() ) );
+    }
+   MasterPB->add_to_support( hard_k( h ) , vars , std::move( coefficients ) );
+   }
+  }
+
+ if( supports )
+  supports_changed();
 
  // Sparse-mode compaction: old slots are removed from both BundleSolver and
  // the master; pending additions were never installed in either one and are
@@ -13662,6 +13784,7 @@ void BundleSolver::process_outstanding_Modification( void )
    MasterPB->remove_vars(
               reinterpret_cast< const int * >( globally_to_remove.data() ) ,
               int( nold ) );
+  supports_changed();
 
   globally_to_remove.clear();
   }
@@ -13812,6 +13935,7 @@ void BundleSolver::process_outstanding_Modification( void )
   if( MasterPB )
    MasterPB->add_vars( int( nadd ) , std::move( coefficients ) ,
                        new_support );
+  supports_changed();
   };
 
  // at this point, the set of Variable in the BundleSolver/Master Problem
