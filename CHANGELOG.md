@@ -501,6 +501,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- the value of an easy component at a trial point along a step scaled by
+  the ratio of the t (`Tau` other than the t of the master problem) is no
+  longer claimed exact: its lower estimate is the value there of the
+  solution of the master, and its upper one the value at the point of the
+  master plus the Lipschitz constant of the component times the distance,
+  unknown if the constant is; at the point of the master put into the box
+  or made integer, i.e., moved within the tolerance of the master, it is
+  the value of that solution at the point itself, where before it was the
+  value at the point of the master in both cases
+
+- `get_dual_solution()` gives for an easy component the solution of its
+  inner `Block`, where with the mass lambda of the master other than 1 it
+  gave lambda times it when the master sizes that `Block` by lambda, also
+  after `compute()` [see `kEasyUnit` of `MasterProblemBlockSolution`]; the
+  master gets lambda times it back after the event handlers
+
 - with the level stabilization (`intMPStbl` 1), the level reset by a change
   of the components (e.g., a `Variable` that leaves them) is probed with the
   proximal master at the first iteration of the next `compute()` as well, as

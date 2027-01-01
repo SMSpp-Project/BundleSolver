@@ -3164,7 +3164,10 @@ public:
   *   BundleSolver is solving is actually the primal optimal
   *   solution of the master problem for the variables that represent
   *   that component; this is fished out of the master problem and
-  *   directly written in the Block inside the LagBFunction.
+  *   directly written in the Block inside the LagBFunction, divided by the
+  *   mass lambda of the master when the latter sizes that Block by it
+  *   [see MasterProblemBlock::use_easy_size_variables()], so that it is
+  *   the solution of the Block in its own units whatever lambda is.
   *
   * If \p solc is nullptr, then the solution for all components is written.
   * Otherwise, \p solc can be a pointer to a SimpleConfiguration<
@@ -5835,6 +5838,9 @@ public:
  int MPSupports;       ///< rows of the master on the supports [see
                        ///< intMPSupports]
 
+ bool f_lmb1_scaled = false;  ///< Lambda1 is along a step scaled by
+                              ///< FormLambda1(), not the point of the master
+
  bool f_lw1_model = false;  ///< LwFiLmb1 is the model at Lambda1 [see
                             ///< SetupFiEstimate()]
 
@@ -6658,6 +6664,13 @@ public:
 
  void read_vStar( const std::vector< double > & v );
 
+/*--------------------------------------------------------------------------*/
+ /// gives the master back lambda u^k after an event handler [see
+ /// MasterProblemBlockSolution::write_sized()]
+
+ void restore_easy_master( void );
+
+/*--------------------------------------------------------------------------*/
  /// the translation of the global lower bound of the master
  /** The value that the global lower bound of the master is decreased by, that
   * of the function at the stability centre in the frame of the master [see

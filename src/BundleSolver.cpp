@@ -875,6 +875,7 @@ int BundleSolver::compute( bool changedvars )
     if( res == eStopOK ) { Result = kOK; break; }
     if( res == eStopError ) { Result = kError; break; }
     }
+   restore_easy_master();
 
    lastETT = get_elapsed_time();  // reset counter
    }
@@ -1107,12 +1108,14 @@ int BundleSolver::compute( bool changedvars )
   // run iteration-periodic events- - - - - - - - - - - - - - - - - - - - - -
   //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
-  if( EverykIt && ( ! ( ParIter % EverykIt ) ) )
+  if( EverykIt && ( ! ( ParIter % EverykIt ) ) ) {
    for( auto & ev : v_events[ eEverykIteration ] ) {
     auto res = ev();
     if( res == eStopOK ) { Result = kOK; break; }
     if( res == eStopError ) { Result = kError; break; }
     }
+   restore_easy_master();
+   }
 
   if( Result != kStillRunning ) {
    BLOG( 1 , " ~ stop due to time-periodic event" << std::endl );
@@ -3255,7 +3258,9 @@ void BundleSolver::get_dual_solution_easy( Index k )
  // very same inner Block exposed by v_c05f[ k ]->build_easy_master_block():
  // the Solver of the master writes it there, but so may any other Solver
  // of the model after it, hence the one of the last solve of the master is
- // written back.
+ // written back, divided by the mass lambda of the master, whose Variable
+ // hold lambda u^k when the inner Block is sized by it [see kEasyUnit in
+ // MasterProblemBlockSolution].
 
  if( ! MasterPB || ! MasterPB->get_easy_component( easy_k( k ) ) )
   throw( std::logic_error(
@@ -3267,6 +3272,17 @@ void BundleSolver::get_dual_solution_easy( Index k )
   f_easy_primal->write( MasterPB , k );
 
  }  // end( BundleSolver::get_dual_solution_easy() )
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::restore_easy_master( void )
+{
+ // a handler may have asked for the dual solution, which has put u^k in
+ // the inner Block of the easy components, in the master itself if it is
+ // sized by lambda there, while the master still needs lambda u^k
+ if( f_easy_primal && MasterPB )
+  f_easy_primal->write_sized( MasterPB );
+ }
 
 /*--------------------------------------------------------------------------*/
 
@@ -5358,8 +5374,10 @@ void BundleSolver::FormD_once( void )
  // component, and therefore for the total v* (the sum)
  //
  // for easy components, the master problem produces the *exact* Fi-value
- // (up = lw) at Lambda1, which is stored unmodified in vStar[ k ] for it to
- // be retrieved later by FormLambda1()
+ // (up = lw) at its point, which is stored unmodified in vStar[ k ] for it
+ // to be retrieved later by FormLambda1(), and which is only a lower
+ // estimate along a step that FormLambda1() has scaled [see
+ // PrepareLambda1()]
  f_mp_viol = f_mp_gap = 0;
  f_lw1_model = ( MasterPB != nullptr );
  if( MasterPB ) {
@@ -6344,7 +6362,9 @@ int BundleSolver::solve_master_problem( double cutoff )
     sol->read( MasterPB );
     }
    };
-  save( f_easy_primal , NrEasy > 0 , MasterProblemBlockSolution::kEasyPrimal );
+  save( f_easy_primal , NrEasy > 0 ,
+        MasterProblemBlockSolution::kEasyPrimal |
+        MasterProblemBlockSolution::kEasyUnit );
   save( f_easy_dual , duals , MasterProblemBlockSolution::kEasyDual );
   }
  catch( const std::runtime_error & ) {
@@ -7082,11 +7102,13 @@ void BundleSolver::FormLambda1( double Tau )
    }
 
   // vStar is the model at Lambda + d, which is Lambda1 only for scale 1
-  if( scale != 1.0 )
+  f_lmb1_scaled = ( scale != 1.0 );
+  if( f_lmb1_scaled )
    f_lw1_model = false;
   }
 
  PrepareLambda1();
+ f_lmb1_scaled = false;
 
  }  // end( BundleSolver::FormLambda1 )
 
@@ -7132,6 +7154,7 @@ void BundleSolver::PrepareLambda1( bool from_master )
  // it is computed anew
  if( moved )
   f_lw1_model = false;
+ bool anew = false;
  if( from_master && ( ! f_lw1_model ) && MasterPB &&
      ( vStar.back() < INFshift ) ) {
   std::vector< double > v , d( NumVar );
@@ -7139,7 +7162,22 @@ void BundleSolver::PrepareLambda1( bool from_master )
    d[ i ] = Lambda1[ i ] - Lambda[ i ];
   MasterPB->get_model_values( v , d );
   read_vStar( v );
-  f_lw1_model = true;
+  f_lw1_model = anew = true;
+  }
+
+ // the easy components have their exact value at the point of the master,
+ // up to its tolerance, which is also the one that PrepareLambda1() has
+ // put into the box and made integer; not at a point along a step scaled
+ // by FormLambda1(), whose distance from the point of the master counts
+ double easy_dist = 0;
+ if( NrEasy && from_master && MasterPB && f_lmb1_scaled ) {
+  const auto dstar = MasterPB->get_d_vector();
+  for( Index i = 0 ; i < NumVar ; ++i ) {
+   const double gap = Lambda1[ i ] - Lambda[ i ] -
+                      ( i < dstar.size() ? dstar[ i ] : 0.0 );
+   easy_dist += gap * gap;
+   }
+  easy_dist = std::sqrt( easy_dist );
   }
 
  // the master has the Constraint, any other point is checked
@@ -7160,9 +7198,32 @@ void BundleSolver::PrepareLambda1( bool from_master )
  UpFiLmb1def = LwFiLmb1def = 0;
  for( Index k = 0 ; k < NrFi ; ++k )
   if( NrEasy && IsEasy[ k ] ) {  // k is an easy component
-   UpFiLmb1[ k ] = LwFiLmb1[ k ] = vStar[ k ];  // we know the exact value
-   ++UpFiLmb1def;                               // thus both UpFi1 and LwFi1
-   ++LwFiLmb1def;                               // are known (and equal)
+   if( easy_dist == 0 ) {        // at the point of the master
+    UpFiLmb1[ k ] = LwFiLmb1[ k ] = vStar[ k ];  // the exact value, thus
+    ++UpFiLmb1def;                               // both UpFi1 and LwFi1
+    ++LwFiLmb1def;                               // are known (and equal)
+    continue;
+    }
+
+   // elsewhere vStar[ k ], computed there, is the value at Lambda1 of the
+   // solution of the master, feasible, hence below the component [see
+   // MasterProblemBlock::get_model_values()], and the value at the point
+   // of the master plus the Lipschitz constant times the distance is
+   // above it
+   if( anew && ( vStar[ k ] < INFshift ) ) {
+    LwFiLmb1[ k ] = vStar[ k ];
+    ++LwFiLmb1def;
+    }
+   else
+    LwFiLmb1[ k ] = -INFshift;
+
+   UpFiLmb1[ k ] = INFshift;
+   const double Lk = cw( k ) * v_c05f[ k ]->get_Lipschitz_constant();
+   const double Fk = MasterPB->get_FiBLambda( int( k ) );
+   if( ( Lk < INFshift ) && ( Fk < INFshift ) ) {
+    UpFiLmb1[ k ] = Fk + Lk * easy_dist;
+    ++UpFiLmb1def;
+    }
    }
   else {                         // k is a hard component
    // compute upper and lower bound for k (possibly +/- INF)
