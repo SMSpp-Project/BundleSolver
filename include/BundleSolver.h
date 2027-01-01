@@ -824,7 +824,10 @@ public:
   * - intBPar1 [10]: if an item has had a zero multiplier for the last
   *                  intBPar1 steps, it is eliminated; if intBPar1 is "too
   *   small" precious information may be lost, but keeping the "bundle" small
-  *   obviously makes the Master Problem cheaper
+  *   obviously makes the Master Problem cheaper; with no stabilization
+  *   (intMPStbl == 3), the items that have left the base since the value of
+  *   the Master Problem last rose are kept nonetheless, since without them
+  *   the algorithm may never end
   *
   * - intBPar2 [100]: maximum number of linearizations that are kept *for
   *                   each C05Function*; hence, the maximum total number
@@ -5915,6 +5918,12 @@ public:
  ///< an error that the Solver of the master problem cannot go below
 
  double f_MP_tol = 0;  ///< the error allowed by master_inexact()
+
+ VarValue f_model_top = -INFshift;
+ ///< the value of the model when it last rose in this call to compute()
+
+ Index f_model_flat = 0;
+ ///< iterations since the value of the model last rose [see UpdtCntrs()]
 
  double f_mp_viol = 0;
  ///< the value of the model at Lambda1 minus the one that the solution of

@@ -493,6 +493,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- with no stabilization (`intMPStbl` 3, or the trust region with an infinite
+  t) an item that has left the base since the value of the master problem
+  last rose is no longer removed for age (`intBPar1`): while that value is
+  flat, say because it is that of a lower bound, the points already cut away
+  could be given again, and `compute()` could end by `intMaxIter` far from
+  the optimum
+
 - after a `compute()` that returns `kOK` by the ordinary stopping test, with
   a global lower bound looser than the accuracy of the value at the centre,
   as one kept from the previous call by bit 3 of `intRstAlg`, `get_lb()` /

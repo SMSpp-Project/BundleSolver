@@ -761,6 +761,11 @@ int BundleSolver::compute( bool changedvars )
  ParIter = 0;         // number of iterations in this call
  ++SCalls;            // one more call
 
+ // the functions may have changed: the value of the model is compared
+ // [see UpdtCntrs()] with those of this call only
+ f_model_top = -INFshift;
+ f_model_flat = 0;
+
  // every call discovers t anew [see intTDisc]
  f_tdisc_done = false;
  v_tdisc.clear();
@@ -7037,6 +7042,22 @@ void BundleSolver::UpdtCntrs( void )
     }
     !!*/
 
+ // count the iterations since the value of the model has last risen by more
+ // than the accuracy required to the function value [see SimpleBStrat()];
+ // the reference is only updated then, so that smaller rises add up
+
+ const auto mv = ( vStar.back() < INFshift ) &&
+                 ( UpRifFi.back() < INFshift )
+                 ? UpRifFi.back() + vStar.back() : -INFshift;
+ if( ( mv > -INFshift ) &&
+     ( ( f_model_top <= -INFshift ) ||
+       ( mv > f_model_top + max_error( f_model_top , RelAcc ) ) ) ) {
+  f_model_top = mv;
+  f_model_flat = 0;
+  }
+ else
+  ++f_model_flat;
+
  }  // end( UpdtCntrs ) - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 /*--------------------------------------------------------------------------*/
@@ -8944,10 +8965,21 @@ void BundleSolver::SimpleBStrat( void )
  // as with no stabilization, where the MP picks such a vertex as well, and
  // with any stabilization if intVrtMng says so
  const bool keep_vertical = keeps_vertical();
- auto deletable = [ this , keep_vertical ]( Index i ) {
+
+ // with no stabilization, nor a finite trust region, nothing but the new
+ // linearizations changes the MP, whose value may well not rise for many
+ // iterations, say because it is that of a lower bound: it has many optimal
+ // solutions, and those out of base are what prevents it from giving again
+ // the ones already cut away. Hence, what has left the base since the value
+ // last rose is kept: as it never decreases, that happens finitely many
+ // times, and if the linearizations are finitely many so are the iterations
+ // in between
+ const Index flat = trust_region_radius() < INFshift ? 0 : f_model_flat;
+
+ auto deletable = [ this , keep_vertical , flat ]( Index i ) {
+  const Index life = ( XtrLife > 0 ) && Xtra[ i ] ? XtrLife : BPar1;
   return( ( OOBase[ i ] < Inf< SIndex >() ) &&
-          ( OOBase[ i ] > SIndex( ( XtrLife > 0 ) && Xtra[ i ] ? XtrLife
-                                                               : BPar1 ) ) &&
+          ( OOBase[ i ] > SIndex( std::max( life , flat ) ) ) &&
           ( ( ! keep_vertical ) || is_subgradient_global( i ) ) );
   };
 
