@@ -493,6 +493,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- with the level stabilization (`intMPStbl` 1), the level reset by a change
+  of the components (e.g., a `Variable` that leaves them) is probed with the
+  proximal master at the first iteration of the next `compute()` as well, as
+  at the other iterations: it was set `dblLStabDlt` times max{ |f| , 1 }
+  below the value at the centre, and with the primal master, when the centre
+  was already optimal, the halved levels ended at one empty only within the
+  accuracy, which the restarts of the level took again, so that `compute()`
+  returned `kError`; `var_change_test` checks it, now with the dual and the
+  primal master
+
 - with no stabilization (`intMPStbl` 3, or the trust region with an infinite
   t) an item that has left the base since the value of the master problem
   last rose is no longer removed for age (`intBPar1`): while that value is

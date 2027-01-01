@@ -153,7 +153,8 @@ code 77 as well.
 - `var_change_test` adds and removes `Variable` of the components so that
   their value at the stability centre does not change and the minimum goes
   down: the next `compute()` finds the new one, and does not stop on the
-  lower bound of the previous one (Gurobi).
+  lower bound of the previous one, with the dual and the primal master and
+  each stabilization (Gurobi).
 
 - `tscale_test` solves the same polyhedral function at a few scales of its
   value and of its variables, and checks that with `intTScale` the

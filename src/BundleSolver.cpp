@@ -4884,10 +4884,13 @@ void BundleSolver::FormD_once( void )
   ( reliable_level_LB() <= -INFshift ) &&
   ( UpFiLmbdef == NrFi + 1 );
 
+ // the pure level master probes whenever it has its initial objective and
+ // the value at the centre is known, at the first iteration of a call as
+ // well: the restart of recover_level_master() may come there, and without
+ // the probe it would take again the level that has just been refuted
  const bool initial_level_probe =
   MasterPB && UsesLevelStabilization() &&
   ( MasterPB->has_initial_level_objective() || doubly_level_probe ) &&
-  ( ParIter > 0 || doubly_level_probe ) &&
   RifeqFi &&
   std::isfinite( UpFiLmb.back() );
 

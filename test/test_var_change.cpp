@@ -43,7 +43,8 @@
  *   is -10.
  *
  * Each one is solved by the proximal, level and doubly stabilized
- * BundleSolver of BSPar-recmp.txt, before and after the change.
+ * BundleSolver of BSPar-varchg.txt, with the dual and the primal master,
+ * before and after the change.
  *
  *       ./var_change_test
  *
@@ -94,7 +95,9 @@ using RealVector = PolyhedralFunction::RealVector;
 const double BND = 1e+6;     ///< bound of each component, far from its values
 const double TOL = 1e-5;     ///< tolerance on the optimal values
 
-static const char * const STBL[] = { "proximal" , "level" , "doubly" };
+static const char * const STBL[] = { "dual proximal" , "dual level" ,
+                                     "dual doubly" , "primal proximal" ,
+                                     "primal level" , "primal doubly" };
 
 static const char * const CHNG[] = {
  "f_1 gains a new Variable" , "f_1 gains a Variable of f_2" ,
@@ -118,8 +121,8 @@ static void check( bool ok , const std::string & what )
 
 /*--------------------------------------------------------------------------*/
 
-/// solves one instance with the j-th stabilization, before and after the
-/// change h
+/// solves one instance with the j-th BundleSolver of BSPar-varchg.txt,
+/// before and after the change h
 
 static void run( bool concave , Index j , Index h )
 {
@@ -175,15 +178,16 @@ static void run( bool concave , Index j , Index h )
   }
 
  auto bsc = dynamic_cast< BlockSolverConfig * >(
-                           Configuration::deserialize( "BSPar-recmp.txt" ) );
+                          Configuration::deserialize( "BSPar-varchg.txt" ) );
  if( ! bsc ) {
-  cerr << "Error: BSPar-recmp.txt does not hold a BlockSolverConfig" << endl;
+  cerr << "Error: BSPar-varchg.txt does not hold a BlockSolverConfig"
+       << endl;
   exit( 1 );
   }
  bsc->apply( root );
 
  auto slvr = dynamic_cast< BundleSolver * >(
-          *std::next( root->get_registered_solvers().begin() , 2 * j ) );
+              *std::next( root->get_registered_solvers().begin() , j ) );
 
  auto verify = [ & ]( double v , const std::string & when ) {
   const auto status = slvr->compute();
@@ -243,7 +247,7 @@ int main( void )
  cout << std::setprecision( 10 );
 
  for( bool concave : { false , true } )
-  for( Index j = 0 ; j < 3 ; ++j )
+  for( Index j = 0 ; j < 6 ; ++j )
    for( Index h = 0 ; h < 6 ; ++h )
     run( concave , j , h );
 

@@ -451,7 +451,7 @@ if (TARGET SMS++::MILPSolver)
     target_link_libraries(var_change_test PRIVATE
                           SMS++::BundleSolver
                           SMS++::MILPSolver)
-    # the test reads BSPar-recmp.txt, BSCfg-cut.txt and MPBCfg.txt from the
+    # the test reads BSPar-varchg.txt, BSCfg-cut.txt and MPBCfg.txt from the
     # working directory, and it is skipped without Gurobi
     add_test(NAME var_change_test
              COMMAND var_change_test

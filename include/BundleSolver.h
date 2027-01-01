@@ -2392,10 +2392,11 @@ public:
   *   reliable lower bound is known. Both level modes first seed Delta from
   *   the predicted decrease of a proximal master solve with the level row
   *   disabled. Doubly stabilized retains its objective and enables the level
-  *   afterwards; pure level switches to its projection objective. Doubly
-  *   stabilized repeats initialization if model changes reset the level. If
-  *   the initial probe cannot provide a positive predicted decrease, the
-  *   heuristic value is
+  *   afterwards; pure level switches to its projection objective. Both
+  *   repeat the initialization if model changes reset the level, at the
+  *   first iteration of the next call to compute() as well. If the initial
+  *   probe cannot provide a positive predicted decrease, the heuristic value
+  *   is
   *
   *        Delta = dblLStabDlt * max( | Fi( Lambda ) | , 1 ) .
   *
