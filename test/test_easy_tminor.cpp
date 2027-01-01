@@ -87,6 +87,24 @@
  * problems share the inner Block, whose father is the one registered last,
  * and both have to see the weight and each of the changes.
  *
+ * Then the problem is
+ * \f[
+ *   \max_y \; L( y ) + h( y ) \; , \quad
+ *   L( y ) = \sum_j \min \{ ( c_j + y ) x_j \,:\, x_j \in [ 0 , 1 ] \}
+ *          = \sum_j \min \{ 0 \, , \, c_j + y \} \; ,
+ * \f]
+ * with \f$ c_j = j - 3.5 \f$ for \f$ j = 0 , \ldots , 7 \f$, hence with
+ * a kink at each \f$ y = - c_j \f$, and h() as above with the maximiser
+ * 0.2 and the slopes 6 and -6, starting from \f$ y = 10 \f$. A handler of
+ * eEverykIteration, called at each iteration after the master problem that
+ * gives the next point, asks for the solution of the easy component alone:
+ * when it is given, it has to be the one of the master problem that gave
+ * the point evaluated last, which is the value of y there, i.e., its value
+ * there, \f$ \sum_j ( c_j + y ) x_j \f$, has to be L( y ), while the one
+ * of the master problem just solved is at the next point, where x has the
+ * kinks crossed in between wrong. It has to be given at some iterations at
+ * least, and whenever has_dual_solution() says so.
+ *
  * In each case, once BundleSolver is gone with its master problem, the
  * Variable of the easy component has to be active in what it was active in
  * before, and in nothing of the master; and each master problem solved with
@@ -97,8 +115,9 @@
  * The configuration of BundleSolver is read from BSPar-easy.txt, from
  * BSPar-easy-cp.txt for the cutting-plane master, from BSPar-easy-copy.txt
  * and BSPar-easy-cp-copy.txt for the two with a copy of the inner Block,
- * and from BSPar-easy-stbl.txt, which has one BundleSolver per
- * stabilization, for L() alone; that of its master problem from
+ * from BSPar-easy-stbl.txt, which has one BundleSolver per stabilization,
+ * for L() alone, and from BSPar-easy-events.txt, which calls eEverykIteration
+ * at each iteration, for the last problem; that of its master problem from
  * MPBCfg-easy.txt.
  *
  * \author Donato Meoli \n
@@ -111,6 +130,7 @@
 /*------------------------------ INCLUDES ----------------------------------*/
 /*--------------------------------------------------------------------------*/
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <iterator>
@@ -592,6 +612,119 @@ static void solve_easy_copies( const std::string & cfg , CopyRun & res ,
  }
 
 /*--------------------------------------------------------------------------*/
+/// solves the problem with the kinks [see the description at the top] with
+/// a handler of eEverykIteration that checks the solution of the easy
+/// component; writes the status, the value, how many times the solution is
+/// given and checked right, how many times it is wrong, and how many times
+/// has_dual_solution() is true and the solution is not given
+
+struct EventRun { int st; double val; long good; long bad; long lost; };
+
+static void solve_easy_events( EventRun & res )
+{
+ const Index n = 8;
+ auto root = new AbstractBlock();
+ auto y = new ColVariable();
+ y->is_positive( false , eNoMod );
+ y->is_unitary( false , eNoMod );
+ root->add_static_variable( *y , "y" );
+
+ // the easy component: L( y ) = sum_j min { ( c_j + y ) x_j : 0 <= x_j <= 1 }
+ // x belongs to this function, and outlives the inner Block
+ auto inner = new AbstractBlock();
+ std::vector< ColVariable > x( n );
+ std::vector< double > c( n );
+ LinearFunction::v_coeff_pair cf , tf;
+ for( Index j = 0 ; j < n ; ++j ) {
+  c[ j ] = double( j ) - 3.5;
+  x[ j ].is_positive( false , eNoMod );
+  cf.emplace_back( & x[ j ] , c[ j ] );
+  tf.emplace_back( & x[ j ] , 1 );
+  }
+ inner->add_static_variable( x , "x" );
+ for( Index j = 0 ; j < n ; ++j ) {
+  auto bc = new BoxConstraint();
+  bc->set_variable( & x[ j ] , eNoMod );
+  bc->set_lhs( 0 , eNoMod );
+  bc->set_rhs( 1 , eNoMod );
+  inner->add_static_constraint( *bc );
+  }
+ auto iobj = new FRealObjective( inner ,
+                                 new LinearFunction( std::move( cf ) ) );
+ iobj->set_sense( Objective::eMin , eNoMod );
+ inner->set_objective( iobj , eNoMod );
+
+ auto lbf = new LagBFunction( inner );
+ LagBFunction::v_dual_pair dp;
+ dp.emplace_back( y , new LinearFunction( std::move( tf ) ) );
+ lbf->set_dual_pairs( std::move( dp ) );
+
+ auto easy = new AbstractBlock( root );
+ auto eobj = new FRealObjective( easy , lbf );
+ eobj->set_sense( Objective::eMax , eNoMod );
+ easy->set_objective( eobj , eNoMod );
+ root->add_nested_Block( easy );
+
+ // the hard component: h( y ) = min { 6 ( y - 0.2 ) , 6 ( 0.2 - y ) }
+ auto hard = new AbstractBlock( root );
+ auto PF = new PolyhedralFunction( PolyhedralFunction::VarVector{ y } ,
+                                   MultiVector{ { 6 } , { -6 } } ,
+                                   RealVector{ -1.2 , 1.2 } , BND , false );
+ auto hobj = new FRealObjective( hard , PF );
+ hobj->set_sense( Objective::eMax , eNoMod );
+ hard->set_objective( hobj , eNoMod );
+ root->add_nested_Block( hard );
+
+ y->set_value( 10 );
+
+ auto bsc = read_BSC( "BSPar-easy-events.txt" );
+ bsc->apply( root );
+ auto s = static_cast< CDASolver * >( root->get_registered_solvers().front() );
+
+ res.good = res.bad = res.lost = 0;
+ SimpleConfiguration< std::vector< int > > only_easy( { 0 } );
+ const auto id = s->set_event_handler(
+                   ThinComputeInterface::eEverykIteration , [ & ]() {
+  const bool has = s->has_dual_solution();
+  for( auto & xj : x )
+   xj.set_value( Inf< double >() );
+  s->get_dual_solution( & only_easy );
+  bool given = true;
+  for( auto & xj : x )
+   if( ! std::isfinite( xj.get_value() ) )
+    given = false;
+  if( ! given ) {
+   if( has )
+    ++res.lost;
+   return( ThinComputeInterface::eContinue );
+   }
+  // its value at the point evaluated last against L() there
+  const double yi = y->get_value();
+  double v = 0 , L = 0;
+  for( Index j = 0 ; j < n ; ++j ) {
+   v += ( c[ j ] + yi ) * x[ j ].get_value();
+   L += std::min( 0.0 , c[ j ] + yi );
+   }
+  if( std::abs( v - L ) <= 1e-6 * std::max( 1.0 , std::abs( L ) ) )
+   ++res.good;
+  else
+   ++res.bad;
+  return( ThinComputeInterface::eContinue );
+  } );
+
+ res.st = s->compute( false );
+ res.val = s->get_var_value();
+ s->reset_event_handler( ThinComputeInterface::eEverykIteration , id );
+
+ bsc->clear();
+ bsc->apply( root );
+ delete bsc;
+
+ eobj->set_function( nullptr , eNoMod , true );
+ delete root;
+ }
+
+/*--------------------------------------------------------------------------*/
 
 int main( int argc , char ** argv )
 {
@@ -732,6 +865,20 @@ int main( int argc , char ** argv )
 	   ": " + e.what() );
     }
    }
+
+ // the solution of the easy component to a handler of eEverykIteration:
+ // the optimum is L( 0.2 ) = -0.3 - 1.3 - 2.3 - 3.3 = -7.2 at y = 0.2
+ EventRun ev;
+ solve_easy_events( ev );
+ check( ( ev.st == Solver::kOK ) && ( std::abs( ev.val + 7.2 ) <= 1e-6 ) ,
+        "easy component to an event handler: status " +
+        std::to_string( ev.st ) + ", value " + std::to_string( ev.val ) +
+        " against -7.2" );
+ check( ( ev.good > 0 ) && ( ev.bad == 0 ) && ( ev.lost == 0 ) ,
+        "easy component to an event handler: solution at the point "
+        "evaluated last " + std::to_string( ev.good ) + " times, elsewhere " +
+        std::to_string( ev.bad ) + " times, not given with "
+        "has_dual_solution() " + std::to_string( ev.lost ) + " times" );
 
  check( ( EasyProbe::Checked > 0 ) && ( EasyProbe::Bad == 0 ) ,
         "finite predicted decrease of h() in " +

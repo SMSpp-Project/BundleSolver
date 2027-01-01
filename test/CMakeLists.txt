@@ -288,7 +288,8 @@ endif ()
 # gives kUnbounded; then a hard component with no bound, with and without a
 # cutoff, which must not make the first master unbounded; and every component
 # easy, under each stabilization; then copies of a unit in an easy component,
-# whose number and whose Lagrangian term change between two calls
+# whose number and whose Lagrangian term change between two calls; last, the
+# solution of an easy component given to a handler of eEverykIteration
 if (TARGET SMS++::MILPSolver)
     add_executable(easy_tminor_test test_easy_tminor.cpp)
     target_link_libraries(easy_tminor_test PRIVATE

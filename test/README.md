@@ -119,7 +119,8 @@ code 77 as well.
 - `easy_tminor_test` checks the verdict of the easy components at the first
   master problem, whose bundle is empty and t is `dbltMinor`, and that
   weights and changes of an easy component are seen, also by two
-  BundleSolver sharing it (Gurobi).
+  BundleSolver sharing it, and that its solution given to a handler of
+  `eEverykIteration` is at the point evaluated last (Gurobi).
 
 - `partial_dual_test` checks that the positional and the "meta"
   Configuration of `get_dual_solution()` give the important linearization

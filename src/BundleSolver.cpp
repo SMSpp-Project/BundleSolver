@@ -625,6 +625,12 @@ int BundleSolver::compute( bool changedvars )
    bool f_on = true;
   } leave( *this );
 
+ // an event handler asks for what refers to the point evaluated last [see
+ // easy_primal_now()]
+ f_in_compute = true;
+ OnExit out( [ this ]() { f_in_compute = false; } );
+ f_easy_at_eval = 0;
+
  NRtMax = 0;                // no noise reduction yet in this call
  f_pool_rows = 0;           // nothing recovered from the pools yet
  f_pool_nss = 0;
@@ -3052,6 +3058,11 @@ void BundleSolver::get_dual_solution( Configuration * solc )
 
 bool BundleSolver::has_dual_solution( void )
 {
+ // inside compute(), the easy components may have no solution at the point
+ // evaluated last [see easy_primal_now()]
+ if( NrEasy && f_in_compute && ( ! easy_primal_now() ) )
+  return( false );
+
  for( Index k = 0 ; k < NrFi ; ++k ) {
   if( NrEasy && IsEasy[ k ] )
    continue;  // its dual solution is not made of linearizations
@@ -3268,10 +3279,32 @@ void BundleSolver::get_dual_solution_easy( Index k )
        "easy component " + std::to_string( k ) + " not registered "
        "in MasterProblemBlock" ) );
 
- if( f_easy_primal )
-  f_easy_primal->write( MasterPB , k );
+ // inside compute() the one of the master problem that gave the point
+ // evaluated last, if there is one [see easy_primal_now()]
+ if( const auto sol = easy_primal_now() )
+  sol->write( MasterPB , k );
 
  }  // end( BundleSolver::get_dual_solution_easy() )
+
+/*--------------------------------------------------------------------------*/
+
+MasterProblemBlockSolution * BundleSolver::easy_primal_now( void ) const
+{
+ if( ! f_in_compute )
+  return( f_easy_primal.get() );
+
+ if( ! f_easy_at_eval )
+  return( nullptr );
+
+ if( f_easy_at_eval == f_easy_nsol )
+  return( f_easy_primal.get() );
+
+ if( f_easy_eval_primal && ( f_easy_at_eval == f_easy_eval_nsol ) )
+  return( f_easy_eval_primal.get() );
+
+ return( nullptr );
+
+ }  // end( BundleSolver::easy_primal_now() )
 
 /*--------------------------------------------------------------------------*/
 
@@ -6362,9 +6395,23 @@ int BundleSolver::solve_master_problem( double cutoff )
     sol->read( MasterPB );
     }
    };
+  // the one of the point evaluated last is kept for the handlers that run
+  // after this master problem, if any, by swapping it out, no copy made
+  const bool keep = ( NrEasy > 0 ) &&
+                    ( ! ( v_events[ eEverykIteration ].empty() &&
+                          v_events[ eBeforeTermination ].empty() ) );
+  if( ! keep )
+   f_easy_eval_primal.reset();
+  else
+   if( f_easy_primal && f_easy_at_eval &&
+       ( f_easy_at_eval == f_easy_nsol ) ) {
+    std::swap( f_easy_primal , f_easy_eval_primal );
+    f_easy_eval_nsol = f_easy_nsol;
+    }
   save( f_easy_primal , NrEasy > 0 ,
         MasterProblemBlockSolution::kEasyPrimal |
         MasterProblemBlockSolution::kEasyUnit );
+  ++f_easy_nsol;
   save( f_easy_dual , duals , MasterProblemBlockSolution::kEasyDual );
   }
  catch( const std::runtime_error & ) {
@@ -7183,6 +7230,10 @@ void BundleSolver::PrepareLambda1( bool from_master )
  // the master has the Constraint, any other point is checked
  f_lc_lmb1_ok = from_master || in_X( Lambda1 );
 
+ // the solution of the easy components in the master is optimal at its
+ // point, not at one moved from it [see easy_primal_now()]
+ f_lmb1_master = from_master && ( ! moved ) && ( ! f_lmb1_scaled );
+
  // move the value from Lambda1 to the ColVariable - - - - - - - - - - - - - -
  //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -7549,6 +7600,10 @@ bool BundleSolver::root_row_function( const Function * f ) const
 
 BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
 {
+ // the solution of the easy components at the point evaluated now, if
+ // that of the last master problem is [see easy_primal_now()]
+ f_easy_at_eval = ( ( ! extrastep ) && f_lmb1_master ) ? f_easy_nsol : 0;
+
  // the order and the deferral of the null steps [see intIncrOrder and
  // dblIncrPred] only concern the trial point
  if( ! extrastep )
@@ -10219,6 +10274,8 @@ void BundleSolver::InitMPB( void )
 
  // what was saved is of the old easy components
  f_easy_primal.reset();
+ f_easy_eval_primal.reset();
+ f_easy_at_eval = 0;
  f_easy_dual.reset();
 
  // The storage frame has already been selected before configure(): 0 is the

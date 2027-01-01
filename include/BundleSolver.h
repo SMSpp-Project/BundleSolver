@@ -3044,7 +3044,9 @@ public:
   * can it be when, for a component, no diagonal linearization has a
   * positive multiplier (only vertical ones or the lower bounds are in the
   * base, as also a master problem that failed leaves them): there is no
-  * point to combine. */
+  * point to combine. Inside compute(), i.e., to an event handler, it is
+  * false also if the easy components have no solution at the point
+  * evaluated last [see get_dual_solution()]. */
 
  bool has_dual_solution( void ) override;
 
@@ -3167,7 +3169,27 @@ public:
   *   directly written in the Block inside the LagBFunction, divided by the
   *   mass lambda of the master when the latter sizes that Block by it
   *   [see MasterProblemBlock::use_easy_size_variables()], so that it is
-  *   the solution of the Block in its own units whatever lambda is.
+  *   the solution of the Block in its own units whatever lambda is. After
+  *   compute() this is the solution of the last master problem. Inside
+  *   compute(), i.e., to an event handler, it is that of the master
+  *   problem whose solution is the point evaluated last, so that it is at
+  *   the same point as the information of the hard components, which for
+  *   eEverykIteration and eBeforeTermination is the master problem before
+  *   the last one [see easy_primal_now()]; to keep it costs a second
+  *   Solution of the easy components, only while a handler of either
+  *   event is there. If the point evaluated last is not that of a master
+  *   problem (the starting point, a point along a step scaled by the
+  *   ratio of the t, or put into the box, or made integer) nothing is
+  *   written for the easy components, and has_dual_solution() is false.
+  *   The solution of an easy component is optimal at the point of its
+  *   master problem since the master is exact for it, with one exception:
+  *   under the level stabilization alone, with the level row inactive
+  *   (its multiplier 0), the master problem says nothing on it, and what
+  *   is written is the solution that the Solver of the master has found,
+  *   feasible for the easy component but not optimal at that point, whose
+  *   value there bounds the component on one side only (from above a
+  *   concave one, which is a minimum over its solutions, from below a
+  *   convex one).
   *
   * If \p solc is nullptr, then the solution for all components is written.
   * Otherwise, \p solc can be a pointer to a SimpleConfiguration<
@@ -6241,6 +6263,19 @@ public:
  std::unique_ptr< MasterProblemBlockSolution > f_easy_primal;
  ///< primal solution of the easy components at the last Master Problem
 
+ std::unique_ptr< MasterProblemBlockSolution > f_easy_eval_primal;
+ ///< that of the master problem which gave the point evaluated last
+ /**< Kept only while a handler of eEverykIteration or eBeforeTermination
+  * is there, which run after the master problem that gives the next
+  * point: f_easy_primal is swapped into it when the master problem after
+  * the one of the point evaluated is solved [see easy_primal_now()]. */
+
+ unsigned long f_easy_nsol = 0;       ///< the solves of the master so far
+ unsigned long f_easy_eval_nsol = 0;  ///< which one f_easy_eval_primal is
+ unsigned long f_easy_at_eval = 0;    ///< which one gave the point, or 0
+ bool f_lmb1_master = false;          ///< Lambda1 is the point of the master
+ bool f_in_compute = false;           ///< compute() is running
+
  std::unique_ptr< MasterProblemBlockSolution > f_easy_dual;
  ///< the dual one, if it is kept [see intDoEasy]
 
@@ -6669,6 +6704,23 @@ public:
  /// MasterProblemBlockSolution::write_sized()]
 
  void restore_easy_master( void );
+
+/*--------------------------------------------------------------------------*/
+ /// the primal solution of the easy components that get_dual_solution()
+ /// writes now
+ /** Outside compute(), f_easy_primal, that of the last master problem.
+  * Inside compute(), i.e., to an event handler, that of the master problem
+  * whose solution is the point evaluated last, so that it is at the same
+  * point as the information of the hard components: f_easy_primal at
+  * eEveryTTime, f_easy_eval_primal at eEverykIteration and
+  * eBeforeTermination, which come after the next master problem. nullptr
+  * if there is none: the point evaluated last is not that of a master
+  * problem (the first point, the stability centre evaluated again, a
+  * point along a step scaled by the ratio of the t, put into the box or
+  * made integer), or no handler of the two events was there when the
+  * master problem after it was solved. */
+
+ MasterProblemBlockSolution * easy_primal_now( void ) const;
 
 /*--------------------------------------------------------------------------*/
  /// the translation of the global lower bound of the master

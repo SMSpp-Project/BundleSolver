@@ -291,6 +291,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- inside `compute()`, i.e., to an event handler, `get_dual_solution()` gives
+  for an easy component the solution of the master problem whose solution is
+  the point evaluated last, so that it is at the same point as the
+  information of the hard components: at `eEverykIteration` and
+  `eBeforeTermination`, which come after the next master problem, it is the
+  one of the master problem before the last, which is kept in a second
+  `MasterProblemBlockSolution` only while a handler of either event is
+  there. If the point evaluated last is not that of a master problem (the
+  starting point, or one scaled, put into the box or made integer), nothing
+  is written for the easy components and `has_dual_solution()` is false.
+  After `compute()` it is that of the last master problem, as before
+
 - the linearizations of a component that has lost some of its `Variable` are
   no longer reloaded in the master problem if no other component has these
   `Variable` any longer, since then the master problem loses them too and the
@@ -500,6 +512,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cmake/FindCPLEX.cmake` and `cmake/FindGUROBI.cmake`, which nothing used
 
 ### Fixed
+
+- an event handler of `eEverykIteration` that asked for the dual solution
+  got for the easy components the solution of the master problem that gives
+  the next point, and for the hard ones the information at the point
+  evaluated last; `easy_tminor_test` checks that the two are at the same
+  point [see Changed]
 
 - the value of an easy component at a trial point along a step scaled by
   the ratio of the t (`Tau` other than the t of the master problem) is no
