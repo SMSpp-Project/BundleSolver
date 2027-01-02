@@ -6449,8 +6449,12 @@ void BundleSolver::set_master_accuracy( void )
  if( ( MPAcc > 0 ) && ( eps > 0 ) && ( eps < INFshift ) &&
      ( ! pure_level ) ) {
   const double least = eps_fi( UpFiLmb.back() , kMinMPAcc );
-  const double acc = std::max( std::min( mp_share() * eps , f_MP_abs ) ,
-                              least );
+  // what the last master was allowed is asked to this one, even if it is
+  // more than the share of eps, provided that the stop is safe with it
+  double acc = mp_share() * eps;
+  if( ( f_MP_abs < acc ) || ( ( f_MP_abs < INFshift ) && stop_has_gap() ) )
+   acc = f_MP_abs;
+  acc = std::max( acc , least );
   val = val > 0 ? std::min( val , acc ) : acc;
   }
  if( val != abs )
@@ -11473,7 +11477,11 @@ bool BundleSolver::IsOptimal( double eps ) const
  // A significantly negative aggregate linearization error is inconsistent
  // with a valid cutting-plane model and must not trigger optimality. Let the
  // noise-reduction logic in compute() increase t and re-solve the master.
- if( Sigma < - err )
+ // In the primal proximal master Sigma* is negative also because of the gap
+ // that its Solver has left, which says nothing about the model: what has
+ // not to be negative is then D*_t( z^o ) + Sigma^o of the optimal
+ // multipliers, which is at most DST + Sigma* + gap [see f_z_err]
+ if( ( f_z_err > 0 ? DST + Sigma + f_mp_gap : Sigma ) < - err )
   return( false );
 
  // A norm tolerance alone is not an objective-accuracy certificate. Also

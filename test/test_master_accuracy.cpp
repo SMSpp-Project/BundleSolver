@@ -161,6 +161,24 @@ class OpenBundleSolver : public BundleSolver
   return( master_inexact() );
   }
 
+ /// whether the stopping test holds at a centre with value 0 for
+ /// D*_t( z* ) == d, Sigma* == sigma, || z* || == z, t == t* and the gap of
+ /// the master, sigma being what its value says
+ bool optimal( double d , double sigma , double z , double gap ) {
+  RifeqFi = true;
+  UpFiLmb.back() = UpRifFi.back() = 0;
+  vStar.assign( 2 , - 2 * d - sigma );
+  Prevt = std::numeric_limits< double >::quiet_NaN();
+  DST = DSTS = d;
+  Sigma = sigma;
+  NrmZ = NrmZ2 = z;
+  NrmZFctr = 1;
+  t = f_t_step = std::abs( tStar );
+  f_mp_gap = gap;
+  f_z_err = gap > 0 ? std::sqrt( 2 * t * gap ) / t : 0;
+  return( IsOptimal() );
+  }
+
  /// the error that inexact() allows
  [[nodiscard]] double allowed( void ) const { return( f_MP_tol ); }
  };
@@ -325,6 +343,58 @@ int main( void )
  check( ! bs.inexact( 1 , 2 , 0 , 1 , INF ) , "no model yet" );
  bs.set_par( idx , 0.0 );
  check( ! bs.inexact( 1 , 2 , 0 ) , "0 checks nothing" );
+
+ // what the last master was allowed is asked to the next one - - - - - - - -
+ // eps is still 1e-4, dblMPAcc is 0.5, and the Solver has no accuracy of its
+ // own; in the dual form, the default, never more than 5e-5
+ auto asked = [ & ]( double delta ) {
+  check( ! bs.inexact( delta , 0 , 0 ) , "an exact master" );
+  bs.set_accuracy( 100 );
+  return( slv.abs );
+  };
+ auto same = []( double a , double b ) {
+  return( std::abs( a - b ) <= 1e-12 * std::abs( b ) );
+  };
+ bs.set_par( idx , 0.5 );
+ slv.abs = INF;
+ bs.restart();
+ bs.set_accuracy( 100 );
+ check( same( slv.abs , 5e-5 ) , "dual form: half of eps" );
+ check( same( asked( 1e+3 ) , 5e-5 ) , "... also with a large Delta*" );
+
+ root->unregister_Solver( &bs );
+ bs.set_par( BundleSolver::intMPPrimal , 1 );
+ root->register_Solver( &bs );
+ auto & prm = *static_cast< AccSolver * >(
+                       bs.master()->get_registered_solvers().front() );
+ prm.abs = INF;
+ bs.restart();
+ bs.set_accuracy( 100 );
+ check( same( prm.abs , 5e-5 ) , "primal form: half of eps at the start" );
+ check( ! bs.inexact( 1e+3 , 0 , 0 ) , "an exact master" );
+ bs.set_accuracy( 100 );
+ check( same( prm.abs , 5e+2 ) , "... then half of the last Delta*" );
+ check( bs.inexact( 1 , 0 , 10 ) && bs.tighten( 0 , 10 , bs.allowed() ) ,
+        "... which may be too much for the next one" );
+ check( same( prm.abs , 0.25 ) , "... that is solved again with less" );
+ check( ! bs.inexact( 1e-6 , 0 , 0 ) , "an exact master" );
+ bs.set_accuracy( 100 );
+ check( same( prm.abs , 5e-5 ) , "... and at the end half of eps again" );
+
+ // the stopping test, still with eps == 1e-4 - - - - - - - - - - - - - - -
+ bs.set_par( Solver::dblRelAcc , 1e-4 );
+ bs.set_par( BundleSolver::dblNZEps , 0.0 );
+ check( ! bs.optimal( 0 , 0 , 0 , 0 ) , "no stop with an empty bundle" );
+ bs.master()->add_cut( 0 , { 1 } , 0 );
+ check( bs.optimal( 1e-5 , 1e-5 , 1e-8 , 0 ) , "an exact master that stops" );
+ check( ! bs.optimal( 1e-5 , -1e-2 , 1e-8 , 0 ) ,
+        "a negative Sigma* that the gap does not explain" );
+ check( bs.optimal( 1e-5 , -1e-2 , 1e-8 , 1e-2 ) ,
+        "... and the same that is all of it due to the gap" );
+ check( ! bs.optimal( 1e-5 , -1e-2 , 1e-8 , 5e-3 ) ,
+        "... or only a part of it" );
+ check( ! bs.optimal( 0 , 0 , 0 , 1e-2 ) ,
+        "d* = 0 with a large gap proves nothing" );
 
  root->unregister_Solver( &bs );
  delete root;

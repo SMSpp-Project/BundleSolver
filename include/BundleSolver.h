@@ -2030,7 +2030,12 @@ public:
   *   master problem its Solver is given chi * eps as dblAbsAcc, with
   *   chi = min{ dblMPAcc , 0.9 } [see below], unless it has a tighter one
   *   already, so that the Configuration [see
-  *   strMPBSolverCfg] can ask for more and not for less. dblRelAcc of that
+  *   strMPBSolverCfg] can ask for more and not for less. With the primal
+  *   proximal master, no easy components and no integer Variable, where the
+  *   stopping test takes the gap of the master problem into account, this is
+  *   so only for the first one of each compute(): the others are asked for
+  *   what was allowed to the one before [see below], which is much more than
+  *   chi * eps as long as Delta* is large. dblRelAcc of that
   *   Solver is never changed, since it is relative to the value of the
   *   master problem, which may have nothing to do with that of Fi: a Solver
   *   that only honours that one, or that stops as soon as either is
@@ -4469,6 +4474,61 @@ public:
  bool tighten_master( void );
 
 /*--------------------------------------------------------------------------*/
+ /// true if the stability center is optimal up to eps (RelAcc if eps <= 0)
+ /** The test is \f$ D^*_{t^*}( z^* ) + \Sigma \leq \varepsilon \f$, with
+  * \f$ t^* \f$ = dbltStar, where \f$ D^*_t \f$ is the conjugate of the
+  * stabilizing term of the master problem: \f$ D^*_t( z ) = \frac{t}{2} \|
+  * z \|_2^2 \f$ for the proximal term \f$ \frac{1}{2t} \| \cdot \|_2^2
+  * \f$, and \f$ D^*_t( z ) = t \| z \|_1 \f$ for the trust region \f$ \|
+  * \cdot \|_\infty \leq t \f$, whose indicator has the dual norm as
+  * conjugate; hence the trust region has the same test as the proximal
+  * term, with the norm dual to that of the region. Neither gives a lower
+  * bound on its own: from the aggregated linearization and the Hölder
+  * inequality,
+  * \f[
+  *   f( \Lambda ) \geq f( \bar\Lambda ) - \Sigma
+  *                - \| z^* \|_1 \| \Lambda - \bar\Lambda \|_\infty
+  * \f]
+  * for every \f$ \Lambda \f$, which is a bound on the optimal value only
+  * if \f$ z^* = 0 \f$, or if \f$ \| \Lambda - \bar\Lambda \|_\infty \f$
+  * is bounded, i.e., there are finite bounds on all the variables (at
+  * least on those with \f$ z^*_i \neq 0 \f$). The latter case gives the
+  * bound of box_lower_bound(), and the center is also declared optimal if
+  * its value is within \f$ \varepsilon \f$ of it, which is a stop that
+  * holds whatever dblNZEps is. The other stop, \f$ \| z^* \| \leq \f$
+  * NrmZFctr \f$ \cdot \f$ dblNZEps, rests on \f$ z^* = 0 \f$, and
+  * therefore it is only as safe as dblNZEps is small.
+  *
+  * In the primal form under the proximal stabilization \f$ z^* = - d^* / t
+  * \f$ is read from the solution of the master problem, and with a
+  * positive gap of its Solver it need not be the aggregate of any
+  * multipliers: an answer \f$ d^* = 0 \f$ gives \f$ z^* = 0 \f$ and
+  * \f$ \Sigma = 0 \f$ whatever f is. Then the tests are made on the
+  * aggregate \f$ z^o \f$ of the optimal solution, whose distance from
+  * \f$ z^* \f$ the gap bounds by strong convexity [see f_z_err], and the
+  * bound of box_lower_bound() is not used. Also, \f$ \Sigma \f$ is then
+  * negative by about the gap, which says nothing against the optimality of
+  * the center. */
+
+ // Pure level requires an independently certified closed objective gap;
+ // small projection/aggregate norms remain diagnostics, not global bounds.
+ bool IsOptimal( double eps = 0 ) const;
+
+/*--------------------------------------------------------------------------*/
+ /// whether the stopping test accounts for the gap of the Master Problem
+ /** If so a Master Problem whose Solver has left a large gap cannot be the
+  * reason of a wrong stop [see IsOptimal()], and it can be asked for only as
+  * much accuracy as the step needs. This is the case of the primal proximal
+  * one; but the easy components have their value taken as exact, whatever
+  * the gap is, and the integer Master Problem has a stop of its own. */
+
+ [[nodiscard]] bool stop_has_gap( void ) const {
+  return( MasterPB && MasterPB->is_primal() && ( ! NrEasy ) &&
+          f_int_var.empty() &&
+          ( master_stabilization() == MasterProblemBlock::kProximal ) );
+  }
+
+/*--------------------------------------------------------------------------*/
  /// how small t is w.r.t. tStar: min{ 1 , t / | tStar | }
  /** Where t is the parameter of the step, that of the proximal Master
   * Problem that has the same d* [see MasterProblemBlock::get_step_scale()].
@@ -5986,8 +6046,9 @@ public:
  ///< the last step that was not decided was so due to the Master Problem
 
  double f_MP_abs = Inf< double >();
- ///< the largest dblAbsAcc for the next master problem, if smaller than what
- ///< dblMPAcc says [see master_inexact() and tighten_master()]
+ ///< the error that the last master problem was allowed, or what it has to be
+ ///< tightened to: the largest dblAbsAcc for the next one if stop_has_gap()
+ ///< or if smaller than what dblMPAcc says [see set_master_accuracy()]
 
  double f_MP_prev = Inf< double >();
  ///< the error of the master problem when tighten_master() was last called
@@ -6577,44 +6638,6 @@ public:
  void UpdtaBP3( void );
 
 /*--------------------------------------------------------------------------*/
-
- /// true if the stability center is optimal up to eps (RelAcc if eps <= 0)
- /** The test is \f$ D^*_{t^*}( z^* ) + \Sigma \leq \varepsilon \f$, with
-  * \f$ t^* \f$ = dbltStar, where \f$ D^*_t \f$ is the conjugate of the
-  * stabilizing term of the master problem: \f$ D^*_t( z ) = \frac{t}{2} \|
-  * z \|_2^2 \f$ for the proximal term \f$ \frac{1}{2t} \| \cdot \|_2^2
-  * \f$, and \f$ D^*_t( z ) = t \| z \|_1 \f$ for the trust region \f$ \|
-  * \cdot \|_\infty \leq t \f$, whose indicator has the dual norm as
-  * conjugate; hence the trust region has the same test as the proximal
-  * term, with the norm dual to that of the region. Neither gives a lower
-  * bound on its own: from the aggregated linearization and the Hölder
-  * inequality,
-  * \f[
-  *   f( \Lambda ) \geq f( \bar\Lambda ) - \Sigma
-  *                - \| z^* \|_1 \| \Lambda - \bar\Lambda \|_\infty
-  * \f]
-  * for every \f$ \Lambda \f$, which is a bound on the optimal value only
-  * if \f$ z^* = 0 \f$, or if \f$ \| \Lambda - \bar\Lambda \|_\infty \f$
-  * is bounded, i.e., there are finite bounds on all the variables (at
-  * least on those with \f$ z^*_i \neq 0 \f$). The latter case gives the
-  * bound of box_lower_bound(), and the center is also declared optimal if
-  * its value is within \f$ \varepsilon \f$ of it, which is a stop that
-  * holds whatever dblNZEps is. The other stop, \f$ \| z^* \| \leq \f$
-  * NrmZFctr \f$ \cdot \f$ dblNZEps, rests on \f$ z^* = 0 \f$, and
-  * therefore it is only as safe as dblNZEps is small.
-  *
-  * In the primal form under the proximal stabilization \f$ z^* = - d^* / t
-  * \f$ is read from the solution of the master problem, and with a
-  * positive gap of its Solver it need not be the aggregate of any
-  * multipliers: an answer \f$ d^* = 0 \f$ gives \f$ z^* = 0 \f$ and
-  * \f$ \Sigma = 0 \f$ whatever f is. Then the tests are made on the
-  * aggregate \f$ z^o \f$ of the optimal solution, whose distance from
-  * \f$ z^* \f$ the gap bounds by strong convexity [see f_z_err], and the
-  * bound of box_lower_bound() is not used. */
-
- // Pure level requires an independently certified closed objective gap;
- // small projection/aggregate norms remain diagnostics, not global bounds.
- bool IsOptimal( double eps = 0 ) const;
 
  /// a lower bound on f valid whatever z* is, or - INF if there is none
  /** At the trial point \f$ y^* \f$ of the last master problem, the model is

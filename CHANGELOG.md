@@ -291,6 +291,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- with the primal proximal master, no easy components and no integer
+  `Variable`, the `Solver` of the master problem is asked the accuracy that
+  the previous master was allowed [see `dblMPAcc`], instead of a fraction of
+  the final one however large the predicted decrease is
+
 - inside `compute()`, i.e., to an event handler, `get_dual_solution()` gives
   for an easy component the solution of the master problem whose solution is
   the point evaluated last, so that it is at the same point as the
@@ -537,6 +542,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cmake/FindCPLEX.cmake` and `cmake/FindGUROBI.cmake`, which nothing used
 
 ### Fixed
+
+- with the primal proximal master the `BundleSolver` did not stop, and could
+  make hundreds of tiny serious steps, at a point that the multipliers of the
+  master prove optimal, if the gap that its `Solver` had left was more than
+  the accuracy required: the error was taken as one of the linearizations
 
 - an event handler of `eEverykIteration` that asked for the dual solution
   got for the easy components the solution of the master problem that gives
