@@ -626,10 +626,9 @@ int BundleSolver::compute( bool changedvars )
   } leave( *this );
 
  // an event handler asks for what refers to the point evaluated last [see
- // easy_primal_now()]
- f_in_compute = true;
- OnExit out( [ this ]() { f_in_compute = false; } );
+ // easy_now() and f_eval_at]
  f_easy_at_eval = 0;
+ f_eval_at = 0;
 
  NRtMax = 0;                // no noise reduction yet in this call
  f_pool_rows = 0;           // nothing recovered from the pools yet
@@ -877,7 +876,7 @@ int BundleSolver::compute( bool changedvars )
 
   if( EveryTTm && ( get_elapsed_time() >= lastETT + EveryTTm ) ) {
    for( auto & ev : v_events[ eEveryTTime ] ) {
-    auto res = ev();
+    auto res = call_event_handler( ev );
     if( res == eStopOK ) { Result = kOK; break; }
     if( res == eStopError ) { Result = kError; break; }
     }
@@ -1076,7 +1075,7 @@ int BundleSolver::compute( bool changedvars )
    // run optimality events - - - - - - - - - - - - - - - - - - - - - - - - -
    int res = eContinue;
    for( auto & ev : v_events[ eBeforeTermination ] )
-    if( ( res = ev() ) != eContinue )
+    if( ( res = call_event_handler( ev ) ) != eContinue )
      break;
 
    if( res == eForceContinue ) {
@@ -1116,7 +1115,7 @@ int BundleSolver::compute( bool changedvars )
 
   if( EverykIt && ( ! ( ParIter % EverykIt ) ) ) {
    for( auto & ev : v_events[ eEverykIteration ] ) {
-    auto res = ev();
+    auto res = call_event_handler( ev );
     if( res == eStopOK ) { Result = kOK; break; }
     if( res == eStopError ) { Result = kError; break; }
     }
@@ -2872,15 +2871,24 @@ void BundleSolver::set_log( std::ostream * log_stream )
 
 void BundleSolver::get_var_solution( Configuration *solc )
 {
- // first take the values of the ColVariable in the Block
+ // first take the values of the ColVariable in the Block: to an event
+ // handler those of the point evaluated last, if any [see f_eval_at]
 
- if( ( MaxSol > 1 ) && ( UpFiBest < UpRifFi.back() ) ) {
-  for( Index i = 0 ; i < NumVar ; i++ )
-   LamVcblr[ i ]->set_value( LmbdBst[ i ] );
+ if( in_event_handler() ) {
+  if( f_eval_at ) {
+   const auto & x = ( f_eval_at == 1 ) ? Lambda1 : Lambda;
+   for( Index i = 0 ; i < NumVar ; i++ )
+    LamVcblr[ i ]->set_value( x[ i ] );
+   }
   }
  else
-  for( Index i = 0 ; i < NumVar ; i++ )
-   LamVcblr[ i ]->set_value( Lambda[ i ] );
+  if( ( MaxSol > 1 ) && ( UpFiBest < UpRifFi.back() ) ) {
+   for( Index i = 0 ; i < NumVar ; i++ )
+    LamVcblr[ i ]->set_value( LmbdBst[ i ] );
+   }
+  else
+   for( Index i = 0 ; i < NumVar ; i++ )
+    LamVcblr[ i ]->set_value( Lambda[ i ] );
 
  // now, if so instructed, also take the dual optimal solutions of the
  // (chosen) easy components
@@ -2985,8 +2993,10 @@ void BundleSolver::get_var_solution_easy_pi( Index k )
        "easy component " + std::to_string( k ) + " not registered "
        "in MasterProblemBlock" ) );
 
- if( f_easy_dual )
-  f_easy_dual->write( MasterPB , k );
+ // to an event handler those of the master problem that gave the point
+ // evaluated last, if there is one [see easy_now()]
+ if( const auto sol = easy_now( true ) )
+  sol->write( MasterPB , k );
 
  }  // end( BundleSolver::get_var_solution_easy_pi() )
 
@@ -3010,8 +3020,10 @@ void BundleSolver::get_var_solution_easy_rc( Index k )
        "easy component " + std::to_string( k ) + " not registered "
        "in MasterProblemBlock" ) );
 
- if( f_easy_dual )
-  f_easy_dual->write( MasterPB , k );
+ // to an event handler those of the master problem that gave the point
+ // evaluated last, if there is one [see easy_now()]
+ if( const auto sol = easy_now( true ) )
+  sol->write( MasterPB , k );
 
  }  // end( BundleSolver::get_var_solution_easy_rc() )
 
@@ -3058,9 +3070,9 @@ void BundleSolver::get_dual_solution( Configuration * solc )
 
 bool BundleSolver::has_dual_solution( void )
 {
- // inside compute(), the easy components may have no solution at the point
- // evaluated last [see easy_primal_now()]
- if( NrEasy && f_in_compute && ( ! easy_primal_now() ) )
+ // to an event handler, the easy components may have no solution at the
+ // point evaluated last [see easy_now()]
+ if( NrEasy && in_event_handler() && ( ! easy_now( false ) ) )
   return( false );
 
  for( Index k = 0 ; k < NrFi ; ++k ) {
@@ -3279,32 +3291,50 @@ void BundleSolver::get_dual_solution_easy( Index k )
        "easy component " + std::to_string( k ) + " not registered "
        "in MasterProblemBlock" ) );
 
- // inside compute() the one of the master problem that gave the point
- // evaluated last, if there is one [see easy_primal_now()]
- if( const auto sol = easy_primal_now() )
+ // to an event handler the one of the master problem that gave the point
+ // evaluated last, if there is one [see easy_now()]
+ if( const auto sol = easy_now( false ) )
   sol->write( MasterPB , k );
 
  }  // end( BundleSolver::get_dual_solution_easy() )
 
 /*--------------------------------------------------------------------------*/
 
-MasterProblemBlockSolution * BundleSolver::easy_primal_now( void ) const
+MasterProblemBlockSolution * BundleSolver::easy_now( bool dual ) const
 {
- if( ! f_in_compute )
-  return( f_easy_primal.get() );
+ const auto & last = dual ? f_easy_dual : f_easy_primal;
+ const auto & eval = dual ? f_easy_eval_dual : f_easy_eval_primal;
+
+ if( ! in_event_handler() )
+  return( last.get() );
 
  if( ! f_easy_at_eval )
   return( nullptr );
 
  if( f_easy_at_eval == f_easy_nsol )
-  return( f_easy_primal.get() );
+  return( last.get() );
 
- if( f_easy_eval_primal && ( f_easy_at_eval == f_easy_eval_nsol ) )
-  return( f_easy_eval_primal.get() );
+ if( eval && ( f_easy_at_eval == f_easy_eval_nsol ) )
+  return( eval.get() );
 
  return( nullptr );
 
- }  // end( BundleSolver::easy_primal_now() )
+ }  // end( BundleSolver::easy_now() )
+
+/*--------------------------------------------------------------------------*/
+
+BundleSolver::OFValue BundleSolver::get_var_value( void )
+{
+ if( ! in_event_handler() )
+  return( CDASolver::get_var_value() );
+
+ // the value of the point evaluated last, if it is known [see f_eval_at]
+ if( f_eval_at && ( std::abs( f_eval_value ) < INFshift ) )
+  return( f_convex ? f_eval_value : - f_eval_value );
+
+ return( f_convex ? Inf< OFValue >() : - Inf< OFValue >() );
+
+ }  // end( BundleSolver::get_var_value() )
 
 /*--------------------------------------------------------------------------*/
 
@@ -6400,19 +6430,22 @@ int BundleSolver::solve_master_problem( double cutoff )
   const bool keep = ( NrEasy > 0 ) &&
                     ( ! ( v_events[ eEverykIteration ].empty() &&
                           v_events[ eBeforeTermination ].empty() ) );
-  if( ! keep )
+  if( ! keep ) {
    f_easy_eval_primal.reset();
+   f_easy_eval_dual.reset();
+   }
   else
    if( f_easy_primal && f_easy_at_eval &&
        ( f_easy_at_eval == f_easy_nsol ) ) {
     std::swap( f_easy_primal , f_easy_eval_primal );
+    std::swap( f_easy_dual , f_easy_eval_dual );
     f_easy_eval_nsol = f_easy_nsol;
     }
   save( f_easy_primal , NrEasy > 0 ,
         MasterProblemBlockSolution::kEasyPrimal |
         MasterProblemBlockSolution::kEasyUnit );
-  ++f_easy_nsol;
   save( f_easy_dual , duals , MasterProblemBlockSolution::kEasyDual );
+  ++f_easy_nsol;
   }
  catch( const std::runtime_error & ) {
   return( Solver::kError );
@@ -7231,8 +7264,13 @@ void BundleSolver::PrepareLambda1( bool from_master )
  f_lc_lmb1_ok = from_master || in_X( Lambda1 );
 
  // the solution of the easy components in the master is optimal at its
- // point, not at one moved from it [see easy_primal_now()]
+ // point, not at one moved from it [see easy_now()]
  f_lmb1_master = from_master && ( ! moved ) && ( ! f_lmb1_scaled );
+
+ // Lambda1 is not evaluated yet, and a handler may come before it is, if
+ // the global pools decide the step [see f_eval_at]
+ if( f_eval_at == 1 )
+  f_eval_at = 0;
 
  // move the value from Lambda1 to the ColVariable - - - - - - - - - - - - - -
  //- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -7601,8 +7639,12 @@ bool BundleSolver::root_row_function( const Function * f ) const
 BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
 {
  // the solution of the easy components at the point evaluated now, if
- // that of the last master problem is [see easy_primal_now()]
+ // that of the last master problem is [see easy_now()]
  f_easy_at_eval = ( ( ! extrastep ) && f_lmb1_master ) ? f_easy_nsol : 0;
+
+ // the point evaluated now, and its value once it is [see f_eval_at]
+ f_eval_at = extrastep ? 2 : 1;
+ OnExit evaluated( [ this ]() { f_eval_value = UpFiLmb1.back(); } );
 
  // the order and the deferral of the null steps [see intIncrOrder and
  // dblIncrPred] only concern the trial point
@@ -8924,6 +8966,8 @@ void BundleSolver::GotoLambda1( void )
 
  Lambda.swap( Lambda1 );
  UpFiLmb.swap( UpFiLmb1 );
+ if( f_eval_at )  // the point evaluated last changes vector with them
+  f_eval_at = 3 - f_eval_at;
  NRtMax = 0;  // the memory of the noise reduction spans a sequence of NS
  LwFiLmb.swap( LwFiLmb1 );
  f_lw_model = f_lw1_model;
@@ -10275,6 +10319,7 @@ void BundleSolver::InitMPB( void )
  // what was saved is of the old easy components
  f_easy_primal.reset();
  f_easy_eval_primal.reset();
+ f_easy_eval_dual.reset();
  f_easy_at_eval = 0;
  f_easy_dual.reset();
 

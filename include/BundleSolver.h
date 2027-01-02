@@ -3028,9 +3028,33 @@ public:
   }
 
 /*--------------------------------------------------------------------------*/
- /// BundleSolver always returns a primal solution (maybe infeas.)
+ /// true if the primal solution can be given (maybe infeas.)
+ /** Always outside the event handlers. To an event handler, the solution
+  * is that of the current iteration, i.e., the point evaluated last [see
+  * get_var_solution()], and it cannot be given if no point has been
+  * evaluated yet in this call, or the trial point has been formed and not
+  * evaluated (the global pools having decided the step), or if the dual
+  * variables or the reduced costs of the easy components are kept [see
+  * intDoEasy] and there are none at that point. */
 
- bool has_var_solution( void ) override { return( true ); }
+ bool has_var_solution( void ) override {
+  if( ! in_event_handler() )
+   return( true );
+  return( f_eval_at && ( ! ( NrEasy && ( DoEasy & 2 ) &&
+                             ( ! easy_now( true ) ) ) ) );
+  }
+
+/*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
+ /// the value of the solution
+ /** Outside the event handlers, that of Solver::get_var_value(), i.e.,
+  * get_ub() for a convex function and get_lb() for a concave one. To an
+  * event handler, the value of the point evaluated last, i.e., the upper
+  * estimate of the function there that the evaluation has given (its
+  * value, if every component is evaluated exactly), with the sign of the
+  * Objective; + INF for a convex function (- INF for a concave one) if it
+  * is not known [see has_var_solution()]. */
+
+ OFValue get_var_value( void ) override;
 
 /*- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -*/
  /// true if the dual solution can be given, possibly unfeasible
@@ -3132,7 +3156,21 @@ public:
   *   ( intDoEasy & 2 ) must be true; if dual variables are required then
   *   *both* ( intDoEasy & 2 ) and ( intDoEasy & 4 ) must be true, since
   *   the master pipeline reuses the same code path for reduced costs
-  *   and dual variables. */
+  *   and dual variables.
+  *
+  * To an event handler [see in_event_handler()], the values written in
+  * the ColVariable are those of the point evaluated last, the trial point
+  * or the stability centre evaluated again, i.e., where the information
+  * of the hard components is, and nothing is written if there is none
+  * [see has_var_solution()]; after compute() they are those of the
+  * stability centre (or of the best point, with intMaxSol > 1).
+  *
+  * The dual variables and the reduced costs of the easy components are
+  * those of the last master problem after compute(), and to an event
+  * handler those of the master problem whose solution is the point
+  * evaluated last, as the primal solution that get_dual_solution() gives
+  * [see easy_now()]: if there is none nothing is written for them, and
+  * has_var_solution() is false. */
 
  void get_var_solution( Configuration *solc = nullptr ) override;
 
@@ -3175,12 +3213,14 @@ public:
   *   problem whose solution is the point evaluated last, so that it is at
   *   the same point as the information of the hard components, which for
   *   eEverykIteration and eBeforeTermination is the master problem before
-  *   the last one [see easy_primal_now()]; to keep it costs a second
-  *   Solution of the easy components, only while a handler of either
-  *   event is there. If the point evaluated last is not that of a master
-  *   problem (the starting point, a point along a step scaled by the
-  *   ratio of the t, or put into the box, or made integer) nothing is
-  *   written for the easy components, and has_dual_solution() is false.
+  *   the last one [see easy_now()]; to keep it costs a second Solution
+  *   of the easy components (and a third one for their dual variables and
+  *   reduced costs, if they are kept [see intDoEasy]), only while a
+  *   handler of either event is there. If the point evaluated last is not
+  *   that of a master problem (the starting point, a point along a step
+  *   scaled by the ratio of the t, or put into the box, or made integer)
+  *   nothing is written for the easy components, and has_dual_solution()
+  *   is false.
   *   The solution of an easy component is optimal at the point of its
   *   master problem since the master is exact for it, with one exception:
   *   under the level stabilization alone, with the level row inactive
@@ -6268,16 +6308,26 @@ public:
  /**< Kept only while a handler of eEverykIteration or eBeforeTermination
   * is there, which run after the master problem that gives the next
   * point: f_easy_primal is swapped into it when the master problem after
-  * the one of the point evaluated is solved [see easy_primal_now()]. */
+  * the one of the point evaluated is solved [see easy_now()]. */
 
  unsigned long f_easy_nsol = 0;       ///< the solves of the master so far
  unsigned long f_easy_eval_nsol = 0;  ///< which one f_easy_eval_primal is
  unsigned long f_easy_at_eval = 0;    ///< which one gave the point, or 0
  bool f_lmb1_master = false;          ///< Lambda1 is the point of the master
- bool f_in_compute = false;           ///< compute() is running
+
+ /// the point evaluated last: 0 none, 1 Lambda1, 2 Lambda
+ /** What an event handler gets as the current iteration [see
+  * get_var_solution() and get_var_value()]: the trial point Lambda1, or
+  * the stability centre Lambda evaluated again; none at the start of
+  * compute() and while a trial point is formed and not evaluated. */
+ unsigned char f_eval_at = 0;
+ double f_eval_value = 0;             ///< the upper estimate at that point
 
  std::unique_ptr< MasterProblemBlockSolution > f_easy_dual;
  ///< the dual one, if it is kept [see intDoEasy]
+
+ std::unique_ptr< MasterProblemBlockSolution > f_easy_eval_dual;
+ ///< the dual one of f_easy_eval_primal, swapped with it
 
  std::vector< ColVariable * > LamVcblr;  ///< map Lambda -> ColVariable
 
@@ -6706,13 +6756,15 @@ public:
  void restore_easy_master( void );
 
 /*--------------------------------------------------------------------------*/
- /// the primal solution of the easy components that get_dual_solution()
- /// writes now
- /** Outside compute(), f_easy_primal, that of the last master problem.
-  * Inside compute(), i.e., to an event handler, that of the master problem
-  * whose solution is the point evaluated last, so that it is at the same
-  * point as the information of the hard components: f_easy_primal at
-  * eEveryTTime, f_easy_eval_primal at eEverykIteration and
+ /// the solution of the easy components that is written now
+ /** The primal one that get_dual_solution() writes, or with \p dual the
+  * dual one (dual variables and reduced costs) that get_var_solution()
+  * writes. Outside the event handlers, f_easy_primal (f_easy_dual), that of
+  * the last master problem. To an event handler [see in_event_handler()],
+  * that of the master problem whose solution is the point evaluated last,
+  * so that it is at the same point as the information of the hard
+  * components: f_easy_primal (f_easy_dual) at eEveryTTime,
+  * f_easy_eval_primal (f_easy_eval_dual) at eEverykIteration and
   * eBeforeTermination, which come after the next master problem. nullptr
   * if there is none: the point evaluated last is not that of a master
   * problem (the first point, the stability centre evaluated again, a
@@ -6720,7 +6772,7 @@ public:
   * made integer), or no handler of the two events was there when the
   * master problem after it was solved. */
 
- MasterProblemBlockSolution * easy_primal_now( void ) const;
+ MasterProblemBlockSolution * easy_now( bool dual ) const;
 
 /*--------------------------------------------------------------------------*/
  /// the translation of the global lower bound of the master

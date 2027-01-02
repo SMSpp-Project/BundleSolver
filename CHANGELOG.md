@@ -301,7 +301,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   there. If the point evaluated last is not that of a master problem (the
   starting point, or one scaled, put into the box or made integer), nothing
   is written for the easy components and `has_dual_solution()` is false.
-  After `compute()` it is that of the last master problem, as before
+  After `compute()` it is that of the last master problem, as before. The
+  dual values and the reduced costs of the easy components that
+  `get_var_solution()` gives follow the same rule, with a third
+  `MasterProblemBlockSolution`, and `has_var_solution()` is false to a
+  handler when they are kept (`intDoEasy` & 2) and there are none. The
+  handlers are called through `Solver::call_event_handler()`, so that
+  `in_event_handler()` tells them apart
+
+- to an event handler, as the comments to `set_event_handler()` of
+  `ThinComputeInterface` ask, `get_var_solution()` writes the point
+  evaluated last (the trial point, or the stability centre evaluated
+  again), `get_var_value()` gives its value, i.e., the upper estimate of
+  the function minimized there with the sign of the `Objective`, or the
+  infinite value of the sense if it is not known, and `has_var_solution()`
+  is false if no point has been evaluated yet in the call or the trial
+  point has been formed and not evaluated, where before they gave the
+  stability centre (or the best point) and the default of `Solver`
 
 - the linearizations of a component that has lost some of its `Variable` are
   no longer reloaded in the master problem if no other component has these
@@ -516,8 +532,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - an event handler of `eEverykIteration` that asked for the dual solution
   got for the easy components the solution of the master problem that gives
   the next point, and for the hard ones the information at the point
-  evaluated last; `easy_tminor_test` checks that the two are at the same
-  point [see Changed]
+  evaluated last, and so it did with the dual values and the reduced costs
+  of the easy components; `easy_tminor_test` checks that they are at the
+  same point [see Changed]
 
 - the value of an easy component at a trial point along a step scaled by
   the ratio of the t (`Tau` other than the t of the master problem) is no

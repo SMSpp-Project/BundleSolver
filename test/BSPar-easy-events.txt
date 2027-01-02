@@ -2,7 +2,9 @@
 # - - - - - - - - - - - - - BSPar-easy-events.txt - - - - - - - - - - - - - -
 #
 # The BundleSolver of test_easy_tminor.cpp that calls the handlers of
-# eEverykIteration at each iteration: BSCfg-easy.txt with intEverykIt 1.
+# eEverykIteration at each iteration and keeps the reduced costs and the
+# dual values of the easy components: BSCfg-easy.txt with intEverykIt 1
+# and intDoEasy 7.
 #
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -24,10 +26,11 @@ BundleSolver          # name of Solver
 
 1  # f_diff == 1 ==> only the entries below are changed
 
-1  # number of integer parameters
+2  # number of integer parameters
 
 # now all the integer parameters
 intEverykIt     1     # eEverykIteration at each iteration
+intDoEasy       7     # easy, with reduced costs and dual values kept
 
 0  # number of double parameters
 

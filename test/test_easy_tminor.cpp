@@ -103,7 +103,16 @@
  * there, \f$ \sum_j ( c_j + y ) x_j \f$, has to be L( y ), while the one
  * of the master problem just solved is at the next point, where x has the
  * kinks crossed in between wrong. It has to be given at some iterations at
- * least, and whenever has_dual_solution() says so.
+ * least, and whenever has_dual_solution() says so. The same handler asks
+ * for the reduced costs of x, i.e., the dual values of its bounds, which
+ * have to be those of the same master problem: each has the sign of
+ * \f$ c_j + y \f$ at the point evaluated last (up to one sign for all), or
+ * is 0, and they have to be given whenever has_var_solution() says so.
+ * Then the solution and its value have to be those of the current
+ * iteration: get_var_solution() writes in y the point evaluated last, and
+ * get_var_value() is L( y ) + h( y ) there, or less if the evaluation of
+ * L() has given only a lower estimate, which it does at a point that is
+ * not that of the master problem, or - INF if it is not known.
  *
  * In each case, once BundleSolver is gone with its master problem, the
  * Variable of the easy component has to be active in what it was active in
@@ -117,7 +126,8 @@
  * and BSPar-easy-cp-copy.txt for the two with a copy of the inner Block,
  * from BSPar-easy-stbl.txt, which has one BundleSolver per stabilization,
  * for L() alone, and from BSPar-easy-events.txt, which calls eEverykIteration
- * at each iteration, for the last problem; that of its master problem from
+ * at each iteration and keeps the reduced costs of the easy components,
+ * for the last problem; that of its master problem from
  * MPBCfg-easy.txt.
  *
  * \author Donato Meoli \n
@@ -616,9 +626,12 @@ static void solve_easy_copies( const std::string & cfg , CopyRun & res ,
 /// a handler of eEverykIteration that checks the solution of the easy
 /// component; writes the status, the value, how many times the solution is
 /// given and checked right, how many times it is wrong, and how many times
-/// has_dual_solution() is true and the solution is not given
+/// has_dual_solution() is true and the solution is not given, and the same
+/// for the reduced costs and has_var_solution()
 
-struct EventRun { int st; double val; long good; long bad; long lost; };
+struct EventRun { int st; double val; long good; long bad; long lost;
+                  long good_rc; long bad_rc; long lost_rc;
+                  long good_x; long bad_x; };
 
 static void solve_easy_events( EventRun & res )
 {
@@ -634,6 +647,7 @@ static void solve_easy_events( EventRun & res )
  auto inner = new AbstractBlock();
  std::vector< ColVariable > x( n );
  std::vector< double > c( n );
+ std::vector< BoxConstraint * > bx( n );
  LinearFunction::v_coeff_pair cf , tf;
  for( Index j = 0 ; j < n ; ++j ) {
   c[ j ] = double( j ) - 3.5;
@@ -643,7 +657,7 @@ static void solve_easy_events( EventRun & res )
   }
  inner->add_static_variable( x , "x" );
  for( Index j = 0 ; j < n ; ++j ) {
-  auto bc = new BoxConstraint();
+  auto bc = bx[ j ] = new BoxConstraint();
   bc->set_variable( & x[ j ] , eNoMod );
   bc->set_lhs( 0 , eNoMod );
   bc->set_rhs( 1 , eNoMod );
@@ -682,9 +696,51 @@ static void solve_easy_events( EventRun & res )
  auto s = static_cast< CDASolver * >( root->get_registered_solvers().front() );
 
  res.good = res.bad = res.lost = 0;
+ res.good_rc = res.bad_rc = res.lost_rc = 0;
+ res.good_x = res.bad_x = 0;
  SimpleConfiguration< std::vector< int > > only_easy( { 0 } );
+ SimpleConfiguration< std::vector< std::pair< int , int > > >
+                                                  easy_rc( { { 0 , 2 } } );
  const auto id = s->set_event_handler(
                    ThinComputeInterface::eEverykIteration , [ & ]() {
+  // the point evaluated last, which get_var_solution() changes
+  const double yi = y->get_value();
+
+  // the reduced costs of x, of the same master problem as its solution
+  const bool hasv = s->has_var_solution();
+  for( auto bc : bx )
+   bc->set_dual( Inf< double >() );
+  y->set_value( Inf< double >() );
+  s->get_var_solution( & easy_rc );
+  const double yw = y->get_value();
+  const double vw = s->get_var_value();
+  y->set_value( yi );
+  bool rc = true;
+  for( auto bc : bx )
+   if( ! std::isfinite( bc->get_dual() ) )
+    rc = false;
+  if( ! rc ) {
+   if( hasv )
+    ++res.lost_rc;
+   }
+  else {
+   bool pos = false , neg = false , any = false;
+   for( Index j = 0 ; j < n ; ++j ) {
+    const double d = bx[ j ]->get_dual();
+    const double sj = d * ( c[ j ] + yi );
+    if( std::abs( d ) > 1e-7 )
+     any = true;
+    if( sj > 1e-7 )
+     pos = true;
+    if( sj < -1e-7 )
+     neg = true;
+    }
+   if( any && ! ( pos && neg ) )
+    ++res.good_rc;
+   else
+    ++res.bad_rc;
+   }
+
   const bool has = s->has_dual_solution();
   for( auto & xj : x )
    xj.set_value( Inf< double >() );
@@ -693,18 +749,36 @@ static void solve_easy_events( EventRun & res )
   for( auto & xj : x )
    if( ! std::isfinite( xj.get_value() ) )
     given = false;
+  // L() and h() at the point evaluated last
+  double L = 0;
+  for( Index j = 0 ; j < n ; ++j )
+   L += std::min( 0.0 , c[ j ] + yi );
+  const double Lh = L + std::min( 6 * ( yi - 0.2 ) , 6 * ( 0.2 - yi ) );
+  const double tol = 1e-6 * std::max( 1.0 , std::abs( Lh ) );
+
+  // the solution and its value, of the current iteration
+  // (a value not known is - INF, as the Objective is maximized)
+  if( hasv ) {
+   if( yw != yi )
+    ++res.bad_x;
+   else
+    if( vw > - Inf< double >() ) {
+     if( ( vw <= Lh + tol ) && ( ( ! given ) || ( vw >= Lh - tol ) ) )
+      ++res.good_x;
+     else
+      ++res.bad_x;
+     }
+   }
+
   if( ! given ) {
    if( has )
     ++res.lost;
    return( ThinComputeInterface::eContinue );
    }
   // its value at the point evaluated last against L() there
-  const double yi = y->get_value();
-  double v = 0 , L = 0;
-  for( Index j = 0 ; j < n ; ++j ) {
+  double v = 0;
+  for( Index j = 0 ; j < n ; ++j )
    v += ( c[ j ] + yi ) * x[ j ].get_value();
-   L += std::min( 0.0 , c[ j ] + yi );
-   }
   if( std::abs( v - L ) <= 1e-6 * std::max( 1.0 , std::abs( L ) ) )
    ++res.good;
   else
@@ -879,6 +953,16 @@ int main( int argc , char ** argv )
         "evaluated last " + std::to_string( ev.good ) + " times, elsewhere " +
         std::to_string( ev.bad ) + " times, not given with "
         "has_dual_solution() " + std::to_string( ev.lost ) + " times" );
+ check( ( ev.good_rc > 0 ) && ( ev.bad_rc == 0 ) && ( ev.lost_rc == 0 ) ,
+        "easy component to an event handler: reduced costs at the point "
+        "evaluated last " + std::to_string( ev.good_rc ) + " times, "
+        "elsewhere " + std::to_string( ev.bad_rc ) + " times, not given "
+        "with has_var_solution() " + std::to_string( ev.lost_rc ) +
+        " times" );
+ check( ( ev.good_x > 0 ) && ( ev.bad_x == 0 ) ,
+        "easy component to an event handler: point evaluated last and its "
+        "value " + std::to_string( ev.good_x ) + " times, else " +
+        std::to_string( ev.bad_x ) + " times" );
 
  check( ( EasyProbe::Checked > 0 ) && ( EasyProbe::Bad == 0 ) ,
         "finite predicted decrease of h() in " +
