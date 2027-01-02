@@ -319,6 +319,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   point has been formed and not evaluated, where before they gave the
   stability centre (or the best point) and the default of `Solver`
 
+- to an event handler, `get_dual_solution()` gives for a hard component
+  the combination of its linearizations with the multipliers of the master
+  problem whose solution is the point evaluated last, saved when it is
+  solved only while a handler of `eEverykIteration` or `eBeforeTermination`
+  is there, where before it gave that of the last master problem; if there
+  is none, or one of its linearizations has since left the global pool or
+  been replaced there, nothing is written and `has_dual_solution()` is
+  false
+
 - the linearizations of a component that has lost some of its `Variable` are
   no longer reloaded in the master problem if no other component has these
   `Variable` any longer, since then the master problem loses them too and the

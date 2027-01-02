@@ -3068,9 +3068,11 @@ public:
   * can it be when, for a component, no diagonal linearization has a
   * positive multiplier (only vertical ones or the lower bounds are in the
   * base, as also a master problem that failed leaves them): there is no
-  * point to combine. Inside compute(), i.e., to an event handler, it is
-  * false also if the easy components have no solution at the point
-  * evaluated last [see get_dual_solution()]. */
+  * point to combine. To an event handler it refers to the master problem
+  * whose solution is the point evaluated last [see get_dual_solution()]:
+  * it is false if the easy components have no solution at that point, or
+  * a hard component has no combination of that master problem that is
+  * still in its global pool [see hard_now()]. */
 
  bool has_dual_solution( void ) override;
 
@@ -3198,7 +3200,14 @@ public:
   *   < 1 , index of the optimal aggregate linearization > and those of the
   *   vertical linearizations of the base on the same scale (that is, this
   *   costs nothing); with no diagonal linearization with a positive
-  *   multiplier the combination is empty [see has_dual_solution()];
+  *   multiplier the combination is empty [see has_dual_solution()]. To
+  *   an event handler they are the multipliers of the master problem whose
+  *   solution is the point evaluated last, saved when it was solved (the
+  *   master before the last one at eEverykIteration and
+  *   eBeforeTermination), only while a handler of either event is there;
+  *   if there are none, or some of their linearizations have since left
+  *   the global pool or been replaced there, nothing is written for that
+  *   component [see hard_now()];
   *
   * - for "easy" components, the dual solution for the dual problem that
   *   BundleSolver is solving is actually the primal optimal
@@ -6329,6 +6338,31 @@ public:
  std::unique_ptr< MasterProblemBlockSolution > f_easy_eval_dual;
  ///< the dual one of f_easy_eval_primal, swapped with it
 
+ /// the dual solution of the hard components that a master problem gives
+ /** For each component, the combination of the linearizations in its
+  * global pool that get_dual_solution_hard() would give, whether it could
+  * (ok), and the generation of each of these positions of the pool [see
+  * pool_changed()], which tells whether the linearization there is still
+  * the one of the combination. */
+ struct HardComb {
+  std::vector< LinearCombination > lc;         ///< the combinations
+  std::vector< std::vector< unsigned long > > gen;  ///< the generations
+  std::vector< bool > ok;                      ///< whether each is there
+  };
+
+ std::unique_ptr< HardComb > f_hard_last;  ///< that of the last master
+ std::unique_ptr< HardComb > f_hard_eval;  ///< that of the point evaluated
+ ///< kept as f_easy_eval_primal, only while a handler of eEverykIteration
+ ///< or eBeforeTermination is there [see hard_now()]
+
+ unsigned long f_hard_eval_nsol = 0;  ///< which master f_hard_eval is of
+ unsigned long f_hard_at_eval = 0;    ///< which master gave the point, or 0
+ bool f_lmb1_from_master = false;     ///< Lambda1 comes from the master
+ const HardComb * f_hard_comb_now = nullptr;  ///< what hard_now() found
+
+ /// how many times each position of each global pool has been written
+ std::vector< std::vector< unsigned long > > f_pool_gen;
+
  std::vector< ColVariable * > LamVcblr;  ///< map Lambda -> ColVariable
 
  // per-component local->global Lambda index map for sparse Lambda mode.
@@ -6773,6 +6807,37 @@ public:
   * master problem after it was solved. */
 
  MasterProblemBlockSolution * easy_now( bool dual ) const;
+
+/*--------------------------------------------------------------------------*/
+ /// the position \p i of the global pool of component \p k is written
+ /** It has got a new linearization or lost it, which a combination saved
+  * before that refers to it can no longer use [see hard_now()]. */
+
+ void pool_changed( Index k , Index i );
+
+ /// how many times the position i of the global pool of k has changed
+ unsigned long pool_gen( Index k , Index i ) const {
+  return( ( ( k < f_pool_gen.size() ) && ( i < f_pool_gen[ k ].size() ) )
+          ? f_pool_gen[ k ][ i ] : 0 );
+  }
+
+ /// saves in \p hc the dual solution of the hard components of the master
+ void save_hard_combinations( HardComb & hc );
+
+/*--------------------------------------------------------------------------*/
+ /// true if the dual solution of hard component \p k is there now
+ /** To an event handler, that of the master problem whose solution is
+  * the point evaluated last (that of the master before the last one at
+  * eEverykIteration and eBeforeTermination, which come after the next
+  * master problem), saved when that master problem was solved, if
+  * component k had one then, and its linearizations are in the global
+  * pool still, none having been deleted or written anew since; it is left
+  * in f_hard_comb_now. False if the point evaluated last does not come
+  * from a master problem (the starting point, the stability centre
+  * evaluated again), or if no handler of the two events was there when
+  * the master after it was solved. */
+
+ bool hard_now( Index k );
 
 /*--------------------------------------------------------------------------*/
  /// the translation of the global lower bound of the master

@@ -628,6 +628,7 @@ int BundleSolver::compute( bool changedvars )
  // an event handler asks for what refers to the point evaluated last [see
  // easy_now() and f_eval_at]
  f_easy_at_eval = 0;
+ f_hard_at_eval = 0;
  f_eval_at = 0;
 
  NRtMax = 0;                // no noise reduction yet in this call
@@ -3075,6 +3076,15 @@ bool BundleSolver::has_dual_solution( void )
  if( NrEasy && in_event_handler() && ( ! easy_now( false ) ) )
   return( false );
 
+ // and the hard ones that of the master problem of that point [see
+ // hard_now()]
+ if( in_event_handler() ) {
+  for( Index k = 0 ; k < NrFi ; ++k )
+   if( ! ( NrEasy && IsEasy[ k ] ) && ( ! hard_now( k ) ) )
+    return( false );
+  return( true );
+  }
+
  for( Index k = 0 ; k < NrFi ; ++k ) {
   if( NrEasy && IsEasy[ k ] )
    continue;  // its dual solution is not made of linearizations
@@ -3323,6 +3333,80 @@ MasterProblemBlockSolution * BundleSolver::easy_now( bool dual ) const
 
 /*--------------------------------------------------------------------------*/
 
+void BundleSolver::pool_changed( Index k , Index i )
+{
+ if( f_pool_gen.size() < NrFi )
+  f_pool_gen.resize( NrFi );
+ auto & g = f_pool_gen[ k ];
+ if( g.size() <= i )
+  g.resize( i + 1 , 0 );
+ ++g[ i ];
+ }
+
+/*--------------------------------------------------------------------------*/
+
+void BundleSolver::save_hard_combinations( HardComb & hc )
+{
+ // what get_dual_solution_hard() would give now, and whether it could,
+ // with the generation of each position of the global pool used
+ hc.lc.assign( NrFi , {} );
+ hc.gen.assign( NrFi , {} );
+ hc.ok.assign( NrFi , false );
+ for( Index k = 0 ; k < NrFi ; ++k ) {
+  if( NrEasy && IsEasy[ k ] )
+   continue;
+  std::vector< std::pair< int , double > > comb;
+  if( MasterPB->get_aggregate_combination( hard_k( k ) , comb ,
+                                           aggregate_eps() , true ) ||
+      comb.empty() )
+   continue;
+  auto & lc = hc.lc[ k ];
+  for( const auto & [ name , c ] : comb )
+   lc.emplace_back( ItemVcblr[ Index( name ) ].second , c );
+  std::sort( lc.begin() , lc.end() );
+  bool ok = true;
+  for( const auto & p : lc )
+   if( ! v_c05f[ k ]->is_linearization_there( p.first ) ) {
+    ok = false;
+    break;
+    }
+  if( ! ok )
+   continue;
+  hc.ok[ k ] = true;
+  for( const auto & p : lc )
+   hc.gen[ k ].push_back( pool_gen( k , p.first ) );
+  }
+ }
+
+/*--------------------------------------------------------------------------*/
+
+bool BundleSolver::hard_now( Index k )
+{
+ // the combination of the master problem that gave the point evaluated
+ // last, whose linearizations have to be in the global pool still, none
+ // having been deleted or stored anew since
+ f_hard_comb_now = nullptr;
+ if( ! f_hard_at_eval )
+  return( false );
+ const HardComb * hc = nullptr;
+ if( f_hard_last && ( f_hard_at_eval == f_easy_nsol ) )
+  hc = f_hard_last.get();
+ else
+  if( f_hard_eval && ( f_hard_at_eval == f_hard_eval_nsol ) )
+   hc = f_hard_eval.get();
+ if( ( ! hc ) || ( k >= hc->ok.size() ) || ( ! hc->ok[ k ] ) )
+  return( false );
+ const auto & lc = hc->lc[ k ];
+ for( Index j = 0 ; j < lc.size() ; ++j )
+  if( ( ! v_c05f[ k ]->is_linearization_there( lc[ j ].first ) ) ||
+      ( pool_gen( k , lc[ j ].first ) != hc->gen[ k ][ j ] ) )
+   return( false );
+ f_hard_comb_now = hc;
+ return( true );
+ }
+
+/*--------------------------------------------------------------------------*/
+
 BundleSolver::OFValue BundleSolver::get_var_value( void )
 {
  if( ! in_event_handler() )
@@ -3351,6 +3435,16 @@ void BundleSolver::restore_easy_master( void )
 
 void BundleSolver::get_dual_solution_hard( Index k )
 {
+ // to an event handler, the combination of the master problem that gave
+ // the point evaluated last, if it is still in the global pool, otherwise
+ // nothing [see hard_now()]
+ if( in_event_handler() ) {
+  if( hard_now( k ) )
+   v_c05f[ k ]->set_important_linearization(
+                             LinearCombination( f_hard_comb_now->lc[ k ] ) );
+  return;
+  }
+
  // construct the important linearization for the non-easy component (unless
  // it is already there, and signal to the C05Functions which one it is
 
@@ -5413,6 +5507,7 @@ void BundleSolver::FormD_once( void )
    v_c05f[ ItemVcblr[ i ].first ]->delete_linearization(
                                                    ItemVcblr[ i ].second );
    inhibit_Modification( false );
+   pool_changed( ItemVcblr[ i ].first , ItemVcblr[ i ].second );
    }
   Delete( i );
 
@@ -6445,6 +6540,25 @@ int BundleSolver::solve_master_problem( double cutoff )
         MasterProblemBlockSolution::kEasyPrimal |
         MasterProblemBlockSolution::kEasyUnit );
   save( f_easy_dual , duals , MasterProblemBlockSolution::kEasyDual );
+
+  // and the combinations of the hard components, likewise
+  const bool hkeep = NrEasy < NrFi &&
+                     ( ! ( v_events[ eEverykIteration ].empty() &&
+                           v_events[ eBeforeTermination ].empty() ) );
+  if( ! hkeep ) {
+   f_hard_last.reset();
+   f_hard_eval.reset();
+   }
+  else {
+   if( f_hard_last && f_hard_at_eval &&
+       ( f_hard_at_eval == f_easy_nsol ) ) {
+    std::swap( f_hard_last , f_hard_eval );
+    f_hard_eval_nsol = f_easy_nsol;
+    }
+   if( ! f_hard_last )
+    f_hard_last = std::make_unique< HardComb >();
+   save_hard_combinations( *f_hard_last );
+   }
   ++f_easy_nsol;
   }
  catch( const std::runtime_error & ) {
@@ -7266,6 +7380,7 @@ void BundleSolver::PrepareLambda1( bool from_master )
  // the solution of the easy components in the master is optimal at its
  // point, not at one moved from it [see easy_now()]
  f_lmb1_master = from_master && ( ! moved ) && ( ! f_lmb1_scaled );
+ f_lmb1_from_master = from_master;
 
  // Lambda1 is not evaluated yet, and a handler may come before it is, if
  // the global pools decide the step [see f_eval_at]
@@ -7642,6 +7757,10 @@ BundleSolver::Index BundleSolver::InnerLoop( bool extrastep , bool all )
  // that of the last master problem is [see easy_now()]
  f_easy_at_eval = ( ( ! extrastep ) && f_lmb1_master ) ? f_easy_nsol : 0;
 
+ // and that of the hard components, at any point the master has given
+ f_hard_at_eval = ( ( ! extrastep ) && f_lmb1_from_master ) ? f_easy_nsol
+                                                              : 0;
+
  // the point evaluated now, and its value once it is [see f_eval_at]
  f_eval_at = extrastep ? 2 : 1;
  OnExit evaluated( [ this ]() { f_eval_value = UpFiLmb1.back(); } );
@@ -7945,6 +8064,7 @@ bool BundleSolver::pool_separation( void )
     inhibit_Modification( true );
     grp->store_linearization( gpp );
     inhibit_Modification( false );
+    pool_changed( k , gpp );
     recover( k , gpp );
     update_LwFiLambd1( k , vd );
     }
@@ -8899,6 +9019,7 @@ bool BundleSolver::GetGi( Index wFi )
    inhibit_Modification( true );
    v_c05f[ wFi ]->store_linearization( gpp );
    inhibit_Modification( false );
+   pool_changed( wFi , gpp );
 
    insrtd = true;
    add_to_global_pool( wFi , gpp , wh );
@@ -9140,8 +9261,11 @@ void BundleSolver::SimpleBStrat( void )
 
   inhibit_Modification( true );
   for( Index k = 0 ; k < NrFi ; ++k )
-   if( ! tbdltd[ k ].empty() )
+   if( ! tbdltd[ k ].empty() ) {
+    for( auto i : tbdltd[ k ] )
+     pool_changed( k , i );
     v_c05f[ k ]->delete_linearizations( std::move( tbdltd[ k ] ) , false );
+    }
   inhibit_Modification( false );
   }
  else {  // "lazy" deletion
@@ -10321,6 +10445,9 @@ void BundleSolver::InitMPB( void )
  f_easy_eval_primal.reset();
  f_easy_eval_dual.reset();
  f_easy_at_eval = 0;
+ f_hard_last.reset();
+ f_hard_eval.reset();
+ f_hard_at_eval = 0;
  f_easy_dual.reset();
 
  // The storage frame has already been selected before configure(): 0 is the
@@ -10648,6 +10775,7 @@ Index BundleSolver::BStrategy( Index wFi )
  inhibit_Modification( true );
  v_c05f[ wFi ]->store_combination_of_linearizations( coeff , gpp );
  inhibit_Modification( false );
+ pool_changed( wFi , gpp );
  add_to_bundle( wFi , gpp );
 
  OOBase[ whZ ] = -1;  // it won't be removed in this iteration

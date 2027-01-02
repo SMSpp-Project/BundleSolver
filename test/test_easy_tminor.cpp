@@ -112,7 +112,13 @@
  * iteration: get_var_solution() writes in y the point evaluated last, and
  * get_var_value() is L( y ) + h( y ) there, or less if the evaluation of
  * L() has given only a lower estimate, which it does at a point that is
- * not that of the master problem, or - INF if it is not known.
+ * not that of the master problem, or - INF if it is not known. Last, the
+ * dual solution of h(), the combination of its linearizations with the
+ * multipliers of the master problem, has to be that of the master problem
+ * that gave the point evaluated last: each linearization in it is active
+ * at the solution of that master problem, hence all have the same value
+ * at that point, and it has to be given whenever has_dual_solution() says
+ * so.
  *
  * In each case, once BundleSolver is gone with its master problem, the
  * Variable of the easy component has to be active in what it was active in
@@ -631,7 +637,8 @@ static void solve_easy_copies( const std::string & cfg , CopyRun & res ,
 
 struct EventRun { int st; double val; long good; long bad; long lost;
                   long good_rc; long bad_rc; long lost_rc;
-                  long good_x; long bad_x; };
+                  long good_x; long bad_x;
+                  long good_h; long bad_h; long lost_h; };
 
 static void solve_easy_events( EventRun & res )
 {
@@ -698,6 +705,8 @@ static void solve_easy_events( EventRun & res )
  res.good = res.bad = res.lost = 0;
  res.good_rc = res.bad_rc = res.lost_rc = 0;
  res.good_x = res.bad_x = 0;
+ res.good_h = res.bad_h = res.lost_h = 0;
+ SimpleConfiguration< std::vector< int > > only_hard( { 1 } );
  SimpleConfiguration< std::vector< int > > only_easy( { 0 } );
  SimpleConfiguration< std::vector< std::pair< int , int > > >
                                                   easy_rc( { { 0 , 2 } } );
@@ -742,6 +751,32 @@ static void solve_easy_events( EventRun & res )
    }
 
   const bool has = s->has_dual_solution();
+
+  // the combination of h(), whose linearizations are all active at the
+  // point evaluated last
+  PF->set_important_linearization( C05Function::LinearCombination() );
+  s->get_dual_solution( & only_hard );
+  const auto & hlc = PF->get_important_linearization_coefficients();
+  if( hlc.empty() ) {
+   if( has )
+    ++res.lost_h;
+   }
+  else {
+   double lo = Inf< double >() , up = - Inf< double >();
+   for( const auto & p : hlc ) {
+    double g;
+    PF->get_linearization_coefficients( & g , Block::Range( 0 , 1 ) ,
+                                        p.first );
+    const double v = PF->get_linearization_constant( p.first ) + g * yi;
+    lo = std::min( lo , v );
+    up = std::max( up , v );
+    }
+   if( up - lo <= 1e-6 * std::max( 1.0 , std::abs( up ) ) )
+    ++res.good_h;
+   else
+    ++res.bad_h;
+   }
+
   for( auto & xj : x )
    xj.set_value( Inf< double >() );
   s->get_dual_solution( & only_easy );
@@ -958,6 +993,12 @@ int main( int argc , char ** argv )
         "evaluated last " + std::to_string( ev.good_rc ) + " times, "
         "elsewhere " + std::to_string( ev.bad_rc ) + " times, not given "
         "with has_var_solution() " + std::to_string( ev.lost_rc ) +
+        " times" );
+ check( ( ev.good_h > 0 ) && ( ev.bad_h == 0 ) && ( ev.lost_h == 0 ) ,
+        "hard component to an event handler: combination of the master "
+        "problem of the point evaluated last " + std::to_string( ev.good_h ) +
+        " times, else " + std::to_string( ev.bad_h ) + " times, not given "
+        "with has_dual_solution() " + std::to_string( ev.lost_h ) +
         " times" );
  check( ( ev.good_x > 0 ) && ( ev.bad_x == 0 ) ,
         "easy component to an event handler: point evaluated last and its "

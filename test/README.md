@@ -121,7 +121,8 @@ code 77 as well.
   weights and changes of an easy component are seen, also by two
   BundleSolver sharing it, and that its solution given to a handler of
   `eEverykIteration`, with its reduced costs, is at the point evaluated
-  last, which is the solution that the handler gets, with its value
+  last, which is the solution that the handler gets, with its value, as
+  the combination of the hard component is of its master problem
   (Gurobi).
 
 - `partial_dual_test` checks that the positional and the "meta"
